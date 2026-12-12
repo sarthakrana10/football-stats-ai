@@ -7,6 +7,7 @@ type Answer = {
   headline?: string
   proof?: Row[]
   summary?: string | null
+  season?: string
   source?: string
 }
 
@@ -88,7 +89,7 @@ export default function App() {
               </table>
             </div>
             {answer.summary && <p>{answer.summary}</p>}
-            <p className="source">Source: {answer.source}. Links open the match or player on ESPN.</p>
+            <p className="source">{answer.season && `Season ${answer.season}. `}Source: {answer.source}. Links open the match or player on ESPN.</p>
           </article>
         )}
       </div>

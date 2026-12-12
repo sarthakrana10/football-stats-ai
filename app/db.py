@@ -25,6 +25,11 @@ create table if not exists appearances (
     stats jsonb not null,
     primary key (match_id, player_id)
 );
+create table if not exists loaded_months (
+    competition text not null,
+    month text not null,
+    primary key (competition, month)
+);
 """
 
 
@@ -80,7 +85,7 @@ def find_players(conn, name):
 
 def recent_appearances(conn, player_id, n):
     return conn.execute(
-        """select m.id as match_id, m.competition, m.kickoff,
+        """select m.id as match_id, m.competition, m.season, m.kickoff,
                   (m.home_team_id = a.team_id) as at_home,
                   opp.name as opponent,
                   case when m.home_team_id = a.team_id then m.home_score else m.away_score end as goals_for,
@@ -113,3 +118,17 @@ def top_players(conn, competition, stat_key, n):
            order by total desc, name""",
         {"key": stat_key, "competition": competition, "n": n},
     ).fetchall()
+
+
+def current_season(conn):
+    return conn.execute("select max(season) as season from matches").fetchone()["season"]
+
+
+def loaded_months(conn):
+    return {(r["competition"], r["month"]) for r in conn.execute("select * from loaded_months")}
+
+
+def mark_month_loaded(conn, competition, month):
+    conn.execute(
+        "insert into loaded_months values (%s, %s) on conflict do nothing", (competition, month)
+    )

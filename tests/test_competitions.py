@@ -1,0 +1,96 @@
+import copy
+import json
+import pathlib
+from datetime import date
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import answer, db, espn
+from app.main import app, get_client, get_conn
+
+FIXTURES = pathlib.Path(__file__).parent / "fixtures"
+CHAMPIONS = json.loads((FIXTURES / "champions" / "401915285.json").read_text())
+
+QUESTIONS = {
+    "Haaland last 5": {"question_type": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5, "competition": None, "limit": None},
+    "Colwill last 1": {"question_type": "player_recent_form", "player": "Levi Colwill", "stat": "goals", "games": 1, "competition": None, "limit": None},
+    "Top scorer": {"question_type": "top_players", "player": None, "stat": "goals", "games": None, "competition": "eng.1", "limit": 1},
+}
+
+
+class StandInAI:
+    def __init__(self):
+        self.messages = self
+
+    def create(self, **kwargs):
+        if kwargs["system"] == answer.INTERPRET:
+            text = json.dumps(QUESTIONS[kwargs["messages"][0]["content"]])
+        else:
+            text = "A fine run of form."
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)])
+
+
+@pytest.fixture
+def ask(conn, monkeypatch):
+    conn.execute("savepoint test_competitions")
+    db.save_match(conn, *espn.parse_match(copy.deepcopy(CHAMPIONS)))
+    today = {"value": date(2026, 12, 12)}
+    monkeypatch.setattr(answer, "today", lambda: today["value"])
+    app.dependency_overrides[get_conn] = lambda: conn
+    app.dependency_overrides[get_client] = lambda: StandInAI()
+    client = TestClient(app)
+
+    def post(question, on=None):
+        if on:
+            today["value"] = on
+        return client.post("/api/ask", json={"question": question}).json()
+
+    yield post
+    app.dependency_overrides.clear()
+    conn.execute("rollback to savepoint test_competitions")
+
+
+def next_season_match(conn):
+    s = copy.deepcopy(CHAMPIONS)
+    s["header"]["id"] = "900001"
+    s["header"]["season"]["year"] = 2027
+    s["header"]["competitions"][0]["date"] = "2027-08-20T19:00Z"
+    db.save_match(conn, *espn.parse_match(s))
+
+
+def test_champions_league_appearance_counts_in_recent_form(ask):
+    body = ask("Haaland last 5")
+    assert body["headline"] == "Erling Haaland: 5 goals in his last 5 games"
+    assert [(r["date"], r["competition"]) for r in body["proof"]] == [
+        ("2026-12-12", "Premier League"),
+        ("2026-12-08", "Champions League"),
+        ("2026-12-05", "Premier League"),
+        ("2026-12-02", "Premier League"),
+        ("2026-11-29", "Premier League"),
+    ]
+    assert body["proof"][1]["opponent"] == "Barcelona (A)"
+
+
+def test_current_season_is_open_until_the_summer(ask):
+    assert ask("Haaland last 5")["season"] == "2026/27"
+    assert ask("Haaland last 5", date(2027, 6, 30))["season"] == "2026/27"
+
+
+def test_finished_season_is_labelled_finished(ask):
+    assert ask("Haaland last 5", date(2027, 7, 15))["season"] == "2026/27 (finished)"
+
+
+def test_season_switches_over_with_the_first_match_of_the_new_season(ask, conn):
+    on = date(2027, 8, 25)
+    assert ask("Colwill last 1", on)["season"] == "2026/27 (finished)"
+    next_season_match(conn)
+    assert ask("Haaland last 5", on)["season"] == "2027/28"
+    assert ask("Colwill last 1", on)["season"] == "2026/27 (finished)"
+
+
+
+def test_top_players_label_a_finished_season(ask):
+    assert ask("Top scorer")["season"] == "2026/27"
+    assert ask("Top scorer", date(2027, 7, 15))["season"] == "2026/27 (finished)"

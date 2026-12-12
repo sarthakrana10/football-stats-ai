@@ -13,6 +13,9 @@ FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 SCOREBOARD = f"{espn.BASE}/eng.1/scoreboard"
 TODAY = date(2026, 12, 12)
 MATCH_IDS = ["401878742", "401878753", "401879214", "401879218", "401879233"]
+CHAMPIONS = f"{espn.BASE}/uefa.champions/scoreboard"
+CHAMPIONS_MATCH = "401915285"
+LATER = date(2027, 1, 15)
 
 
 def load(path):
@@ -42,10 +45,16 @@ def fake_espn(monkeypatch):
     }
     for match_id in MATCH_IDS:
         responses[f"{espn.BASE}/eng.1/summary?event={match_id}"] = load(FIXTURES / f"{match_id}.json")
+    responses[f"{CHAMPIONS}?dates=202612&limit=1000"] = load(FIXTURES / "champions" / "202612.json")
+    responses[f"{espn.BASE}/uefa.champions/summary?event={CHAMPIONS_MATCH}"] = load(
+        FIXTURES / "champions" / f"{CHAMPIONS_MATCH}.json"
+    )
     requested = []
 
     def get(url):
         requested.append(url)
+        if url not in responses and "/scoreboard" in url:
+            return {"events": [], "leagues": [{"season": {"startDate": "2026-11-01T04:00Z"}}]}
         return copy.deepcopy(responses[url])
 
     monkeypatch.setattr(espn, "get", get)
@@ -78,6 +87,40 @@ def total_goals(conn, player_name, match_id):
 def test_sync_stores_only_completed_matches(conn, fake_espn):
     run_sync(conn)
     assert db.known_match_ids(conn) == set(MATCH_IDS)
+
+
+def test_sync_copies_every_tracked_competition(conn, fake_espn):
+    sync.run_all(conn, TODAY)
+    assert db.known_match_ids(conn) == set(MATCH_IDS) | {CHAMPIONS_MATCH}
+    assert match_ids_of(conn, "Erling Haaland") >= {"401879214", CHAMPIONS_MATCH}
+    competitions = {r["competition"] for r in conn.execute("select competition from matches")}
+    assert competitions == {"eng.1", "uefa.champions"}
+
+
+def scoreboards(fake_espn):
+    return [u for u in fake_espn.requested if "/scoreboard?dates=" in u]
+
+
+def test_load_covers_the_five_seasons_in_resumable_chunks(conn, fake_espn):
+    sync.load(conn, LATER, max_months=10)
+    first = scoreboards(fake_espn)
+    assert len(first) == 10
+    fake_espn.requested.clear()
+    sync.load(conn, LATER)
+    second = scoreboards(fake_espn)
+    finished = [u for u in first + second if "dates=202701" not in u]
+    assert len(finished) == len(set(finished))
+    assert {u.split("dates=")[1][:6] for u in first + second} == {
+        f"{y}{m:02d}" for y, m in [(2022 + (7 + i) // 12, (7 + i) % 12 + 1) for i in range(54)]
+    }
+    assert db.known_match_ids(conn) == set(MATCH_IDS) | {CHAMPIONS_MATCH}
+
+
+def test_load_run_again_requests_only_the_current_month(conn, fake_espn):
+    sync.load(conn, LATER)
+    fake_espn.requested.clear()
+    sync.load(conn, LATER)
+    assert {u.split("dates=")[1][:6] for u in scoreboards(fake_espn)} == {"202701"}
 
 
 def test_unused_substitutes_get_no_appearance(conn, fake_espn):

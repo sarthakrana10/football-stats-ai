@@ -1,5 +1,6 @@
 import json
 import re
+from datetime import date
 from typing import Literal
 
 import anthropic
@@ -9,7 +10,14 @@ from app import db
 
 MODEL = "claude-haiku-5-5"
 
-COMPETITIONS = {"eng.1": "Premier League"}
+COMPETITIONS = {
+    "eng.1": "Premier League",
+    "esp.1": "La Liga",
+    "ger.1": "Bundesliga",
+    "ita.1": "Serie A",
+    "fra.1": "Ligue 1",
+    "uefa.champions": "Champions League",
+}
 
 UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in his last 5 games\"."
 
@@ -46,6 +54,16 @@ SUMMARIZE = """Write one or two sentences for a football fan that put this resul
 Use only numbers that appear in the data, written as digits. Do not mention dates."""
 
 
+def today():
+    return date.today()
+
+
+def season_label(season, current):
+    label = f"{season}/{(season + 1) % 100:02d}"
+    finished = season < current or today() >= date(season + 1, 7, 1)
+    return f"{label} (finished)" if finished else label
+
+
 def interpret(question, client=None):
     client = client or anthropic.Anthropic()
     response = client.messages.create(
@@ -71,12 +89,15 @@ def build_answer(conn, request):
     stat = request.stat or "goals_and_assists"
     players = db.find_players(conn, request.player)
     if not players:
-        return {"message": f'No player called "{request.player}" has played in the Premier League this season.'}
+        return {"message": f'No player called "{request.player}" has played in a Tracked competition in the Covered seasons.'}
     if len(players) > 1:
         names = ", ".join(p["name"] for p in players[:10])
         return {"message": f"Several players match: {names}. Please use the full name."}
     rows = db.recent_appearances(conn, players[0]["id"], games)
-    return recent_form(players[0]["name"], rows, stat, games)
+    result = recent_form(players[0]["name"], rows, stat, games)
+    if rows:
+        result["season"] = season_label(rows[0]["season"], db.current_season(conn))
+    return result
 
 
 def recent_form(player_name, rows, stat, games):
@@ -98,7 +119,7 @@ def recent_form(player_name, rows, stat, games):
     what = {"goals": goals, "assists": assists, "goals_and_assists": f"{goals} and {assists}"}[stat]
     headline = f"{player_name}: {what} in his last {plural(len(rows), 'game')}"
     if len(rows) < games:
-        headline += f" (only {len(rows)} this season)"
+        headline += f" (only {len(rows)} in the Covered seasons)"
     return {"headline": headline, "proof": proof}
 
 
@@ -123,7 +144,8 @@ def top_players(conn, request):
     headline = f"{name}, most {request.stat} this season: top {limit}"
     if len(proof) > limit:
         headline += f" ({len(proof)} players, as ties at the cut-off are included)"
-    return {"headline": headline, "proof": proof}
+    current = db.current_season(conn)
+    return {"headline": headline, "proof": proof, "season": season_label(current, current)}
 
 
 def plural(n, word):

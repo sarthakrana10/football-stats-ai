@@ -88,7 +88,7 @@ def test_unsupported_question(ask):
 
 def test_player_not_found(ask):
     assert ask("Nobody recent form") == {
-        "message": 'No player called "Nobodyatall" has played in the Premier League this season.'
+        "message": 'No player called "Nobodyatall" has played in a Tracked competition in the Covered seasons.'
     }
 
 
