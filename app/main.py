@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import anthropic
 from fastapi import Depends, FastAPI
 from pydantic import BaseModel, Field
@@ -30,3 +32,6 @@ def ask(body: Ask, conn=Depends(get_conn), client=Depends(get_client)):
     answer["summary"] = summarize(request, answer, client)
     answer["source"] = "ESPN"
     return answer
+
+
+app.frontend("/", directory=Path(__file__).resolve().parent.parent / "web" / "dist", check_dir=False)
