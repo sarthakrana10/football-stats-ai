@@ -1,4 +1,5 @@
 import json
+import time
 import urllib.request
 from datetime import date
 
@@ -19,6 +20,7 @@ def finished_match_ids(competition, start, today):
     ids = []
     year, month = start.year, start.month
     while (year, month) <= (today.year, today.month):
+        time.sleep(1)
         events = get(f"{BASE}/{competition}/scoreboard?dates={year}{month:02d}&limit=1000")["events"]
         assert len(events) < 1000, "ESPN capped the month: matches would be missing"
         ids += [e["id"] for e in events if e["status"]["type"]["completed"]]
