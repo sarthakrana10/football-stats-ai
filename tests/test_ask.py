@@ -7,14 +7,19 @@ from fastapi.testclient import TestClient
 from app import answer
 from app.main import app, get_client, get_conn
 
+NONE = {"competition": None, "limit": None}
+
 QUESTIONS = {
-    "Haaland goals last 5": {"question_type": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5},
-    "Colwill goals last game": {"question_type": "player_recent_form", "player": "Levi Colwill", "stat": "goals", "games": 1},
-    "Neto assists last game": {"question_type": "player_recent_form", "player": "Pedro Neto", "stat": "assists", "games": 1},
-    "Foden last 3": {"question_type": "player_recent_form", "player": "Foden", "stat": "goals_and_assists", "games": 3},
-    "Who will win the league?": {"question_type": "unsupported", "player": None, "stat": None, "games": None},
-    "Nobody recent form": {"question_type": "player_recent_form", "player": "Nobodyatall", "stat": "goals", "games": 5},
-    "James recent form": {"question_type": "player_recent_form", "player": "James", "stat": "goals", "games": 5},
+    "Haaland goals last 5": {"question_type": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5, **NONE},
+    "Colwill goals last game": {"question_type": "player_recent_form", "player": "Levi Colwill", "stat": "goals", "games": 1, **NONE},
+    "Neto assists last game": {"question_type": "player_recent_form", "player": "Pedro Neto", "stat": "assists", "games": 1, **NONE},
+    "Foden last 3": {"question_type": "player_recent_form", "player": "Foden", "stat": "goals_and_assists", "games": 3, **NONE},
+    "Who will win the league?": {"question_type": "unsupported", "player": None, "stat": None, "games": None, **NONE},
+    "Nobody recent form": {"question_type": "player_recent_form", "player": "Nobodyatall", "stat": "goals", "games": 5, **NONE},
+    "Top 2 scorers": {"question_type": "top_players", "player": None, "stat": "goals", "games": None, "competition": "eng.1", "limit": 2},
+    "Top assist": {"question_type": "top_players", "player": None, "stat": "assists", "games": None, "competition": "eng.1", "limit": 1},
+    "Top scorers nowhere": {"question_type": "top_players", "player": None, "stat": "goals", "games": None, "competition": None, "limit": 5},
+    "James recent form": {"question_type": "player_recent_form", "player": "James", "stat": "goals", "games": 5, **NONE},
 }
 
 
@@ -92,3 +97,24 @@ def test_several_players_match(ask):
     assert message.startswith("Several players match: ")
     assert message.endswith(". Please use the full name.")
     assert message.count(",") >= 1
+
+
+def test_top_scorers(ask):
+    body = ask("Top 2 scorers")
+    assert body["headline"] == "Premier League, most goals this season: top 2"
+    assert [(r["rank"], r["player"], r["total"]) for r in body["proof"]] == [
+        (1, "Erling Haaland", 4), (2, "Enzo Fernández", 2),
+    ]
+    assert body["source"] == "ESPN"
+
+
+def test_players_tied_at_the_cut_off_are_all_included(ask):
+    body = ask("Top assist")
+    assert [(r["rank"], r["player"], r["total"]) for r in body["proof"]] == [
+        (1, "Jérémy Doku", 2), (1, "Pedro Neto", 2),
+    ]
+    assert body["headline"] == "Premier League, most assists this season: top 1 (2 players, as ties at the cut-off are included)"
+
+
+def test_top_players_needs_a_tracked_competition(ask):
+    assert "name a competition" in ask("Top scorers nowhere")["message"]

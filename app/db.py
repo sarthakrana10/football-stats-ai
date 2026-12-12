@@ -95,3 +95,21 @@ def recent_appearances(conn, player_id, n):
            limit %s""",
         (player_id, n),
     ).fetchall()
+
+
+def top_players(conn, competition, stat_key, n):
+    return conn.execute(
+        """select player_id, name, total from (
+               select p.id as player_id, p.name, sum(coalesce((a.stats->>%(key)s)::numeric, 0))::int as total,
+                      rank() over (order by sum(coalesce((a.stats->>%(key)s)::numeric, 0)) desc) as pos
+               from appearances a
+               join matches m on m.id = a.match_id
+               join players p on p.id = a.player_id
+               where m.competition = %(competition)s
+                 and m.season = (select max(season) from matches)
+               group by p.id, p.name
+           ) ranked
+           where pos <= %(n)s and total > 0
+           order by total desc, name""",
+        {"key": stat_key, "competition": competition, "n": n},
+    ).fetchall()

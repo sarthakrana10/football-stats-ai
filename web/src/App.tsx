@@ -1,14 +1,6 @@
 import { useState, type FormEvent } from 'react'
 
-type Row = {
-  date: string
-  competition: string
-  opponent: string
-  score: string
-  goals: number
-  assists: number
-  url: string
-}
+type Row = Record<string, string | number>
 
 type Answer = {
   message?: string
@@ -16,6 +8,14 @@ type Answer = {
   proof?: Row[]
   summary?: string | null
   source?: string
+}
+
+function columns(proof: Row[] = []) {
+  return Object.keys(proof[0] ?? {}).filter((key) => key !== 'url')
+}
+
+function linked(row: Row) {
+  return Object.keys(row).find((key) => typeof row[key] === 'string')
 }
 
 export default function App() {
@@ -65,32 +65,30 @@ export default function App() {
               <table>
                 <thead>
                   <tr>
-                    <th>Date</th>
-                    <th>Competition</th>
-                    <th>Opponent</th>
-                    <th>Score</th>
-                    <th>Goals</th>
-                    <th>Assists</th>
+                    {columns(answer.proof).map((key) => (
+                      <th key={key}>{key[0].toUpperCase() + key.slice(1)}</th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
                   {answer.proof?.map((row) => (
                     <tr key={row.url}>
-                      <td>
-                        <a href={row.url} target="_blank" rel="noreferrer">{row.date}</a>
-                      </td>
-                      <td>{row.competition}</td>
-                      <td>{row.opponent}</td>
-                      <td>{row.score}</td>
-                      <td>{row.goals}</td>
-                      <td>{row.assists}</td>
+                      {columns(answer.proof).map((key) => (
+                        <td key={key}>
+                          {key === linked(row) ? (
+                            <a href={String(row.url)} target="_blank" rel="noreferrer">{row[key]}</a>
+                          ) : (
+                            row[key]
+                          )}
+                        </td>
+                      ))}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
             {answer.summary && <p>{answer.summary}</p>}
-            <p className="source">Source: {answer.source}. Each date links to the match on ESPN.</p>
+            <p className="source">Source: {answer.source}. Links open the match or player on ESPN.</p>
           </article>
         )}
       </div>
