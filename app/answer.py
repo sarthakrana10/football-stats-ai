@@ -16,19 +16,29 @@ UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in
 
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    question_type: Literal["player_recent_form", "unsupported"]
+    question_type: Literal["player_recent_form", "top_players", "unsupported"]
     player: str | None
     stat: Literal["goals", "assists", "goals_and_assists"] | None
     games: int | None
+    competition: Literal[tuple(COMPETITIONS)] | None
+    limit: int | None
 
 
-INTERPRET = """You turn a football stats question into a JSON request.
+INTERPRET = f"""You turn a football stats question into a JSON request.
 
-The only supported question type is player_recent_form: one player's goals, assists,
-or goals and assists over his last N games.
+The supported question types are:
+
+player_recent_form: one player's goals, assists, or goals and assists over his last N games.
 - player: the player's name exactly as written in the question.
 - stat: "goals", "assists" or "goals_and_assists". If the question names no stat, use "goals_and_assists".
 - games: N. If the question gives no number, use 5.
+- competition and limit: null.
+
+top_players: the players ranked by goals or assists in one competition this season, such as "Top 5 scorers in the Premier League".
+- stat: "goals" for scorers, "assists" for assist providers.
+- competition: one of {json.dumps(COMPETITIONS)} (code to name), written as the code. Null if the question names none.
+- limit: how many players. If the question gives no number, use 10.
+- player and games: null.
 
 Any other question, or a question naming several players, is "unsupported" with every other field null."""
 
@@ -53,6 +63,8 @@ def interpret(question, client=None):
 
 
 def build_answer(conn, request):
+    if request.question_type == "top_players":
+        return top_players(conn, request)
     if request.question_type != "player_recent_form" or not request.player:
         return {"message": UNSUPPORTED}
     games = min(max(request.games or 5, 1), 50)
@@ -87,6 +99,30 @@ def recent_form(player_name, rows, stat, games):
     headline = f"{player_name}: {what} in his last {plural(len(rows), 'game')}"
     if len(rows) < games:
         headline += f" (only {len(rows)} this season)"
+    return {"headline": headline, "proof": proof}
+
+
+def top_players(conn, request):
+    if request.stat not in ("goals", "assists"):
+        return {"message": "Top players works for goals or assists. Try \"Top 5 scorers in the Premier League\"."}
+    if request.competition not in COMPETITIONS:
+        return {"message": "Please name a competition, for example \"Top 5 scorers in the Premier League\"."}
+    limit = min(max(request.limit or 10, 1), 50)
+    key = {"goals": "totalGoals", "assists": "goalAssists"}[request.stat]
+    rows = db.top_players(conn, request.competition, key, limit)
+    proof = [
+        {
+            "rank": 1 + sum(o["total"] > r["total"] for o in rows),
+            "player": r["name"],
+            "total": r["total"],
+            "url": f'https://www.espn.com/soccer/player/_/id/{r["player_id"]}',
+        }
+        for r in rows
+    ]
+    name = COMPETITIONS[request.competition]
+    headline = f"{name}, most {request.stat} this season: top {limit}"
+    if len(proof) > limit:
+        headline += f" ({len(proof)} players, as ties at the cut-off are included)"
     return {"headline": headline, "proof": proof}
 
 
