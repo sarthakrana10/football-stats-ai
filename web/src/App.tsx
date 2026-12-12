@@ -56,37 +56,39 @@ export default function App() {
         </div>
       </form>
 
-      <div aria-live="polite">
+      <div aria-live="polite" aria-atomic="true">
         {answer?.message && <p className="message">{answer.message}</p>}
         {answer?.headline && (
           <article>
             <h2>{answer.headline}</h2>
-            <table>
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Competition</th>
-                  <th>Opponent</th>
-                  <th>Score</th>
-                  <th>Goals</th>
-                  <th>Assists</th>
-                </tr>
-              </thead>
-              <tbody>
-                {answer.proof?.map((row) => (
-                  <tr key={row.url}>
-                    <td>
-                      <a href={row.url} target="_blank" rel="noreferrer">{row.date}</a>
-                    </td>
-                    <td>{row.competition}</td>
-                    <td>{row.opponent}</td>
-                    <td>{row.score}</td>
-                    <td>{row.goals}</td>
-                    <td>{row.assists}</td>
+            <div className="table-scroll" role="region" aria-label="Proof table" tabIndex={0}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Competition</th>
+                    <th>Opponent</th>
+                    <th>Score</th>
+                    <th>Goals</th>
+                    <th>Assists</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {answer.proof?.map((row) => (
+                    <tr key={row.url}>
+                      <td>
+                        <a href={row.url} target="_blank" rel="noreferrer">{row.date}</a>
+                      </td>
+                      <td>{row.competition}</td>
+                      <td>{row.opponent}</td>
+                      <td>{row.score}</td>
+                      <td>{row.goals}</td>
+                      <td>{row.assists}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             {answer.summary && <p>{answer.summary}</p>}
             <p className="source">Source: {answer.source}. Each date links to the match on ESPN.</p>
           </article>

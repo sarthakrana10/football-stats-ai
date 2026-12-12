@@ -23,6 +23,7 @@ label {
 
 input {
   flex: 1;
+  min-width: 0;
   padding: 0.6rem 0.8rem;
   font: inherit;
   border: 1px solid #c4c8cf;
@@ -46,11 +47,16 @@ button:disabled {
 
 article,
 .message {
+  overflow-wrap: anywhere;
   margin-top: 1.5rem;
   padding: 1rem 1.25rem;
   background: #fff;
   border: 1px solid #e2e5ea;
   border-radius: 8px;
+}
+
+.table-scroll {
+  overflow-x: auto;
 }
 
 table {
@@ -63,6 +69,22 @@ td {
   padding: 0.4rem 0.5rem;
   text-align: left;
   border-bottom: 1px solid #eceef1;
+}
+
+@media (max-width: 480px) {
+  main {
+    margin: 1.5rem auto;
+  }
+
+  article,
+  .message {
+    padding: 0.75rem;
+  }
+
+  th,
+  td {
+    white-space: nowrap;
+  }
 }
 
 .source {
