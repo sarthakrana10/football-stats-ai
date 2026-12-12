@@ -5,7 +5,11 @@ requires-python = ">=3.12"
 dependencies = ["fastapi", "psycopg[binary]", "anthropic"]
 
 [dependency-groups]
-dev = ["pytest", "uvicorn"]
+dev = [
+    "httpx>=0.29.0",
+    "pytest",
+    "uvicorn",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

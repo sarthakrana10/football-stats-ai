@@ -5,9 +5,13 @@ from typing import Literal
 import anthropic
 from pydantic import BaseModel, ConfigDict
 
+from app import db
+
 MODEL = "claude-haiku-5-5"
 
 COMPETITIONS = {"eng.1": "Premier League"}
+
+UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in his last 5 games\"."
 
 
 class Request(BaseModel):
@@ -46,6 +50,21 @@ def interpret(question, client=None):
     )
     text = next(b.text for b in response.content if b.type == "text")
     return Request.model_validate_json(text)
+
+
+def build_answer(conn, request):
+    if request.question_type != "player_recent_form" or not request.player:
+        return {"message": UNSUPPORTED}
+    games = min(max(request.games or 5, 1), 50)
+    stat = request.stat or "goals_and_assists"
+    players = db.find_players(conn, request.player)
+    if not players:
+        return {"message": f'No player called "{request.player}" has played in the Premier League this season.'}
+    if len(players) > 1:
+        names = ", ".join(p["name"] for p in players[:10])
+        return {"message": f"Several players match: {names}. Please use the full name."}
+    rows = db.recent_appearances(conn, players[0]["id"], games)
+    return recent_form(players[0]["name"], rows, stat, games)
 
 
 def recent_form(player_name, rows, stat, games):
