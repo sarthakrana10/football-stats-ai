@@ -1,0 +1,137 @@
+# Soccer Stats AI
+
+A chatbot that answers football stats questions in plain English and shows the data behind every number, so the user can check it.
+
+## Language
+
+### Answers
+
+**Answer**:
+The app's reply to a question: the headline result, its Proof and a short summary.
+_Avoid_: Response, result
+
+**Proof**:
+The match-by-match or row-by-row breakdown that the Answer's numbers are computed from, with each row traceable to the Source.
+_Avoid_: Evidence, breakdown, receipts
+
+**Summary**:
+The short text in an Answer that puts the numbers in context. It may only mention numbers that appear in the Proof.
+_Avoid_: Commentary, explanation
+
+**Correct**:
+An Answer is correct when every number in it matches the Source. Disagreement with another site (FotMob, the official league site) is not an error.
+_Avoid_: Accurate, official
+
+**n/a**:
+A value the app does not have. Never shown or counted as zero. An Answer that adds up a stat with n/a rows says how many rows it covers (for example "xG from 4 of 9 games").
+_Avoid_: Zero, blank, unknown
+
+**Data as of**:
+The time the app's copy of the Source was last brought up to date, shown on every Answer. A match that finished after this time is not in the Answer.
+_Avoid_: Last updated, freshness
+
+### Questions
+
+**Question type**:
+One of the fixed kinds of question the app knows how to answer, such as a player's stat over a window or a competition's table. A question that fits no Question type is declined, not guessed at.
+_Avoid_: Intent, query, command
+
+**Follow-up**:
+A question that only makes sense with the one before it ("And assists?", "Compare him with Saka"). It is read together with the previous question's structured request and nothing else. Nothing is kept once the page is closed.
+_Avoid_: Context, conversation, thread
+
+**Example question**:
+A question shown on the page whose Answer is computed after each sync, without the AI. Example questions always work, even when a Question limit has been reached.
+_Avoid_: Sample question, suggestion, preset
+
+**Question limit**:
+A cap on how many typed questions the app answers: 30 an hour per visitor and 500 a day in total. Example questions don't count towards it.
+_Avoid_: Quota, rate limit, demo limit
+
+### Data
+
+**Source**:
+The single stats provider whose records the app treats as true. Currently ESPN.
+_Avoid_: Provider, feed, API
+
+**Tracked competition**:
+One of the six competitions the app holds data for: Premier League, La Liga, Bundesliga, Serie A, Ligue 1 and the Champions League. Matches in any other competition (domestic cups, Europa League, internationals) do not exist as far as the app is concerned.
+_Avoid_: League (the Champions League is not one), tournament
+
+**Current season**:
+The newest season in which any Tracked competition has played a match. Until the first match of a new season, the current season is the one just finished, and Answers label it as finished. "This season" always means the Current season.
+_Avoid_: This year, latest season
+
+**Covered seasons**:
+The current season and the four before it. The app knows nothing about earlier seasons, and an Answer that reaches back says which seasons it covers.
+_Avoid_: History, archive
+
+**Detailed stats**:
+Per-player, per-match stats beyond the match report, such as minutes, xG, xA and Chances created. The app holds them from the 2026/27 season onward. For earlier matches they are n/a.
+_Avoid_: Advanced stats, extra stats
+
+**Reconciliation**:
+The nightly comparison of the app's copy against the Source's own published tables and scorer lists. A mismatch means the copy is incomplete, not that the Source is wrong.
+_Avoid_: Validation, audit, health check
+
+### Players and matches
+
+**Appearance**:
+A match in a Tracked competition in which the player was on the pitch, whether he started or came on. A player's "last N games" are his last N Appearances. An unused substitute has not made an Appearance.
+_Avoid_: Game, match played, cap
+
+**Active player**:
+A player with at least one Appearance in the current season.
+_Avoid_: Current player, playing
+
+**Candidates**:
+The players whose names match what the user typed, drawn only from players with an Appearance in the Covered seasons. If exactly one Candidate is an Active player, the app answers for him and names him in the Answer. Otherwise it shows the Candidates and lets the user pick.
+_Avoid_: Suggestions, matches, results
+
+**Goal**:
+A goal credited to a player by the Source. Own goals count for the team but not for any player, and penalty-shootout kicks are never goals.
+_Avoid_: Score, strike
+
+**Result**:
+A match's outcome for one team (win, draw or loss) after extra time. A match decided by a penalty shootout is a draw, with the shootout noted.
+_Avoid_: Outcome, W/L
+
+**Chance created**:
+A pass that leads directly to a shot. The Source calls it a "shot assist".
+_Avoid_: Key pass, shot assist
+
+**Season total**:
+A player's or team's stat summed over every Tracked competition in one season, always shown with its per-competition split (for example "17 goals: 12 Premier League, 5 Champions League"). When the user names a competition, only that competition is counted.
+_Avoid_: All-competitions total, season tally
+
+**Head-to-head**:
+The matches between two teams in Tracked competitions within the Covered seasons. Never all-time.
+_Avoid_: H2H record, rivalry history
+
+### Question types
+
+**Player season stat**:
+One player's Season total for one stat, for example "How many goals has Haaland scored this season?"
+
+**Player recent form**:
+One player's stats over his last N Appearances, for example "Salah's goals in his last 9 games".
+
+**Team recent form**:
+One team's Results over its last N matches in Tracked competitions.
+
+**Team season record**:
+One team's Results, goals or clean sheets over a season, split by Tracked competition.
+
+**Competition table**:
+A Tracked competition's standings exactly as the Source publishes them, including deductions and tie-breaks.
+_Avoid_: League table (the Champions League has no league table in this sense)
+
+**Top players**:
+The players ranked by one stat in one Tracked competition. Players tied at the cut-off are all included.
+_Avoid_: Leaderboard, top scorers (the stat may be assists)
+
+**Player comparison**:
+Two players' Season totals for the same stats, side by side.
+
+**Head-to-head** (Question type):
+The Head-to-head matches between two teams and their Results.

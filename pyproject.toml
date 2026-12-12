@@ -1,0 +1,11 @@
+[project]
+name = "soccer-stats-ai"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["fastapi", "psycopg[binary]", "anthropic"]
+
+[dependency-groups]
+dev = ["pytest", "uvicorn"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

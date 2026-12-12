@@ -1,0 +1,93 @@
+import json
+import re
+from typing import Literal
+
+import anthropic
+from pydantic import BaseModel, ConfigDict
+
+MODEL = "claude-haiku-5-5"
+
+COMPETITIONS = {"eng.1": "Premier League"}
+
+
+class Request(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question_type: Literal["player_recent_form", "unsupported"]
+    player: str | None
+    stat: Literal["goals", "assists", "goals_and_assists"] | None
+    games: int | None
+
+
+INTERPRET = """You turn a football stats question into a JSON request.
+
+The only supported question type is player_recent_form: one player's goals, assists,
+or goals and assists over his last N games.
+- player: the player's name exactly as written in the question.
+- stat: "goals", "assists" or "goals_and_assists". If the question names no stat, use "goals_and_assists".
+- games: N. If the question gives no number, use 5.
+
+Any other question, or a question naming several players, is "unsupported" with every other field null."""
+
+SUMMARIZE = """Write one or two sentences for a football fan that put this result in context.
+Use only numbers that appear in the data, written as digits. Do not mention dates."""
+
+
+def interpret(question, client=None):
+    client = client or anthropic.Anthropic()
+    response = client.messages.create(
+        model=MODEL,
+        max_tokens=4000,
+        system=INTERPRET,
+        messages=[{"role": "user", "content": question}],
+        output_config={
+            "effort": "low",
+            "format": {"type": "json_schema", "schema": Request.model_json_schema()},
+        },
+    )
+    text = next(b.text for b in response.content if b.type == "text")
+    return Request.model_validate_json(text)
+
+
+def recent_form(player_name, rows, stat, games):
+    proof = []
+    for r in rows:
+        goals = int(r["stats"].get("totalGoals", 0))
+        assists = int(r["stats"].get("goalAssists", 0))
+        proof.append({
+            "date": r["kickoff"].date().isoformat(),
+            "competition": COMPETITIONS.get(r["competition"], r["competition"]),
+            "opponent": r["opponent"] + (" (H)" if r["at_home"] else " (A)"),
+            "score": f'{r["goals_for"]}-{r["goals_against"]}',
+            "goals": goals,
+            "assists": assists,
+            "url": f'https://www.espn.com/soccer/match/_/gameId/{r["match_id"]}',
+        })
+    goals = plural(sum(r["goals"] for r in proof), "goal")
+    assists = plural(sum(r["assists"] for r in proof), "assist")
+    what = {"goals": goals, "assists": assists, "goals_and_assists": f"{goals} and {assists}"}[stat]
+    headline = f"{player_name}: {what} in his last {plural(len(rows), 'game')}"
+    if len(rows) < games:
+        headline += f" (only {len(rows)} this season)"
+    return {"headline": headline, "proof": proof}
+
+
+def plural(n, word):
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def numbers_in(text):
+    return set(re.findall(r"\d+(?:\.\d+)?", text))
+
+
+def summarize(request, answer, client=None):
+    client = client or anthropic.Anthropic()
+    data = json.dumps({"request": request.model_dump(), **answer})
+    response = client.messages.create(
+        model=MODEL,
+        max_tokens=4000,
+        system=SUMMARIZE,
+        messages=[{"role": "user", "content": data}],
+        output_config={"effort": "low"},
+    )
+    text = next((b.text for b in response.content if b.type == "text"), "").strip()
+    return text if numbers_in(text) <= numbers_in(data) else None

@@ -1,0 +1,2715 @@
+{
+  "header": {
+    "id": "401879233",
+    "season": {
+      "year": 2026,
+      "current": true,
+      "type": 14308,
+      "name": "2026-27 English Premier League"
+    },
+    "league": {
+      "slug": "eng.1",
+      "name": "English Premier League"
+    },
+    "competitions": [
+      {
+        "date": "2026-11-21T12:30Z",
+        "status": {
+          "type": {
+            "completed": true
+          }
+        },
+        "competitors": [
+          {
+            "id": "382",
+            "homeAway": "home",
+            "score": "1",
+            "shootoutScore": null,
+            "team": {
+              "id": "382",
+              "displayName": "Manchester City"
+            }
+          },
+          {
+            "id": "370",
+            "homeAway": "away",
+            "score": "1",
+            "shootoutScore": null,
+            "team": {
+              "id": "370",
+              "displayName": "Fulham"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "rosters": [
+    {
+      "team": {
+        "id": "382",
+        "displayName": "Manchester City"
+      },
+      "roster": [
+        {
+          "athlete": {
+            "id": "217092",
+            "displayName": "Gianluigi Donnarumma"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 1
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "saves",
+              "value": 3
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "265907",
+            "displayName": "Marc Guéhi"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "234878",
+            "displayName": "Rúben Dias"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 2
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 2
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "328464",
+            "displayName": "Nico O'Reilly"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 2
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 1
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "362211",
+            "displayName": "Abdukodir Khusanov"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 1
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "250787",
+            "displayName": "Phil Foden"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 2
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "373927",
+            "displayName": "Ayyoub Bouaddi"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 3
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "238472",
+            "displayName": "Elliot Anderson"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 1
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 3
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 1
+            },
+            {
+              "name": "totalGoals",
+              "value": 1
+            },
+            {
+              "name": "totalShots",
+              "value": 4
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "253989",
+            "displayName": "Erling Haaland"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 1
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 1
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 1
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 4
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "283672",
+            "displayName": "Jérémy Doku"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 1
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 1
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "268641",
+            "displayName": "Iliman Ndiaye"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 1
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "167192",
+            "displayName": "Gerónimo Rulli"
+          },
+          "starter": false,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 0
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 0
+            },
+            {
+              "name": "saves",
+              "value": 0
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "299910",
+            "displayName": "Josko Gvardiol"
+          },
+          "starter": false,
+          "subbedIn": true,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 1
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 0
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "154595",
+            "displayName": "Mateo Kovacic"
+          },
+          "starter": false,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 0
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 0
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "361434",
+            "displayName": "Vitor Reis"
+          },
+          "starter": false,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 0
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 0
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "285450",
+            "displayName": "Enzo Fernández"
+          },
+          "starter": false,
+          "subbedIn": true,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 1
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 0
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 1
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "410320",
+            "displayName": "Floyd Samba"
+          },
+          "starter": false,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 0
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 0
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "325564",
+            "displayName": "Rico Lewis"
+          },
+          "starter": false,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 0
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 0
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "298008",
+            "displayName": "Rayan Cherki"
+          },
+          "starter": false,
+          "subbedIn": true,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 1
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 1
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 0
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "382966",
+            "displayName": "Allan Elias"
+          },
+          "starter": false,
+          "subbedIn": true,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 1
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 0
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "team": {
+        "id": "370",
+        "displayName": "Fulham"
+      },
+      "roster": [
+        {
+          "athlete": {
+            "id": "153765",
+            "displayName": "Bernd Leno"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 1
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "saves",
+              "value": 2
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "263110",
+            "displayName": "Calvin Bassey"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 1
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 2
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 1
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 1
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "313230",
+            "displayName": "David Affengruber"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 2
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "241328",
+            "displayName": "Ryan Sessegnon"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 1
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "190974",
+            "displayName": "Kenny Tete"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 1
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 1
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "324164",
+            "displayName": "Shea Charles"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 2
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 1
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "175063",
+            "displayName": "Alex Iwobi"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 1
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 1
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "218998",
+            "displayName": "Sander Berge"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "409541",
+            "displayName": "Josh King"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 2
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 1
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "301525",
+            "displayName": "Rodrigo Muniz"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 2
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 2
+            },
+            {
+              "name": "totalGoals",
+              "value": 1
+            },
+            {
+              "name": "totalShots",
+              "value": 3
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "307111",
+            "displayName": "Oscar Bobb"
+          },
+          "starter": true,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 1
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 2
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 1
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 1
+            },
+            {
+              "name": "offsides",
+              "value": 1
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 1
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "197163",
+            "displayName": "Timothy Castagne"
+          },
+          "starter": false,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 0
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 0
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "336460",
+            "displayName": "Hugo Larsson"
+          },
+          "starter": false,
+          "subbedIn": true,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 1
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 0
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "252031",
+            "displayName": "Jorge Cuenca"
+          },
+          "starter": false,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 0
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 0
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "222396",
+            "displayName": "Antonee Robinson"
+          },
+          "starter": false,
+          "subbedIn": true,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 1
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 0
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "87297",
+            "displayName": "Gonzalo García"
+          },
+          "starter": false,
+          "subbedIn": true,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 1
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 0
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "140033",
+            "displayName": "Tom Cairney"
+          },
+          "starter": false,
+          "subbedIn": true,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 1
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 0
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "379392",
+            "displayName": "Dino Kaiser"
+          },
+          "starter": false,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 0
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 0
+            },
+            {
+              "name": "saves",
+              "value": 0
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "364812",
+            "displayName": "Manuel Ángel"
+          },
+          "starter": false,
+          "subbedIn": false,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 0
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 0
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 0
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "athlete": {
+            "id": "12172",
+            "displayName": "César Palacios"
+          },
+          "starter": false,
+          "subbedIn": true,
+          "stats": [
+            {
+              "name": "appearances",
+              "value": 1
+            },
+            {
+              "name": "foulsCommitted",
+              "value": 0
+            },
+            {
+              "name": "foulsSuffered",
+              "value": 0
+            },
+            {
+              "name": "ownGoals",
+              "value": 0
+            },
+            {
+              "name": "redCards",
+              "value": 0
+            },
+            {
+              "name": "subIns",
+              "value": 1
+            },
+            {
+              "name": "yellowCards",
+              "value": 0
+            },
+            {
+              "name": "goalsConceded",
+              "value": 0
+            },
+            {
+              "name": "shotsFaced",
+              "value": 0
+            },
+            {
+              "name": "goalAssists",
+              "value": 0
+            },
+            {
+              "name": "offsides",
+              "value": 0
+            },
+            {
+              "name": "shotsOnTarget",
+              "value": 0
+            },
+            {
+              "name": "totalGoals",
+              "value": 0
+            },
+            {
+              "name": "totalShots",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "keyEvents": [
+    {
+      "text": "Goal! Manchester City 0, Fulham 1. Rodrigo Muniz (Fulham) right footed shot from the centre of the box to the top right corner. Assisted by Oscar Bobb.",
+      "clock": "16'"
+    },
+    {
+      "text": "Goal! Manchester City 1, Fulham 1. Elliot Anderson (Manchester City) right footed shot from outside the box to the centre of the goal following a corner.",
+      "clock": "57'"
+    }
+  ]
+}

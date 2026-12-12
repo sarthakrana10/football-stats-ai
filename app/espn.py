@@ -1,0 +1,60 @@
+import json
+import urllib.request
+from datetime import date
+
+BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer"
+
+
+def get(url):
+    with urllib.request.urlopen(url, timeout=30) as r:
+        return json.load(r)
+
+
+def season_start(competition):
+    start = get(f"{BASE}/{competition}/scoreboard")["leagues"][0]["season"]["startDate"]
+    return date.fromisoformat(start[:10])
+
+
+def finished_match_ids(competition, start, today):
+    ids = []
+    year, month = start.year, start.month
+    while (year, month) <= (today.year, today.month):
+        events = get(f"{BASE}/{competition}/scoreboard?dates={year}{month:02d}&limit=1000")["events"]
+        assert len(events) < 1000, "ESPN capped the month: matches would be missing"
+        ids += [e["id"] for e in events if e["status"]["type"]["completed"]]
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return ids
+
+
+def summary(competition, match_id):
+    return get(f"{BASE}/{competition}/summary?event={match_id}")
+
+
+def parse_match(s):
+    header = s["header"]
+    comp = header["competitions"][0]
+    side = {c["homeAway"]: c for c in comp["competitors"]}
+    match = {
+        "id": header["id"],
+        "competition": header["league"]["slug"],
+        "season": header["season"]["year"],
+        "kickoff": comp["date"],
+        "home_team_id": side["home"]["team"]["id"],
+        "away_team_id": side["away"]["team"]["id"],
+        "home_score": int(side["home"]["score"]),
+        "away_score": int(side["away"]["score"]),
+    }
+    teams = [(c["team"]["id"], c["team"]["displayName"]) for c in comp["competitors"]]
+    appearances = [
+        {
+            "player_id": p["athlete"]["id"],
+            "player_name": p["athlete"]["displayName"],
+            "team_id": r["team"]["id"],
+            "started": p["starter"],
+            "stats": {st["name"]: st["value"] for st in p.get("stats", [])},
+        }
+        for r in s["rosters"]
+        for p in r["roster"]
+        if p["starter"] or p["subbedIn"]
+    ]
+    return match, teams, appearances
