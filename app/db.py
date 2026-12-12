@@ -41,11 +41,11 @@ def known_match_ids(conn):
 
 
 def save_match(conn, match, teams, appearances):
-    for team_id, name in teams:
-        conn.execute(
-            "insert into teams values (%s, %s) on conflict (id) do update set name = excluded.name",
-            (team_id, name),
-        )
+    conn.execute(
+        """insert into teams select * from unnest(%s::text[], %s::text[])
+           on conflict (id) do update set name = excluded.name""",
+        ([t[0] for t in teams], [t[1] for t in teams]),
+    )
     conn.execute(
         """insert into matches values (%(id)s, %(competition)s, %(season)s, %(kickoff)s,
                %(home_team_id)s, %(away_team_id)s, %(home_score)s, %(away_score)s)
@@ -54,15 +54,22 @@ def save_match(conn, match, teams, appearances):
         match,
     )
     conn.execute("delete from appearances where match_id = %s", (match["id"],))
-    for a in appearances:
-        conn.execute(
-            "insert into players values (%s, %s) on conflict (id) do update set name = excluded.name",
-            (a["player_id"], a["player_name"]),
-        )
-        conn.execute(
-            "insert into appearances values (%s, %s, %s, %s, %s)",
-            (match["id"], a["player_id"], a["team_id"], a["started"], Jsonb(a["stats"])),
-        )
+    conn.execute(
+        """insert into players select * from unnest(%s::text[], %s::text[])
+           on conflict (id) do update set name = excluded.name""",
+        ([a["player_id"] for a in appearances], [a["player_name"] for a in appearances]),
+    )
+    conn.execute(
+        """insert into appearances
+           select %s, * from unnest(%s::text[], %s::text[], %s::boolean[], %s::jsonb[])""",
+        (
+            match["id"],
+            [a["player_id"] for a in appearances],
+            [a["team_id"] for a in appearances],
+            [a["started"] for a in appearances],
+            [Jsonb(a["stats"]) for a in appearances],
+        ),
+    )
 
 
 def find_players(conn, name):
