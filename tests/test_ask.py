@@ -275,3 +275,31 @@ def test_question_over_300_characters_is_refused_without_counting(ask, conn):
 
 def test_question_of_exactly_300_characters_is_accepted(ask):
     assert "headline" in ask("Haaland goals last 5".ljust(300))
+
+
+def test_examples_are_computed_without_the_ai_and_stored(conn, ask):
+    db.mark_synced(conn, datetime(2026, 12, 12, 18, 30, tzinfo=timezone.utc))
+    answer.compute_examples(conn)
+    examples = TestClient(app).get("/api/examples").json()
+    assert examples[0]["question"] == "Haaland's goals in his last 5 games"
+    assert examples[0]["answer"]["headline"] == "Erling Haaland: 4 goals in his last 5 games"
+    assert examples[0]["answer"]["summary"] is None
+    assert examples[0]["answer"]["data_as_of"] == "2026-12-12T18:30:00+00:00"
+    assert "Top 5 scorers in the Premier League" in [e["question"] for e in examples]
+
+
+def test_examples_do_not_count_and_still_answer_at_the_limit(conn, ask):
+    answer.compute_examples(conn)
+    for _ in range(db.HOURLY_LIMIT):
+        assert "headline" in ask("Haaland goals last 5")
+    assert "limit" in ask("Haaland goals last 5")["message"]
+    examples = TestClient(app).get("/api/examples", headers={"x-forwarded-for": "203.0.113.7"}).json()
+    assert examples and all("headline" in e["answer"] for e in examples)
+    assert conn.execute("select count(*) as n from asks").fetchone()["n"] == db.HOURLY_LIMIT
+
+
+def test_recomputing_examples_replaces_the_stored_ones(conn, ask):
+    answer.compute_examples(conn)
+    answer.compute_examples(conn)
+    questions = [e["question"] for e in TestClient(app).get("/api/examples").json()]
+    assert len(questions) == len(set(questions))

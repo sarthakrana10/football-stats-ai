@@ -9,7 +9,15 @@ create table if not exists asks (visitor text not null, asked_at timestamptz not
 create index if not exists asks_visitor_idx on asks (visitor, asked_at);
 """
 
-TABLES = ASKS + """
+EXAMPLES = """
+create table if not exists examples (
+    position int primary key,
+    question text not null,
+    answer jsonb not null
+);
+"""
+
+TABLES = ASKS + EXAMPLES + """
 create table if not exists teams (id text primary key, name text not null);
 create table if not exists players (id text primary key, name text not null);
 create table if not exists matches (
@@ -259,3 +267,15 @@ def standings(conn, competition):
     return conn.execute(
         "select season, groups from standings where competition = %s", (competition,)
     ).fetchone()
+
+
+def save_examples(conn, examples):
+    conn.execute(EXAMPLES)
+    conn.execute("delete from examples")
+    for position, (question, answer) in enumerate(examples):
+        conn.execute("insert into examples values (%s, %s, %s)", (position, question, Jsonb(answer)))
+
+
+def examples(conn):
+    conn.execute(EXAMPLES)
+    return conn.execute("select question, answer from examples order by position").fetchall()

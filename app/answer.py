@@ -1,6 +1,6 @@
 import json
 import re
-from datetime import date
+from datetime import date, timezone
 from typing import Literal
 
 import anthropic
@@ -71,6 +71,30 @@ Any other question, or a question naming several players, is "unsupported" with 
 
 SUMMARIZE = """Write one or two sentences for a football fan that put this result in context.
 Use only numbers that appear in the data, written as digits. Do not mention dates."""
+
+
+def example_requests():
+    blank = {"player": None, "team": None, "stat": None, "games": None, "competition": None, "limit": None}
+    return [
+        ("Haaland's goals in his last 5 games", {**blank, "question_type": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5}),
+        ("How has Arsenal performed in their last 5 games?", {**blank, "question_type": "team_recent_form", "team": "Arsenal", "games": 5}),
+        ("Top 5 scorers in the Premier League", {**blank, "question_type": "top_players", "stat": "goals", "competition": "eng.1", "limit": 5}),
+        ("Show me the Premier League table", {**blank, "question_type": "competition_table", "competition": "eng.1"}),
+    ]
+
+
+def compute_examples(conn):
+    synced = db.data_as_of(conn)
+    examples = []
+    for question, fields in example_requests():
+        result = build_answer(conn, Request(**fields))
+        if "message" in result:
+            continue
+        result["summary"] = None
+        result["source"] = "ESPN"
+        result["data_as_of"] = synced and synced.astimezone(timezone.utc).isoformat()
+        examples.append((question, result))
+    db.save_examples(conn, examples)
 
 
 def today():
