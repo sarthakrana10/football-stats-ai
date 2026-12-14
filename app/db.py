@@ -30,6 +30,10 @@ create table if not exists loaded_months (
     month text not null,
     primary key (competition, month)
 );
+create table if not exists sync_state (
+    id boolean primary key default true check (id),
+    synced_at timestamptz not null
+);
 """
 
 
@@ -132,3 +136,26 @@ def mark_month_loaded(conn, competition, month):
     conn.execute(
         "insert into loaded_months values (%s, %s) on conflict do nothing", (competition, month)
     )
+
+
+def recent_match_ids(conn, competition, since):
+    return [
+        r["id"]
+        for r in conn.execute(
+            "select id from matches where competition = %s and kickoff >= %s order by kickoff",
+            (competition, since),
+        )
+    ]
+
+
+def mark_synced(conn, at=None):
+    conn.execute(
+        """insert into sync_state values (true, coalesce(%s, now()))
+           on conflict (id) do update set synced_at = excluded.synced_at""",
+        (at,),
+    )
+
+
+def data_as_of(conn):
+    row = conn.execute("select synced_at from sync_state").fetchone()
+    return row["synced_at"] if row else None
