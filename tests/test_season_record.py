@@ -14,7 +14,7 @@ CHAMPIONS = json.loads((pathlib.Path(__file__).parent / "fixtures" / "champions"
 
 
 def record(team):
-    return {"question_type": "team_season_record", "team": team, "player": None, "stat": None, "games": None, "competition": None, "limit": None}
+    return {"opponent": None, "question_type": "team_season_record", "team": team, "player": None, "stat": None, "games": None, "competition": None, "limit": None}
 
 
 QUESTIONS = {

@@ -13,10 +13,10 @@ from app.main import app, get_client, get_conn
 FIXTURES = pathlib.Path(__file__).parent / "fixtures" / "standings"
 
 QUESTIONS = {
-    "Premier League table": {"question_type": "competition_table", "player": None, "team": None, "stat": None, "games": None, "competition": "eng.1", "limit": None},
-    "Champions League table": {"question_type": "competition_table", "player": None, "team": None, "stat": None, "games": None, "competition": "uefa.champions", "limit": None},
-    "La Liga table": {"question_type": "competition_table", "player": None, "team": None, "stat": None, "games": None, "competition": "esp.1", "limit": None},
-    "The table": {"question_type": "competition_table", "player": None, "team": None, "stat": None, "games": None, "competition": None, "limit": None},
+    "Premier League table": {"opponent": None, "question_type": "competition_table", "player": None, "team": None, "stat": None, "games": None, "competition": "eng.1", "limit": None},
+    "Champions League table": {"opponent": None, "question_type": "competition_table", "player": None, "team": None, "stat": None, "games": None, "competition": "uefa.champions", "limit": None},
+    "La Liga table": {"opponent": None, "question_type": "competition_table", "player": None, "team": None, "stat": None, "games": None, "competition": "esp.1", "limit": None},
+    "The table": {"opponent": None, "question_type": "competition_table", "player": None, "team": None, "stat": None, "games": None, "competition": None, "limit": None},
 }
 
 

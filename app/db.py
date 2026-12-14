@@ -158,6 +158,21 @@ def team_season_record(conn, team_id):
            group by m.competition
            order by m.competition""",
         {"team": team_id},
+
+
+def head_to_head(conn, team_a, team_b, n):
+    return conn.execute(
+        """select m.id as match_id, m.competition, m.season, m.kickoff,
+                  m.home_team_id, home.name as home, away.name as away,
+                  m.home_score, m.away_score, m.home_shootout, m.away_shootout
+           from matches m
+           join teams home on home.id = m.home_team_id
+           join teams away on away.id = m.away_team_id
+           where (m.home_team_id = %(a)s and m.away_team_id = %(b)s)
+              or (m.home_team_id = %(b)s and m.away_team_id = %(a)s)
+           order by m.kickoff desc
+           limit %(n)s""",
+        {"a": team_a, "b": team_b, "n": n},
     ).fetchall()
 
 
