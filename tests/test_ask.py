@@ -19,6 +19,7 @@ QUESTIONS = {
     "Top 2 scorers": {"question_type": "top_players", "player": None, "stat": "goals", "games": None, "competition": "eng.1", "limit": 2},
     "Top assist": {"question_type": "top_players", "player": None, "stat": "assists", "games": None, "competition": "eng.1", "limit": 1},
     "Top scorers nowhere": {"question_type": "top_players", "player": None, "stat": "goals", "games": None, "competition": None, "limit": 5},
+    "Top scorers in La Liga": {"question_type": "top_players", "player": None, "stat": "goals", "games": None, "competition": "esp.1", "limit": 5},
     "James recent form": {"question_type": "player_recent_form", "player": "James", "stat": "goals", "games": 5, **NONE},
 }
 
@@ -82,13 +83,17 @@ def test_summary_with_a_number_not_in_the_answer_is_dropped(ask):
     assert body["headline"] == "Erling Haaland: 4 goals in his last 5 games"
 
 
+def test_summary_cannot_borrow_numbers_from_the_season_label(ask):
+    assert ask("Haaland goals last 5", "He has 27 goals.")["summary"] is None
+
+
 def test_unsupported_question(ask):
     assert ask("Who will win the league?") == {"message": answer.UNSUPPORTED}
 
 
 def test_player_not_found(ask):
     assert ask("Nobody recent form") == {
-        "message": 'No player called "Nobodyatall" has played in a Tracked competition in the Covered seasons.'
+        "message": 'No player called "Nobodyatall" has played in the covered competitions over the last five seasons.'
     }
 
 
@@ -118,3 +123,7 @@ def test_players_tied_at_the_cut_off_are_all_included(ask):
 
 def test_top_players_needs_a_tracked_competition(ask):
     assert "name a competition" in ask("Top scorers nowhere")["message"]
+
+
+def test_top_players_with_no_matches_yet(ask):
+    assert ask("Top scorers in La Liga") == {"message": "No goals recorded in La Liga this season yet."}

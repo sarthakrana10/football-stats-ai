@@ -57,42 +57,41 @@ export default function App() {
         </div>
       </form>
 
-      <div aria-live="polite" aria-atomic="true">
-        {answer?.message && <p className="message">{answer.message}</p>}
-        {answer?.headline && (
-          <article>
-            <h2>{answer.headline}</h2>
-            <div className="table-scroll" role="region" aria-label="Proof table" tabIndex={0}>
-              <table>
-                <thead>
-                  <tr>
+      <p className="visually-hidden" aria-live="polite">{answer?.message ?? answer?.headline ?? ''}</p>
+      {answer?.message && <p className="message">{answer.message}</p>}
+      {answer?.headline && (
+        <article>
+          <h2>{answer.headline}</h2>
+          <div className="table-scroll" role="region" aria-label="Proof table" tabIndex={0}>
+            <table>
+              <thead>
+                <tr>
+                  {columns(answer.proof).map((key) => (
+                    <th key={key}>{key[0].toUpperCase() + key.slice(1)}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {answer.proof?.map((row) => (
+                  <tr key={row.url}>
                     {columns(answer.proof).map((key) => (
-                      <th key={key}>{key[0].toUpperCase() + key.slice(1)}</th>
+                      <td key={key}>
+                        {key === linked(row) ? (
+                          <a href={String(row.url)} target="_blank" rel="noreferrer">{row[key]}</a>
+                        ) : (
+                          row[key]
+                        )}
+                      </td>
                     ))}
                   </tr>
-                </thead>
-                <tbody>
-                  {answer.proof?.map((row) => (
-                    <tr key={row.url}>
-                      {columns(answer.proof).map((key) => (
-                        <td key={key}>
-                          {key === linked(row) ? (
-                            <a href={String(row.url)} target="_blank" rel="noreferrer">{row[key]}</a>
-                          ) : (
-                            row[key]
-                          )}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {answer.summary && <p>{answer.summary}</p>}
-            <p className="source">{answer.season && `Season ${answer.season}. `}Source: {answer.source}. Links open the match or player on ESPN.</p>
-          </article>
-        )}
-      </div>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {answer.summary && <p>{answer.summary}</p>}
+          <p className="source">{answer.season && `Season ${answer.season}. `}Source: {answer.source}. Links open the match or player on ESPN.</p>
+        </article>
+      )}
     </main>
   )
 }
