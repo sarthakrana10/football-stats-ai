@@ -4,7 +4,12 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-TABLES = """
+ASKS = """
+create table if not exists asks (visitor text not null, asked_at timestamptz not null);
+create index if not exists asks_visitor_idx on asks (visitor, asked_at);
+"""
+
+TABLES = ASKS + """
 create table if not exists teams (id text primary key, name text not null);
 create table if not exists players (id text primary key, name text not null);
 create table if not exists matches (
@@ -176,6 +181,31 @@ def mark_month_loaded(conn, competition, month):
     conn.execute(
         "insert into loaded_months values (%s, %s) on conflict do nothing", (competition, month)
     )
+
+
+HOURLY_LIMIT = 30
+DAILY_LIMIT = 500
+
+
+def record_question(conn, visitor):
+    conn.execute(ASKS)
+    conn.execute("select pg_advisory_xact_lock(17)")
+    conn.execute("delete from asks where asked_at < now() - interval '1 day'")
+    hour = conn.execute(
+        """select count(*) as n, extract(epoch from min(asked_at) + interval '1 hour' - now()) as wait
+           from asks where visitor = %s and asked_at > now() - interval '1 hour'""",
+        (visitor,),
+    ).fetchone()
+    day = conn.execute(
+        """select count(*) as n, extract(epoch from min(asked_at) + interval '1 day' - now()) as wait
+           from asks"""
+    ).fetchone()
+    if day["n"] >= DAILY_LIMIT:
+        return "day", float(day["wait"])
+    if hour["n"] >= HOURLY_LIMIT:
+        return "hour", float(hour["wait"])
+    conn.execute("insert into asks values (%s, now())", (visitor,))
+    return None
 
 
 def recent_match_ids(conn, competition, since):
