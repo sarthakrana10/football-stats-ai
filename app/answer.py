@@ -160,14 +160,32 @@ def plural(n, word):
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
+NUMBER_WORDS = {
+    word: str(n)
+    for n, word in enumerate(
+        "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
+        "sixteen seventeen eighteen nineteen twenty".split()
+    )
+}
+NUMBER_WORDS.update({"thirty": "30", "forty": "40", "fifty": "50", "sixty": "60", "seventy": "70", "eighty": "80", "ninety": "90", "hundred": "100"})
+TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+UNITS = "one|two|three|four|five|six|seven|eight|nine"
+COMPOUND = re.compile(rf"\b({TENS})[- ]({UNITS})\b", re.I)
+WORD = re.compile(r"\b(" + "|".join(NUMBER_WORDS) + r")\b", re.I)
+
+
 def numbers_in(text):
-    return set(re.findall(r"\d+(?:\.\d+)?", text))
+    found = set(re.findall(r"\d+(?:\.\d+)?", text))
+    for tens, unit in COMPOUND.findall(text):
+        found.add(str(int(NUMBER_WORDS[tens.lower()]) + int(NUMBER_WORDS[unit.lower()])))
+    found |= {NUMBER_WORDS[w.lower()] for w in WORD.findall(COMPOUND.sub(" ", text))}
+    return found
 
 
 def summarize(request, answer, client=None):
     client = client or anthropic.Anthropic()
     proof = [{k: v for k, v in r.items() if k != "url"} for r in answer["proof"]]
-    data = json.dumps({"request": request.model_dump(), "headline": answer["headline"], "proof": proof})
+    data = json.dumps({"request": request.model_dump(exclude={"player"}), "headline": answer["headline"], "proof": proof})
     response = client.messages.create(
         model=MODEL,
         max_tokens=4000,
