@@ -1,0 +1,21 @@
+name: Load past seasons
+
+on:
+  workflow_dispatch:
+    inputs:
+      months:
+        description: Competition-months to load (blank for all)
+        required: false
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    concurrency: load
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --no-dev python -m app.sync load $MONTHS
+        env:
+          MONTHS: ${{ inputs.months }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
