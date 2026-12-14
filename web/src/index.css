@@ -109,3 +109,12 @@ td {
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+
+.link {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: #1a5fb4;
+  text-decoration: underline;
+  cursor: pointer;
+}

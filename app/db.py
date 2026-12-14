@@ -1,4 +1,6 @@
 import os
+import re
+import unicodedata
 
 import psycopg
 from psycopg.rows import dict_row
@@ -106,18 +108,63 @@ def save_match(conn, match, teams, appearances):
     )
 
 
+def fold_map():
+    pairs = {}
+    for code in range(0xC0, 0x250):
+        char = chr(code)
+        base = unicodedata.normalize("NFKD", char)[0].lower()
+        if base.isascii() and base != char:
+            pairs[char] = base
+    pairs.update({"ø": "o", "Ø": "o", "æ": "a", "Æ": "a", "œ": "o", "Œ": "o", "ß": "s", "đ": "d", "Đ": "d", "ł": "l", "Ł": "l"})
+    return pairs
+
+
+FOLD = fold_map()
+FOLD_FROM = "".join(FOLD)
+FOLD_TO = "".join(FOLD.values())
+ALIASES = {"jr": "junior", "sr": "senior"}
+
+
+def name_words(name):
+    words = re.findall(r"[^\s.]+", name.translate(str.maketrans(FOLD)).lower())
+    return [ALIASES.get(w, w) for w in words]
+
+
+def name_filter(column, name):
+    words = name_words(name)
+    clause = " and ".join(f"lower(translate({column}, %s, %s)) like %s" for _ in words) or "false"
+    params = [x for w in words for x in (FOLD_FROM, FOLD_TO, f"%{w}%")]
+    return clause, params
+
+
 def find_players(conn, name):
+    clause, params = name_filter("p.name", name)
     return conn.execute(
-        "select id, name from players where name ilike %s order by name", (f"%{name}%",)
+        f"""select p.id, p.name,
+                   coalesce(bool_or(m.season = (select max(season) from matches)), false) as active,
+                   (array_agg(t.name order by m.kickoff desc))[1] as club
+            from players p
+            join appearances a on a.player_id = p.id
+            join matches m on m.id = a.match_id
+            join teams t on t.id = a.team_id
+            where {clause}
+            group by p.id, p.name
+            order by active desc, p.name""",
+        params,
     ).fetchall()
 
 
 def find_teams(conn, name):
+    clause, params = name_filter("t.name", name)
     return conn.execute(
-        """select id, name from teams where name ilike %s
-           and id in (select home_team_id from matches union select away_team_id from matches)
-           order by name""",
-        (f"%{name}%",),
+        f"""select t.id, t.name,
+                   coalesce(bool_or(m.season = (select max(season) from matches)), false) as active
+            from teams t
+            join matches m on t.id in (m.home_team_id, m.away_team_id)
+            where {clause}
+            group by t.id, t.name
+            order by active desc, t.name""",
+        params,
     ).fetchall()
 
 

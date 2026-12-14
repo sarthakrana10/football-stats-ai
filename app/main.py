@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, Request
 from pydantic import BaseModel, Field
 
 from app import db
-from app.answer import build_answer, interpret, summarize
+from app.answer import Request as AnswerRequest, build_answer, interpret, summarize
 
 MAX_QUESTION = 300
 
@@ -17,6 +17,8 @@ app = FastAPI()
 
 class Ask(BaseModel):
     question: str = Field(min_length=1)
+    request: AnswerRequest | None = None
+    picks: dict[str, str] | None = None
 
 
 def get_conn():
@@ -61,8 +63,11 @@ def ask(body: Ask, http: Request, conn=Depends(get_conn), client=Depends(get_cli
         limited = db.record_question(conn, visitor_id(http))
     if limited:
         return {"message": limit_message(*limited)}
-    request = interpret(body.question, client)
-    answer = build_answer(conn, request)
+    request = body.request or interpret(body.question, client)
+    answer = build_answer(conn, request, body.picks)
+    if "candidates" in answer:
+        answer["request"] = request.model_dump()
+        answer["picks"] = body.picks or {}
     if "message" in answer:
         return answer
     answer["summary"] = summarize(request, answer, client)

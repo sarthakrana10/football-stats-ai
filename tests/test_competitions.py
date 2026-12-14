@@ -74,7 +74,7 @@ def next_season_match(conn):
 
 def test_champions_league_appearance_counts_in_recent_form(ask):
     body = ask("Haaland last 5")
-    assert body["headline"] == "Erling Haaland: 5 goals in his last 5 games"
+    assert body["headline"] == "Erling Haaland (Manchester City): 5 goals in his last 5 games"
     assert [(r["date"], r["competition"]) for r in body["proof"]] == [
         ("2026-12-12", "Premier League"),
         ("2026-12-08", "Champions League"),
@@ -135,7 +135,7 @@ def test_lost_shootout_is_a_draw_too(ask, conn):
 
 def test_season_stat_gives_the_total_and_the_split(ask):
     body = ask("Haaland season goals")
-    assert body["headline"] == "Erling Haaland: 5 goals this season (4 Premier League, 1 Champions League)"
+    assert body["headline"] == "Erling Haaland (Manchester City): 5 goals this season (4 Premier League, 1 Champions League)"
     assert body["season"] == "2026/27"
     assert len(body["proof"]) == 6
     assert sum(r["goals"] for r in body["proof"]) == 5
@@ -144,7 +144,7 @@ def test_season_stat_gives_the_total_and_the_split(ask):
 
 def test_season_stat_for_one_competition_counts_only_that_competition(ask):
     body = ask("Haaland season goals in the Champions League")
-    assert body["headline"] == "Erling Haaland: 1 goal this season in the Champions League"
+    assert body["headline"] == "Erling Haaland (Manchester City): 1 goal this season in the Champions League"
     assert [(r["date"], r["goals"]) for r in body["proof"]] == [("2026-12-08", 1)]
 
 
