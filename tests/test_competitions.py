@@ -14,10 +14,18 @@ FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 CHAMPIONS = json.loads((FIXTURES / "champions" / "401915285.json").read_text())
 
 QUESTIONS = {
-    "Haaland last 5": {"question_type": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5, "team": None, "competition": None, "limit": None},
-    "Colwill last 1": {"question_type": "player_recent_form", "player": "Levi Colwill", "stat": "goals", "games": 1, "team": None, "competition": None, "limit": None},
-    "Top scorer": {"question_type": "top_players", "player": None, "stat": "goals", "games": None, "team": None, "competition": "eng.1", "limit": 1},
-    "City form": {"question_type": "team_recent_form", "team": "Manchester City", "player": None, "stat": None, "games": 2, "competition": None, "limit": None},
+    "Haaland last 5": {"opponent": None, "question_type": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5, "team": None, "competition": None, "limit": None},
+    "Colwill last 1": {"opponent": None, "question_type": "player_recent_form", "player": "Levi Colwill", "stat": "goals", "games": 1, "team": None, "competition": None, "limit": None},
+    "Top scorer": {"opponent": None, "question_type": "top_players", "player": None, "stat": "goals", "games": None, "team": None, "competition": "eng.1", "limit": 1},
+    "City form": {"opponent": None, "question_type": "team_recent_form", "team": "Manchester City", "player": None, "stat": None, "games": 2, "competition": None, "limit": None},
+    "City v Leeds": {"question_type": "head_to_head", "team": "Manchester City", "opponent": "Leeds United", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "City v Barcelona": {"question_type": "head_to_head", "team": "Manchester City", "opponent": "Barcelona", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "Barcelona v City": {"question_type": "head_to_head", "team": "Barcelona", "opponent": "Manchester City", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "City v Nobody": {"question_type": "head_to_head", "team": "Manchester City", "opponent": "Nobody FC", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "City v City": {"question_type": "head_to_head", "team": "Manchester City", "opponent": "Manchester City", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "City v Arsenal": {"question_type": "head_to_head", "team": "Manchester City", "opponent": "Arsenal", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "Leeds v Barcelona": {"question_type": "head_to_head", "team": "Leeds United", "opponent": "Barcelona", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "City v nobody named": {"question_type": "head_to_head", "team": "Manchester City", "opponent": None, "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
 }
 
 
@@ -120,3 +128,64 @@ def test_lost_shootout_is_a_draw_too(ask, conn):
     db.save_match(conn, *espn.parse_match(shootout_match(1, 1, 5, 4)))
     body = ask("City form")
     assert body["proof"][1]["result"] == "Draw (lost 5-4 on penalties)"
+
+
+def earlier_leeds_win(conn):
+    s = json.loads((FIXTURES / "401879218.json").read_text())
+    s["header"]["id"] = "900002"
+    s["header"]["competitions"][0]["date"] = "2026-10-01T15:00Z"
+    for c in s["header"]["competitions"][0]["competitors"]:
+        home = c["homeAway"] == "away"
+        c["homeAway"] = "home" if home else "away"
+        c["score"] = "1" if home else "0"
+    db.save_match(conn, *espn.parse_match(s))
+
+
+def test_head_to_head_counts_each_teams_wins_and_the_draws(ask, conn):
+    earlier_leeds_win(conn)
+    body = ask("City v Leeds")
+    assert body["headline"] == "Manchester City 1 win, Leeds United 1 win and 0 draws in their last 2 meetings (only 2 in the last five seasons)"
+    assert [(r["date"], r["home"], r["score"], r["away"], r["result"]) for r in body["proof"]] == [
+        ("2026-12-02", "Manchester City", "2-0", "Leeds United", "Manchester City win"),
+        ("2026-10-01", "Leeds United", "1-0", "Manchester City", "Leeds United win"),
+    ]
+    assert body["proof"][0]["url"] == "https://www.espn.com/soccer/match/_/gameId/401879218"
+    assert body["season"] == "2026/27"
+    assert body["summary"] == "A fine run of form."
+
+
+def test_head_to_head_draw_is_counted(ask):
+    body = ask("City v Arsenal")
+    assert body["headline"] == "Manchester City 0 wins, Arsenal 0 wins and 1 draw in their last 1 meeting (only 1 in the last five seasons)"
+    assert body["proof"][0]["result"] == "Draw"
+
+
+def test_head_to_head_is_the_same_whichever_team_comes_first(ask):
+    forward, reverse = ask("City v Barcelona"), ask("Barcelona v City")
+    assert forward["proof"] == reverse["proof"]
+    assert reverse["headline"].startswith("Barcelona 1 win, Manchester City 0 wins")
+
+
+def test_head_to_head_shootout_is_a_draw_with_the_shootout_noted(ask, conn):
+    db.save_match(conn, *espn.parse_match(shootout_match(1, 1, 3, 4)))
+    body = ask("City v Barcelona")
+    assert body["headline"] == "Manchester City 0 wins, Barcelona 0 wins and 1 draw in their last 1 meeting (only 1 in the last five seasons)"
+    assert body["proof"][0]["result"] == "Draw (Manchester City won 4-3 on penalties)"
+    assert body["proof"][0]["competition"] == "Champions League"
+
+
+def test_head_to_head_with_no_meetings(ask):
+    assert ask("City v Nobody") == {
+        "message": 'No team called "Nobody FC" has played in the covered competitions over the last five seasons.'
+    }
+
+
+def test_head_to_head_between_teams_that_have_not_met(ask):
+    assert ask("Leeds v Barcelona") == {
+        "message": "Leeds United and Barcelona have not met in the covered competitions over the last five seasons."
+    }
+
+
+def test_head_to_head_needs_two_different_teams(ask):
+    assert ask("City v City") == {"message": "Please name two different teams."}
+    assert "two teams" in ask("City v nobody named")["message"]

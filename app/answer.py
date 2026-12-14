@@ -24,9 +24,10 @@ UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in
 
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    question_type: Literal["player_recent_form", "team_recent_form", "top_players", "competition_table", "unsupported"]
+    question_type: Literal["player_recent_form", "team_recent_form", "top_players", "competition_table", "head_to_head", "unsupported"]
     player: str | None
     team: str | None
+    opponent: str | None
     stat: Literal["goals", "assists", "goals_and_assists"] | None
     games: int | None
     competition: Literal[tuple(COMPETITIONS)] | None
@@ -57,6 +58,14 @@ top_players: the players ranked by goals or assists in one competition this seas
 competition_table: a competition's league table or standings, such as "Show me the Premier League table".
 - competition: one of the codes above, written as the code. Null if the question names none.
 - player, team, stat, games and limit: null.
+
+head_to_head: the recent matches between two teams, such as "Show the last 5 Liverpool vs Man City results".
+- team: the first team's name exactly as written in the question.
+- opponent: the second team's name exactly as written in the question.
+- games: N. If the question gives no number, use 5.
+- player, stat, competition and limit: null.
+
+opponent is null for every other question type.
 
 Any other question, or a question naming several players, is "unsupported" with every other field null."""
 
@@ -101,6 +110,8 @@ def build_answer(conn, request):
         return team_recent_form(conn, request)
     if request.question_type == "competition_table":
         return competition_table(conn, request)
+    if request.question_type == "head_to_head":
+        return head_to_head(conn, request)
     if request.question_type != "player_recent_form" or not request.player:
         return {"message": UNSUPPORTED}
     games = min(max(request.games or 5, 1), 50)
@@ -152,6 +163,61 @@ def team_recent_form(conn, request):
     counts = [sum(p["result"].startswith(k) for p in proof) for k in ("Win", "Draw", "Loss")]
     record = f'{plural(counts[0], "win")}, {plural(counts[1], "draw")} and {counts[2]} {"loss" if counts[2] == 1 else "losses"}'
     headline = f"{teams[0]['name']}: {record} in their last {plural(len(rows), 'match')}"
+    if len(rows) < games:
+        headline += f" (only {len(rows)} in the last five seasons)"
+    return with_season(conn, {"headline": headline, "proof": proof}, rows)
+
+
+def head_to_head(conn, request):
+    if not request.team or not request.opponent:
+        return {"message": 'Please name two teams, for example "Show the last 5 Liverpool vs Man City results".'}
+    games = min(max(request.games or 5, 1), 50)
+    pair = []
+    for name in (request.team, request.opponent):
+        teams = db.find_teams(conn, name)
+        if not teams:
+            return {"message": f'No team called "{name}" has played in the covered competitions over the last five seasons.'}
+        if len(teams) > 1:
+            names = ", ".join(t["name"] for t in teams[:10])
+            return {"message": f"Several teams match: {names}. Please use the full name."}
+        pair.append(teams[0])
+    first, second = pair
+    if first["id"] == second["id"]:
+        return {"message": "Please name two different teams."}
+    rows = db.head_to_head(conn, first["id"], second["id"], games)
+    if not rows:
+        return {"message": f"{first['name']} and {second['name']} have not met in the covered competitions over the last five seasons."}
+    wins = {first["id"]: 0, second["id"]: 0}
+    draws = 0
+    proof = []
+    for r in rows:
+        away_id = second["id"] if r["home_team_id"] == first["id"] else first["id"]
+        home = (r["home_team_id"], r["home"], r["home_score"], r["home_shootout"])
+        away = (away_id, r["away"], r["away_score"], r["away_shootout"])
+        result = "Draw"
+        if home[2] != away[2]:
+            winner = max(home, away, key=lambda side: side[2])
+            wins[winner[0]] += 1
+            result = f"{winner[1]} win"
+        else:
+            draws += 1
+            if home[3] is not None and away[3] is not None:
+                winner = max(home, away, key=lambda side: side[3])
+                high, low = sorted((home[3], away[3]), reverse=True)
+                result = f"Draw ({winner[1]} won {high}-{low} on penalties)"
+        proof.append({
+            "date": r["kickoff"].date().isoformat(),
+            "competition": COMPETITIONS.get(r["competition"], r["competition"]),
+            "home": home[1],
+            "score": f'{home[2]}-{away[2]}',
+            "away": away[1],
+            "result": result,
+            "url": f'https://www.espn.com/soccer/match/_/gameId/{r["match_id"]}',
+        })
+    headline = (
+        f"{first['name']} {plural(wins[first['id']], 'win')}, {second['name']} {plural(wins[second['id']], 'win')}"
+        f" and {plural(draws, 'draw')} in their last {plural(len(rows), 'meeting')}"
+    )
     if len(rows) < games:
         headline += f" (only {len(rows)} in the last five seasons)"
     return with_season(conn, {"headline": headline, "proof": proof}, rows)
@@ -276,7 +342,7 @@ def numbers_in(text):
 def summarize(request, answer, client=None):
     client = client or anthropic.Anthropic()
     proof = [{k: v for k, v in r.items() if k != "url"} for r in answer["proof"]]
-    data = json.dumps({"request": request.model_dump(exclude={"player", "team"}), "headline": answer["headline"], "proof": proof})
+    data = json.dumps({"request": request.model_dump(exclude={"player", "team", "opponent"}), "headline": answer["headline"], "proof": proof})
     response = client.messages.create(
         model=MODEL,
         max_tokens=4000,
