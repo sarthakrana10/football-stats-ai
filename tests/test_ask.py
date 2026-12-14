@@ -1,10 +1,11 @@
 import json
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import answer
+from app import answer, db
 from app.main import app, get_client, get_conn
 
 NONE = {"team": None, "competition": None, "limit": None}
@@ -65,6 +66,12 @@ def test_goals_in_last_5_include_a_penalty(ask):
     assert body["proof"][1]["opponent"] == "Brentford (A)"
     assert body["summary"] == "A fine run of form."
     assert body["source"] == "ESPN"
+
+
+def test_answer_shows_when_the_data_was_last_synced(ask, conn):
+    db.mark_synced(conn, datetime(2026, 12, 12, 18, 30, tzinfo=timezone.utc))
+    assert ask("Haaland goals last 5")["data_as_of"] == "2026-12-12T18:30:00+00:00"
+    assert ask("Top 2 scorers")["data_as_of"] == "2026-12-12T18:30:00+00:00"
 
 
 def test_own_goal_is_not_credited_to_the_player(ask):

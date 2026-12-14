@@ -9,6 +9,7 @@ type Answer = {
   summary?: string | null
   season?: string
   source?: string
+  data_as_of?: string | null
 }
 
 function columns(proof: Row[] = []) {
@@ -89,7 +90,7 @@ export default function App() {
             </table>
           </div>
           {answer.summary && <p>{answer.summary}</p>}
-          <p className="source">{answer.season && `Season ${answer.season}. `}Source: {answer.source}. Links open the match or player on ESPN.</p>
+          <p className="source">{answer.season && `Season ${answer.season}. `}Source: {answer.source}. {answer.data_as_of && `Data as of ${new Date(answer.data_as_of).toLocaleString()}. `}Links open the match or player on ESPN.</p>
         </article>
       )}
     </main>

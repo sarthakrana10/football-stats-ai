@@ -1,0 +1,18 @@
+name: Sync
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency: sync
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --no-dev python -m app.sync
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

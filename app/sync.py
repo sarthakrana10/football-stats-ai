@@ -1,9 +1,12 @@
 import sys
 import time
-from datetime import date
+import traceback
+from datetime import date, timedelta
 
 from app import db, espn
 
+RECENT_DAYS = 45
+CORRECTION_DAYS = 7
 COMPETITIONS = ["eng.1", "esp.1", "ger.1", "ita.1", "fra.1", "uefa.champions"]
 
 
@@ -19,12 +22,31 @@ def save_new(conn, competition, match_ids):
 
 
 def run(conn, competition, today):
-    save_new(conn, competition, espn.finished_match_ids(competition, espn.season_start(competition), today))
+    start = today - timedelta(days=RECENT_DAYS)
+    save_new(conn, competition, espn.finished_match_ids(competition, start, today))
 
 
-def run_all(conn, today):
+def correct(conn, competition, today):
+    run(conn, competition, today)
+    ids = db.recent_match_ids(conn, competition, today - timedelta(days=CORRECTION_DAYS))
+    print(f"{competition}: re-fetching {len(ids)} matches")
+    for match_id in ids:
+        with conn.transaction():
+            db.save_match(conn, *espn.parse_match(espn.summary(competition, match_id)))
+        time.sleep(1)
+
+
+def run_all(conn, today, nightly=False):
+    failed = []
     for competition in COMPETITIONS:
-        run(conn, competition, today)
+        try:
+            (correct if nightly else run)(conn, competition, today)
+        except Exception:
+            traceback.print_exc()
+            failed.append(competition)
+    if failed:
+        raise RuntimeError(f"Sync failed for {', '.join(failed)}")
+    db.mark_synced(conn)
 
 
 def covered_months(today):
@@ -53,7 +75,7 @@ def main():
         if sys.argv[1:2] == ["load"]:
             load(conn, date.today(), int(sys.argv[2]) if len(sys.argv) > 2 else None)
         else:
-            run_all(conn, date.today())
+            run_all(conn, date.today(), nightly=sys.argv[1:2] == ["correct"])
 
 
 if __name__ == "__main__":
