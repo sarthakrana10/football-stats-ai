@@ -1,5 +1,6 @@
 import hashlib
 import math
+from datetime import timezone
 from pathlib import Path
 
 import anthropic
@@ -61,6 +62,8 @@ def ask(body: Ask, http: Request, conn=Depends(get_conn), client=Depends(get_cli
         return answer
     answer["summary"] = summarize(request, answer, client)
     answer["source"] = "ESPN"
+    synced = db.data_as_of(conn)
+    answer["data_as_of"] = synced and synced.astimezone(timezone.utc).isoformat()
     return answer
 
 
