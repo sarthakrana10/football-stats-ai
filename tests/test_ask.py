@@ -30,6 +30,11 @@ QUESTIONS = {
     "City form": {"opponent": None, "question_type": "team_recent_form", "team": "Manchester City", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
     "Arsenal form": {"opponent": None, "question_type": "team_recent_form", "team": "Arsenal", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
     "Nobody FC form": {"opponent": None, "question_type": "team_recent_form", "team": "Nobody FC", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "Haaland v Foden": {"question_type": "player_comparison", "player": "Haaland", "stat": "goals_and_assists", "games": None, "team": None, "opponent": "Foden", "competition": None, "limit": None},
+    "Haaland v Foden goals": {"question_type": "player_comparison", "player": "Haaland", "stat": "goals", "games": None, "team": None, "opponent": "Foden", "competition": None, "limit": None},
+    "Haaland v Haaland": {"question_type": "player_comparison", "player": "Haaland", "stat": "goals", "games": None, "team": None, "opponent": "Haaland", "competition": None, "limit": None},
+    "Haaland v nobody": {"question_type": "player_comparison", "player": "Haaland", "stat": "goals", "games": None, "team": None, "opponent": "Nobodyatall", "competition": None, "limit": None},
+    "Haaland v no one": {"question_type": "player_comparison", "player": "Haaland", "stat": "goals", "games": None, "team": None, "opponent": None, "competition": None, "limit": None},
     "James recent form": {"question_type": "player_recent_form", "player": "James", "stat": "goals", "games": 5, **NONE},
 }
 
@@ -330,3 +335,28 @@ def test_recomputing_examples_replaces_the_stored_ones(conn, ask):
     answer.compute_examples(conn)
     questions = [e["question"] for e in TestClient(app).get("/api/examples").json()]
     assert len(questions) == len(set(questions))
+
+
+def test_comparison_shows_both_players_totals_with_a_competition_split(ask):
+    body = ask("Haaland v Foden")
+    assert body["headline"].startswith("Erling Haaland: 4 goals and ")
+    assert "Phil Foden: " in body["headline"]
+    assert body["season"] == "2026/27"
+    players = [r["player"] for r in body["proof"]]
+    assert players[0] == "Erling Haaland" and "Phil Foden" in players
+    assert all(r["competition"] and "url" in r for r in body["proof"])
+    assert body["proof"][0]["url"].startswith("https://www.espn.com/soccer/player/")
+
+
+def test_comparison_on_one_stat_lists_only_that_stat(ask):
+    body = ask("Haaland v Foden goals")
+    assert all("goals" in r and "assists" not in r for r in body["proof"])
+
+
+def test_comparison_needs_two_different_players(ask):
+    assert "two different players" in ask("Haaland v Haaland")["message"]
+    assert "two players" in ask("Haaland v no one")["message"]
+
+
+def test_comparison_player_not_found(ask):
+    assert "No player called" in ask("Haaland v nobody")["message"]
