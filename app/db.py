@@ -309,6 +309,34 @@ def standings(conn, competition):
     ).fetchone()
 
 
+def team_results(conn, competition, season):
+    return conn.execute(
+        """select t.team_id, t.goals_for, t.goals_against from (
+               select home_team_id as team_id, home_score as goals_for, away_score as goals_against, kickoff
+               from matches where competition = %(c)s and season = %(s)s
+               union all
+               select away_team_id, away_score, home_score, kickoff
+               from matches where competition = %(c)s and season = %(s)s
+           ) t order by t.kickoff""",
+        {"c": competition, "s": season},
+    ).fetchall()
+
+
+def season_goals(conn, competition, season):
+    return {
+        r["player_id"]: (r["name"], r["total"])
+        for r in conn.execute(
+            """select p.id as player_id, p.name, sum((a.stats->>'totalGoals')::numeric)::int as total
+               from appearances a
+               join matches m on m.id = a.match_id
+               join players p on p.id = a.player_id
+               where m.competition = %s and m.season = %s
+               group by p.id, p.name""",
+            (competition, season),
+        )
+    }
+
+
 def save_examples(conn, examples):
     conn.execute(EXAMPLES)
     conn.execute("delete from examples")

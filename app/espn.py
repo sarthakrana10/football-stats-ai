@@ -42,6 +42,18 @@ def standings(competition):
     return get(f"{STANDINGS}/{competition}/standings")
 
 
+def scorers(competition):
+    return get(f"{BASE}/{competition}/statistics")
+
+
+def parse_scorers(s):
+    leaders = next(x["leaders"] for x in s["stats"] if x["name"] == "goalsLeaders")
+    return {
+        "season": s["season"]["year"],
+        "goals": {l["athlete"]["id"]: (l["athlete"]["displayName"], int(l["value"])) for l in leaders},
+    }
+
+
 def parse_standings(s):
     groups = [
         {
