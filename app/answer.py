@@ -1,6 +1,6 @@
 import json
 import re
-from datetime import date
+from datetime import date, timezone
 from typing import Literal
 
 import anthropic
@@ -24,8 +24,10 @@ UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in
 
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    question_type: Literal["player_recent_form", "top_players", "unsupported"]
+    question_type: Literal["player_recent_form", "team_recent_form", "team_season_record", "top_players", "competition_table", "player_season_stat", "head_to_head", "unsupported"]
     player: str | None
+    team: str | None
+    opponent: str | None
     stat: Literal["goals", "assists", "goals_and_assists"] | None
     games: int | None
     competition: Literal[tuple(COMPETITIONS)] | None
@@ -40,18 +42,69 @@ player_recent_form: one player's goals, assists, or goals and assists over his l
 - player: the player's name exactly as written in the question.
 - stat: "goals", "assists" or "goals_and_assists". If the question names no stat, use "goals_and_assists".
 - games: N. If the question gives no number, use 5.
-- competition and limit: null.
+- team, competition and limit: null.
+
+player_season_stat: one player's goals or assists this season, such as "How many goals has Haaland scored this season?".
+- player: the player's name exactly as written in the question.
+- stat: "goals" or "assists". If the question names no stat, use "goals".
+- competition: one of the codes below, written as the code, if the question names one. Otherwise null.
+- team, games and limit: null.
+
+team_recent_form: one team's results over its last N matches, such as "How has Arsenal performed in their last 5 games?".
+- team: the team's name exactly as written in the question.
+- games: N. If the question gives no number, use 5.
+- player, stat, competition and limit: null.
+
+team_season_record: one team's wins, draws, losses, goals and clean sheets this season, split by competition, such as "What's Barcelona's win/loss record this season?" or "How many clean sheets has Liverpool kept?".
+- team: the team's name exactly as written in the question.
+- player, stat, games, competition and limit: null.
 
 top_players: the players ranked by goals or assists in one competition this season, such as "Top 5 scorers in the Premier League".
 - stat: "goals" for scorers, "assists" for assist providers.
 - competition: one of {json.dumps(COMPETITIONS)} (code to name), written as the code. Null if the question names none.
 - limit: how many players. If the question gives no number, use 10.
-- player and games: null.
+- player, team and games: null.
+
+competition_table: a competition's league table or standings, such as "Show me the Premier League table".
+- competition: one of the codes above, written as the code. Null if the question names none.
+- player, team, stat, games and limit: null.
+
+head_to_head: the recent matches between two teams, such as "Show the last 5 Liverpool vs Manchester City results".
+- team: the first team's name exactly as written in the question.
+- opponent: the second team's name exactly as written in the question.
+- games: N. If the question gives no number, use 5.
+- player, stat, competition and limit: null.
+
+opponent is null for every other question type.
 
 Any other question, or a question naming several players, is "unsupported" with every other field null."""
 
 SUMMARIZE = """Write one or two sentences for a football fan that put this result in context.
 Use only numbers that appear in the data, written as digits. Do not mention dates."""
+
+
+def example_requests():
+    blank = {"player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None}
+    return [
+        ("Haaland's goals in his last 5 games", {**blank, "question_type": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5}),
+        ("How has Arsenal performed in their last 5 games?", {**blank, "question_type": "team_recent_form", "team": "Arsenal", "games": 5}),
+        ("Top 5 scorers in the Premier League", {**blank, "question_type": "top_players", "stat": "goals", "competition": "eng.1", "limit": 5}),
+        ("Show me the Premier League table", {**blank, "question_type": "competition_table", "competition": "eng.1"}),
+    ]
+
+
+def compute_examples(conn):
+    synced = db.data_as_of(conn)
+    examples = []
+    for question, fields in example_requests():
+        result = build_answer(conn, Request(**fields))
+        if "message" in result:
+            continue
+        result["summary"] = None
+        result["source"] = "ESPN"
+        result["data_as_of"] = synced and synced.astimezone(timezone.utc).isoformat()
+        examples.append((question, result))
+    db.save_examples(conn, examples)
 
 
 def today():
@@ -87,6 +140,16 @@ def interpret(question, client=None):
 def build_answer(conn, request):
     if request.question_type == "top_players":
         return top_players(conn, request)
+    if request.question_type == "team_recent_form" and request.team:
+        return team_recent_form(conn, request)
+    if request.question_type == "team_season_record" and request.team:
+        return team_season_record(conn, request)
+    if request.question_type == "competition_table":
+        return competition_table(conn, request)
+    if request.question_type == "player_season_stat" and request.player:
+        return player_season_stat(conn, request)
+    if request.question_type == "head_to_head":
+        return head_to_head(conn, request)
     if request.question_type != "player_recent_form" or not request.player:
         return {"message": UNSUPPORTED}
     games = min(max(request.games or 5, 1), 50)
@@ -99,11 +162,182 @@ def build_answer(conn, request):
         return {"message": f"Several players match: {names}. Please use the full name."}
     rows = db.recent_appearances(conn, players[0]["id"], games)
     result = recent_form(players[0]["name"], rows, stat, games)
+    return with_season(conn, result, rows)
+
+
+def with_season(conn, result, rows):
     if rows:
         result["season"] = season_label(rows[0]["season"], db.current_season(conn))
         if rows[-1]["season"] != rows[0]["season"]:
             result["season"] = f'{season_name(rows[-1]["season"])} to {result["season"]}'
     return result
+
+
+def player_season_stat(conn, request):
+    if request.stat not in ("goals", "assists"):
+        return {"message": "Season totals work for goals or assists. Try \"How many goals has Haaland scored this season?\"."}
+    players = db.find_players(conn, request.player)
+    if not players:
+        return {"message": f'No player called "{request.player}" has played in the covered competitions over the last five seasons.'}
+    if len(players) > 1:
+        names = ", ".join(p["name"] for p in players[:10])
+        return {"message": f"Several players match: {names}. Please use the full name."}
+    current = db.current_season(conn)
+    competition = request.competition if request.competition in COMPETITIONS else None
+    rows = db.season_appearances(conn, players[0]["id"], current, competition)
+    where = f" in the {COMPETITIONS[competition]}" if competition else ""
+    if not rows:
+        return {"message": f"{players[0]['name']} has no appearances{where} this season yet."}
+    key = {"goals": "totalGoals", "assists": "goalAssists"}[request.stat]
+    totals = {}
+    proof = []
+    for r in rows:
+        count = int(r["stats"].get(key, 0))
+        name = COMPETITIONS.get(r["competition"], r["competition"])
+        totals[name] = totals.get(name, 0) + count
+        proof.append({
+            "date": r["kickoff"].date().isoformat(),
+            "competition": name,
+            "opponent": r["opponent"] + (" (H)" if r["at_home"] else " (A)"),
+            "score": f'{r["goals_for"]}-{r["goals_against"]}',
+            request.stat: count,
+            "url": f'https://www.espn.com/soccer/match/_/gameId/{r["match_id"]}',
+        })
+    word = request.stat[:-1]
+    headline = f"{players[0]['name']}: {plural(sum(totals.values()), word)} this season{where}"
+    if len(totals) > 1:
+        split = [(c, totals[c]) for c in COMPETITIONS.values() if c in totals]
+        headline += " (" + ", ".join(f"{n} {c}" for c, n in split) + ")"
+    return {"headline": headline, "proof": proof, "season": season_label(current, current)}
+
+
+def team_recent_form(conn, request):
+    games = min(max(request.games or 5, 1), 50)
+    teams = db.find_teams(conn, request.team)
+    if not teams:
+        return {"message": f'No team called "{request.team}" has played in the covered competitions over the last five seasons.'}
+    if len(teams) > 1:
+        names = ", ".join(t["name"] for t in teams[:10])
+        return {"message": f"Several teams match: {names}. Please use the full name."}
+    rows = db.recent_team_matches(conn, teams[0]["id"], games)
+    proof = []
+    for r in rows:
+        result = "Win" if r["goals_for"] > r["goals_against"] else "Loss" if r["goals_for"] < r["goals_against"] else "Draw"
+        if r["shootout_for"] is not None and r["shootout_against"] is not None:
+            won = "won" if r["shootout_for"] > r["shootout_against"] else "lost"
+            high, low = sorted((r["shootout_for"], r["shootout_against"]), reverse=True)
+            result = f"Draw ({won} {high}-{low} on penalties)"
+        proof.append({
+            "date": r["kickoff"].date().isoformat(),
+            "competition": COMPETITIONS.get(r["competition"], r["competition"]),
+            "opponent": r["opponent"],
+            "venue": "Home" if r["at_home"] else "Away",
+            "score": f'{r["goals_for"]}-{r["goals_against"]}',
+            "result": result,
+            "url": f'https://www.espn.com/soccer/match/_/gameId/{r["match_id"]}',
+        })
+    counts = [sum(p["result"].startswith(k) for p in proof) for k in ("Win", "Draw", "Loss")]
+    record = f'{plural(counts[0], "win")}, {plural(counts[1], "draw")} and {counts[2]} {"loss" if counts[2] == 1 else "losses"}'
+    headline = f"{teams[0]['name']}: {record} in their last {plural(len(rows), 'match')}"
+    if len(rows) < games:
+        headline += f" (only {len(rows)} in the last five seasons)"
+    return with_season(conn, {"headline": headline, "proof": proof}, rows)
+
+
+def team_season_record(conn, request):
+    teams = db.find_teams(conn, request.team)
+    if not teams:
+        return {"message": f'No team called "{request.team}" has played in the covered competitions over the last five seasons.'}
+    if len(teams) > 1:
+        names = ", ".join(t["name"] for t in teams[:10])
+        return {"message": f"Several teams match: {names}. Please use the full name."}
+    team = teams[0]
+    rows = db.team_season_record(conn, team["id"])
+    if not rows:
+        return {"message": f"{team['name']} has no matches recorded this season yet."}
+    keys = ("played", "won", "drawn", "lost", "goals_for", "goals_against", "clean_sheets")
+    total = {k: sum(r[k] for r in rows) for k in keys}
+    base = f'https://www.espn.com/soccer/team/results/_/id/{team["id"]}'
+
+    def line(name, r, url):
+        return {
+            "competition": name,
+            "played": r["played"],
+            "won": r["won"],
+            "drawn": r["drawn"],
+            "lost": r["lost"],
+            "goals for": r["goals_for"],
+            "goals against": r["goals_against"],
+            "clean sheets": r["clean_sheets"],
+            "url": url,
+        }
+
+    proof = [line(COMPETITIONS.get(r["competition"], r["competition"]), r, f'{base}/league/{r["competition"]}') for r in rows]
+    if len(rows) > 1:
+        proof.append(line("All competitions", total, base))
+    losses = "loss" if total["lost"] == 1 else "losses"
+    headline = (
+        f'{team["name"]}: {plural(total["won"], "win")}, {plural(total["drawn"], "draw")} and {total["lost"]} {losses}, '
+        f'{plural(total["goals_for"], "goal")} for and {total["goals_against"]} against, '
+        f'{plural(total["clean_sheets"], "clean sheet")}'
+    )
+    current = db.current_season(conn)
+    return {"headline": headline, "proof": proof, "season": season_label(current, current)}
+
+
+def head_to_head(conn, request):
+    if not request.team or not request.opponent:
+        return {"message": 'Please name two teams, for example "Show the last 5 Liverpool vs Manchester City results".'}
+    games = min(max(request.games or 5, 1), 50)
+    pair = []
+    for name in (request.team, request.opponent):
+        teams = db.find_teams(conn, name)
+        if not teams:
+            return {"message": f'No team called "{name}" has played in the covered competitions over the last five seasons.'}
+        if len(teams) > 1:
+            names = ", ".join(t["name"] for t in teams[:10])
+            return {"message": f"Several teams match: {names}. Please use the full name."}
+        pair.append(teams[0])
+    first, second = pair
+    if first["id"] == second["id"]:
+        return {"message": "Please name two different teams."}
+    rows = db.head_to_head(conn, first["id"], second["id"], games)
+    if not rows:
+        return {"message": f"{first['name']} and {second['name']} have not met in the covered competitions over the last five seasons."}
+    wins = {first["id"]: 0, second["id"]: 0}
+    draws = 0
+    proof = []
+    for r in rows:
+        away_id = second["id"] if r["home_team_id"] == first["id"] else first["id"]
+        home = (r["home_team_id"], r["home"], r["home_score"], r["home_shootout"])
+        away = (away_id, r["away"], r["away_score"], r["away_shootout"])
+        result = "Draw"
+        if home[2] != away[2]:
+            winner = max(home, away, key=lambda side: side[2])
+            wins[winner[0]] += 1
+            result = f"{winner[1]} win"
+        else:
+            draws += 1
+            if home[3] is not None and away[3] is not None:
+                winner = max(home, away, key=lambda side: side[3])
+                high, low = sorted((home[3], away[3]), reverse=True)
+                result = f"Draw ({winner[1]} won {high}-{low} on penalties)"
+        proof.append({
+            "date": r["kickoff"].date().isoformat(),
+            "competition": COMPETITIONS.get(r["competition"], r["competition"]),
+            "home": home[1],
+            "score": f'{home[2]}-{away[2]}',
+            "away": away[1],
+            "result": result,
+            "url": f'https://www.espn.com/soccer/match/_/gameId/{r["match_id"]}',
+        })
+    headline = (
+        f"{first['name']} {plural(wins[first['id']], 'win')}, {second['name']} {plural(wins[second['id']], 'win')}"
+        f" and {plural(draws, 'draw')} in their last {plural(len(rows), 'meeting')}"
+    )
+    if len(rows) < games:
+        headline += f" (only {len(rows)} in the last five seasons)"
+    return with_season(conn, {"headline": headline, "proof": proof}, rows)
 
 
 def recent_form(player_name, rows, stat, games):
@@ -156,18 +390,76 @@ def top_players(conn, request):
     return {"headline": headline, "proof": proof, "season": season_label(current, current)}
 
 
+TABLE_COLUMNS = {
+    "gamesPlayed": "played",
+    "wins": "won",
+    "ties": "drawn",
+    "losses": "lost",
+    "pointsFor": "for",
+    "pointsAgainst": "against",
+    "pointDifferential": "difference",
+    "points": "points",
+}
+
+
+def competition_table(conn, request):
+    if request.competition not in COMPETITIONS:
+        return {"message": "Please name a competition, for example \"Show me the Premier League table\"."}
+    name = COMPETITIONS[request.competition]
+    table = db.standings(conn, request.competition)
+    if not table:
+        return {"message": f"No table for {name} has been loaded yet."}
+    groups = table["groups"]
+    deductions = any(r["stats"].get("deductions") for g in groups for r in g["rows"])
+    proof = []
+    for g in groups:
+        for r in g["rows"]:
+            rank = r["stats"].get("rank", "")
+            row = {"rank": int(rank) if rank.isdigit() else rank, "team": r["team"]}
+            if len(groups) > 1:
+                row["group"] = g["name"]
+            row.update({label: r["stats"].get(key, "") for key, label in TABLE_COLUMNS.items()})
+            if deductions:
+                row["deductions"] = r["stats"].get("deductions", "")
+            row["url"] = f'https://www.espn.com/soccer/team/_/id/{r["team_id"]}'
+            proof.append(row)
+    return {
+        "headline": f"{name} table",
+        "proof": proof,
+        "season": season_label(table["season"], db.current_season(conn)),
+    }
+
+
 def plural(n, word):
-    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+    return f"{n} {word}" if n == 1 else f"{n} {word}{'es' if word.endswith('ch') else 's'}"
+
+
+NUMBER_WORDS = {
+    word: str(n)
+    for n, word in enumerate(
+        "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
+        "sixteen seventeen eighteen nineteen twenty".split()
+    )
+}
+NUMBER_WORDS.update({"thirty": "30", "forty": "40", "fifty": "50", "sixty": "60", "seventy": "70", "eighty": "80", "ninety": "90", "hundred": "100"})
+TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+UNITS = "one|two|three|four|five|six|seven|eight|nine"
+COMPOUND = re.compile(rf"\b({TENS})[- ]({UNITS})\b", re.I)
+WORD = re.compile(r"\b(" + "|".join(NUMBER_WORDS) + r")\b", re.I)
 
 
 def numbers_in(text):
-    return set(re.findall(r"\d+(?:\.\d+)?", text))
+    found = set(re.findall(r"\d+(?:\.\d+)?", text))
+    for tens, unit in COMPOUND.findall(text):
+        found.add(str(int(NUMBER_WORDS[tens.lower()]) + int(NUMBER_WORDS[unit.lower()])))
+    found |= {NUMBER_WORDS[w.lower()] for w in WORD.findall(COMPOUND.sub(" ", text))}
+    return found
 
 
 def summarize(request, answer, client=None):
     client = client or anthropic.Anthropic()
     proof = [{k: v for k, v in r.items() if k != "url"} for r in answer["proof"]]
-    data = json.dumps({"request": request.model_dump(), "headline": answer["headline"], "proof": proof})
+    data = json.dumps({"request": request.model_dump(exclude={"player", "team", "opponent"}), "headline": answer["headline"], "proof": proof})
     response = client.messages.create(
         model=MODEL,
         max_tokens=4000,

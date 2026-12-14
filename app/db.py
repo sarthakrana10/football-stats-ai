@@ -4,7 +4,20 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-TABLES = """
+ASKS = """
+create table if not exists asks (visitor text not null, asked_at timestamptz not null);
+create index if not exists asks_visitor_idx on asks (visitor, asked_at);
+"""
+
+EXAMPLES = """
+create table if not exists examples (
+    position int primary key,
+    question text not null,
+    answer jsonb not null
+);
+"""
+
+TABLES = ASKS + EXAMPLES + """
 create table if not exists teams (id text primary key, name text not null);
 create table if not exists players (id text primary key, name text not null);
 create table if not exists matches (
@@ -15,8 +28,12 @@ create table if not exists matches (
     home_team_id text not null references teams,
     away_team_id text not null references teams,
     home_score int not null,
-    away_score int not null
+    away_score int not null,
+    home_shootout int,
+    away_shootout int
 );
+alter table matches add column if not exists home_shootout int;
+alter table matches add column if not exists away_shootout int;
 create table if not exists appearances (
     match_id text not null references matches,
     player_id text not null references players,
@@ -25,10 +42,19 @@ create table if not exists appearances (
     stats jsonb not null,
     primary key (match_id, player_id)
 );
+create table if not exists standings (
+    competition text primary key,
+    season int not null,
+    groups jsonb not null
+);
 create table if not exists loaded_months (
     competition text not null,
     month text not null,
     primary key (competition, month)
+);
+create table if not exists sync_state (
+    id boolean primary key default true check (id),
+    synced_at timestamptz not null
 );
 """
 
@@ -52,10 +78,13 @@ def save_match(conn, match, teams, appearances):
         ([t[0] for t in teams], [t[1] for t in teams]),
     )
     conn.execute(
-        """insert into matches values (%(id)s, %(competition)s, %(season)s, %(kickoff)s,
-               %(home_team_id)s, %(away_team_id)s, %(home_score)s, %(away_score)s)
+        """insert into matches (id, competition, season, kickoff, home_team_id, away_team_id,
+               home_score, away_score, home_shootout, away_shootout)
+           values (%(id)s, %(competition)s, %(season)s, %(kickoff)s, %(home_team_id)s, %(away_team_id)s,
+               %(home_score)s, %(away_score)s, %(home_shootout)s, %(away_shootout)s)
            on conflict (id) do update set kickoff = excluded.kickoff,
-               home_score = excluded.home_score, away_score = excluded.away_score""",
+               home_score = excluded.home_score, away_score = excluded.away_score,
+               home_shootout = excluded.home_shootout, away_shootout = excluded.away_shootout""",
         match,
     )
     conn.execute("delete from appearances where match_id = %s", (match["id"],))
@@ -83,6 +112,71 @@ def find_players(conn, name):
     ).fetchall()
 
 
+def find_teams(conn, name):
+    return conn.execute(
+        """select id, name from teams where name ilike %s
+           and id in (select home_team_id from matches union select away_team_id from matches)
+           order by name""",
+        (f"%{name}%",),
+    ).fetchall()
+
+
+def recent_team_matches(conn, team_id, n):
+    return conn.execute(
+        """select m.id as match_id, m.competition, m.season, m.kickoff,
+                  (m.home_team_id = %(team)s) as at_home,
+                  opp.name as opponent,
+                  case when m.home_team_id = %(team)s then m.home_score else m.away_score end as goals_for,
+                  case when m.home_team_id = %(team)s then m.away_score else m.home_score end as goals_against,
+                  case when m.home_team_id = %(team)s then m.home_shootout else m.away_shootout end as shootout_for,
+                  case when m.home_team_id = %(team)s then m.away_shootout else m.home_shootout end as shootout_against
+           from matches m
+           join teams opp on opp.id = case when m.home_team_id = %(team)s
+                                           then m.away_team_id else m.home_team_id end
+           where %(team)s in (m.home_team_id, m.away_team_id)
+           order by m.kickoff desc
+           limit %(n)s""",
+        {"team": team_id, "n": n},
+    ).fetchall()
+
+
+def team_season_record(conn, team_id):
+    return conn.execute(
+        """select m.competition,
+                  count(*)::int as played,
+                  count(*) filter (where gf > ga)::int as won,
+                  count(*) filter (where gf = ga)::int as drawn,
+                  count(*) filter (where gf < ga)::int as lost,
+                  sum(gf)::int as goals_for,
+                  sum(ga)::int as goals_against,
+                  count(*) filter (where ga = 0)::int as clean_sheets
+           from matches m
+           cross join lateral (select case when m.home_team_id = %(team)s then m.home_score else m.away_score end as gf,
+                                      case when m.home_team_id = %(team)s then m.away_score else m.home_score end as ga) s
+           where %(team)s in (m.home_team_id, m.away_team_id)
+             and m.season = (select max(season) from matches)
+           group by m.competition
+           order by m.competition""",
+        {"team": team_id},
+    ).fetchall()
+
+
+def head_to_head(conn, team_a, team_b, n):
+    return conn.execute(
+        """select m.id as match_id, m.competition, m.season, m.kickoff,
+                  m.home_team_id, home.name as home, away.name as away,
+                  m.home_score, m.away_score, m.home_shootout, m.away_shootout
+           from matches m
+           join teams home on home.id = m.home_team_id
+           join teams away on away.id = m.away_team_id
+           where (m.home_team_id = %(a)s and m.away_team_id = %(b)s)
+              or (m.home_team_id = %(b)s and m.away_team_id = %(a)s)
+           order by m.kickoff desc
+           limit %(n)s""",
+        {"a": team_a, "b": team_b, "n": n},
+    ).fetchall()
+
+
 def recent_appearances(conn, player_id, n):
     return conn.execute(
         """select m.id as match_id, m.competition, m.season, m.kickoff,
@@ -99,6 +193,25 @@ def recent_appearances(conn, player_id, n):
            order by m.kickoff desc
            limit %s""",
         (player_id, n),
+    ).fetchall()
+
+
+def season_appearances(conn, player_id, season, competition=None):
+    return conn.execute(
+        """select m.id as match_id, m.competition, m.season, m.kickoff,
+                  (m.home_team_id = a.team_id) as at_home,
+                  opp.name as opponent,
+                  case when m.home_team_id = a.team_id then m.home_score else m.away_score end as goals_for,
+                  case when m.home_team_id = a.team_id then m.away_score else m.home_score end as goals_against,
+                  a.stats
+           from appearances a
+           join matches m on m.id = a.match_id
+           join teams opp on opp.id = case when m.home_team_id = a.team_id
+                                           then m.away_team_id else m.home_team_id end
+           where a.player_id = %(player)s and m.season = %(season)s
+             and (%(competition)s::text is null or m.competition = %(competition)s)
+           order by m.kickoff desc""",
+        {"player": player_id, "season": season, "competition": competition},
     ).fetchall()
 
 
@@ -132,3 +245,102 @@ def mark_month_loaded(conn, competition, month):
     conn.execute(
         "insert into loaded_months values (%s, %s) on conflict do nothing", (competition, month)
     )
+
+
+HOURLY_LIMIT = 30
+DAILY_LIMIT = 500
+
+
+def record_question(conn, visitor):
+    conn.execute("select pg_advisory_xact_lock(17)")
+    conn.execute("delete from asks where asked_at < now() - interval '1 day'")
+    hour = conn.execute(
+        """select count(*) as n, extract(epoch from min(asked_at) + interval '1 hour' - now()) as wait
+           from asks where visitor = %s and asked_at > now() - interval '1 hour'""",
+        (visitor,),
+    ).fetchone()
+    day = conn.execute(
+        """select count(*) as n, extract(epoch from min(asked_at) + interval '1 day' - now()) as wait
+           from asks"""
+    ).fetchone()
+    if day["n"] >= DAILY_LIMIT:
+        return "day", float(day["wait"])
+    if hour["n"] >= HOURLY_LIMIT:
+        return "hour", float(hour["wait"])
+    conn.execute("insert into asks values (%s, now())", (visitor,))
+    return None
+
+
+def recent_match_ids(conn, competition, since):
+    return [
+        r["id"]
+        for r in conn.execute(
+            "select id from matches where competition = %s and kickoff >= %s order by kickoff",
+            (competition, since),
+        )
+    ]
+
+
+def mark_synced(conn, at=None):
+    conn.execute(
+        """insert into sync_state values (true, coalesce(%s, now()))
+           on conflict (id) do update set synced_at = excluded.synced_at""",
+        (at,),
+    )
+
+
+def data_as_of(conn):
+    row = conn.execute("select synced_at from sync_state").fetchone()
+    return row["synced_at"] if row else None
+
+
+def save_standings(conn, competition, table):
+    conn.execute(
+        """insert into standings values (%s, %s, %s)
+           on conflict (competition) do update set season = excluded.season, groups = excluded.groups""",
+        (competition, table["season"], Jsonb(table["groups"])),
+    )
+
+
+def standings(conn, competition):
+    return conn.execute(
+        "select season, groups from standings where competition = %s", (competition,)
+    ).fetchone()
+
+
+def team_results(conn, competition, season):
+    return conn.execute(
+        """select t.team_id, t.goals_for, t.goals_against from (
+               select home_team_id as team_id, home_score as goals_for, away_score as goals_against, kickoff
+               from matches where competition = %(c)s and season = %(s)s
+               union all
+               select away_team_id, away_score, home_score, kickoff
+               from matches where competition = %(c)s and season = %(s)s
+           ) t order by t.kickoff""",
+        {"c": competition, "s": season},
+    ).fetchall()
+
+
+def season_goals(conn, competition, season):
+    return {
+        r["player_id"]: (r["name"], r["total"])
+        for r in conn.execute(
+            """select p.id as player_id, p.name, sum((a.stats->>'totalGoals')::numeric)::int as total
+               from appearances a
+               join matches m on m.id = a.match_id
+               join players p on p.id = a.player_id
+               where m.competition = %s and m.season = %s
+               group by p.id, p.name""",
+            (competition, season),
+        )
+    }
+
+
+def save_examples(conn, examples):
+    conn.execute("delete from examples")
+    for position, (question, answer) in enumerate(examples):
+        conn.execute("insert into examples values (%s, %s, %s)", (position, question, Jsonb(answer)))
+
+
+def examples(conn):
+    return conn.execute("select question, answer from examples order by position").fetchall()

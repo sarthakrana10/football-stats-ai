@@ -11,7 +11,7 @@ jobs:
   load:
     runs-on: ubuntu-latest
     timeout-minutes: 350
-    concurrency: load
+    concurrency: sync
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

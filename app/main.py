@@ -1,17 +1,22 @@
+import hashlib
+import math
+from datetime import timezone
 from pathlib import Path
 
 import anthropic
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from pydantic import BaseModel, Field
 
 from app import db
 from app.answer import build_answer, interpret, summarize
 
+MAX_QUESTION = 300
+
 app = FastAPI()
 
 
 class Ask(BaseModel):
-    question: str = Field(min_length=1, max_length=300)
+    question: str = Field(min_length=1)
 
 
 def get_conn():
@@ -23,14 +28,47 @@ def get_client():
     return anthropic.Anthropic()
 
 
+def visitor_id(http):
+    forwarded = http.headers.get("x-forwarded-for", "")
+    ip = forwarded.split(",")[0].strip() or (http.client.host if http.client else "")
+    return hashlib.sha256(ip.encode()).hexdigest()
+
+
+def wait_text(seconds):
+    if seconds <= 3600:
+        minutes = max(math.ceil(seconds / 60), 1)
+        return f"{minutes} minute{'s' if minutes != 1 else ''}"
+    hours = math.ceil(seconds / 3600)
+    return f"{hours} hours"
+
+
+def limit_message(which, seconds):
+    if which == "hour":
+        return f"You've reached the limit of 30 questions an hour. You can ask again in {wait_text(seconds)}."
+    return f"The app has reached its limit of 500 questions for today. You can ask again in {wait_text(seconds)}."
+
+
+@app.get("/api/examples")
+def examples(conn=Depends(get_conn)):
+    return db.examples(conn)
+
+
 @app.post("/api/ask")
-def ask(body: Ask, conn=Depends(get_conn), client=Depends(get_client)):
+def ask(body: Ask, http: Request, conn=Depends(get_conn), client=Depends(get_client)):
+    if len(body.question) > MAX_QUESTION:
+        return {"message": f"That question is too long. Please keep it to {MAX_QUESTION} characters or fewer."}
+    with conn.transaction():
+        limited = db.record_question(conn, visitor_id(http))
+    if limited:
+        return {"message": limit_message(*limited)}
     request = interpret(body.question, client)
     answer = build_answer(conn, request)
     if "message" in answer:
         return answer
     answer["summary"] = summarize(request, answer, client)
     answer["source"] = "ESPN"
+    synced = db.data_as_of(conn)
+    answer["data_as_of"] = synced and synced.astimezone(timezone.utc).isoformat()
     return answer
 
 

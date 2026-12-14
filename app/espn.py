@@ -1,19 +1,14 @@
 import json
 import time
 import urllib.request
-from datetime import date
 
 BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer"
+STANDINGS = "https://site.api.espn.com/apis/v2/sports/soccer"
 
 
 def get(url):
     with urllib.request.urlopen(url, timeout=30) as r:
         return json.load(r)
-
-
-def season_start(competition):
-    start = get(f"{BASE}/{competition}/scoreboard")["leagues"][0]["season"]["startDate"]
-    return date.fromisoformat(start[:10])
 
 
 def finished_match_ids(competition, start, today):
@@ -32,6 +27,46 @@ def summary(competition, match_id):
     return get(f"{BASE}/{competition}/summary?event={match_id}")
 
 
+def shootout(competitor):
+    score = competitor.get("shootoutScore")
+    return None if score is None else int(score)
+
+
+def standings(competition):
+    return get(f"{STANDINGS}/{competition}/standings")
+
+
+def scorers(competition):
+    return get(f"{BASE}/{competition}/statistics")
+
+
+def parse_scorers(s):
+    leaders = next(x["leaders"] for x in s["stats"] if x["name"] == "goalsLeaders")
+    return {
+        "season": s["season"]["year"],
+        "goals": {l["athlete"]["id"]: (l["athlete"]["displayName"], int(l["value"])) for l in leaders},
+    }
+
+
+def parse_standings(s):
+    groups = [
+        {
+            "name": child["standings"]["name"],
+            "rows": [
+                {
+                    "team_id": e["team"]["id"],
+                    "team": e["team"]["displayName"],
+                    "stats": {st["name"]: st["displayValue"] for st in e["stats"]},
+                }
+                for e in child["standings"]["entries"]
+            ],
+        }
+        for child in s["children"]
+    ]
+    return {"season": s["season"]["year"], "groups": groups}
+
+
+
 def parse_match(s):
     header = s["header"]
     comp = header["competitions"][0]
@@ -45,6 +80,8 @@ def parse_match(s):
         "away_team_id": side["away"]["team"]["id"],
         "home_score": int(side["home"]["score"]),
         "away_score": int(side["away"]["score"]),
+        "home_shootout": shootout(side["home"]),
+        "away_shootout": shootout(side["away"]),
     }
     teams = [(c["team"]["id"], c["team"]["displayName"]) for c in comp["competitors"]]
     appearances = [

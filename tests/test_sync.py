@@ -3,7 +3,7 @@ import json
 import os
 import pathlib
 import uuid
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -49,10 +49,14 @@ def fake_espn(monkeypatch):
     responses[f"{espn.BASE}/uefa.champions/summary?event={CHAMPIONS_MATCH}"] = load(
         FIXTURES / "champions" / f"{CHAMPIONS_MATCH}.json"
     )
+    responses[f"{espn.STANDINGS}/eng.1/standings"] = load(FIXTURES / "standings" / "eng.1.json")
+    responses[f"{espn.STANDINGS}/uefa.champions/standings"] = load(FIXTURES / "standings" / "uefa.champions.json")
     requested = []
 
     def get(url):
         requested.append(url)
+        if url not in responses and "/standings" in url:
+            return {"season": {"year": 2026}, "children": []}
         if url not in responses and "/scoreboard" in url:
             return {"events": [], "leagues": [{"season": {"startDate": "2026-11-01T04:00Z"}}]}
         return copy.deepcopy(responses[url])
@@ -95,6 +99,35 @@ def test_sync_copies_every_tracked_competition(conn, fake_espn):
     assert match_ids_of(conn, "Erling Haaland") >= {"401879214", CHAMPIONS_MATCH}
     competitions = {r["competition"] for r in conn.execute("select competition from matches")}
     assert competitions == {"eng.1", "uefa.champions"}
+
+
+def stored_table(conn, competition):
+    row = conn.execute("select season, groups from standings where competition = %s", (competition,)).fetchone()
+    return row["season"], [(g["name"], [r["team"] for r in g["rows"]]) for g in row["groups"]]
+
+
+def test_sync_stores_the_standings_in_espns_order(conn, fake_espn):
+    run_sync(conn)
+    season, groups = stored_table(conn, "eng.1")
+    assert season == 2026
+    assert [name for name, _ in groups] == ["overall"]
+    teams = [t["team"]["displayName"] for t in fake_espn.responses[f"{espn.STANDINGS}/eng.1/standings"]["children"][0]["standings"]["entries"]]
+    assert groups[0][1] == teams
+
+
+def test_sync_stores_the_champions_league_standings(conn, fake_espn):
+    sync.run_all(conn, TODAY)
+    assert len(stored_table(conn, "uefa.champions")[1][0][1]) == 36
+    assert conn.execute("select count(*) as n from standings").fetchone()["n"] == 2
+
+
+def test_sync_replaces_changed_standings(conn, fake_espn):
+    run_sync(conn)
+    entries = fake_espn.responses[f"{espn.STANDINGS}/eng.1/standings"]["children"][0]["standings"]["entries"]
+    entries.reverse()
+    sync.run(conn, "eng.1", TODAY)
+    assert stored_table(conn, "eng.1")[1][0][1][0] == "Crystal Palace"
+    assert conn.execute("select count(*) as n from standings").fetchone()["n"] == 1
 
 
 def scoreboards(fake_espn):
@@ -165,20 +198,88 @@ def test_resaving_a_changed_match_replaces_its_rows(conn, fake_espn):
     assert stored["home_score"] == 9
 
 
-def test_rows_equal_the_live_tables(conn, fake_espn):
+def test_shootout_score_is_stored(conn, fake_espn):
+    summary = fake_espn.responses[f"{espn.BASE}/uefa.champions/summary?event={CHAMPIONS_MATCH}"]
+    for c in summary["header"]["competitions"][0]["competitors"]:
+        c["score"] = "1"
+        c["shootoutScore"] = 3 if c["homeAway"] == "home" else 4
+    sync.run_all(conn, TODAY)
+    stored = conn.execute(
+        "select home_score, away_score, home_shootout, away_shootout from matches where id = %s", (CHAMPIONS_MATCH,)
+    ).fetchone()
+    assert stored == {"home_score": 1, "away_score": 1, "home_shootout": 3, "away_shootout": 4}
+    plain = conn.execute("select home_shootout, away_shootout from matches where id = '401879214'").fetchone()
+    assert plain == {"home_shootout": None, "away_shootout": None}
+
+
+def test_stored_rows_equal_the_parsed_source(conn, fake_espn):
     run_sync(conn)
-    queries = {
-        "matches": "select * from {t}matches where id = any(%(ids)s) order by id",
-        "appearances": """select match_id, player_id, team_id, started, stats from {t}appearances
-                          where match_id = any(%(ids)s) order by match_id, player_id""",
-        "teams": """select * from {t}teams where id in
-                    (select home_team_id from {t}matches where id = any(%(ids)s)
-                     union select away_team_id from {t}matches where id = any(%(ids)s)) order by id""",
-        "players": """select * from {t}players where id in
-                      (select player_id from {t}appearances where match_id = any(%(ids)s)) order by id""",
-    }
-    for name, query in queries.items():
-        new = conn.execute(query.format(t=""), {"ids": MATCH_IDS}).fetchall()
-        live = conn.execute(query.format(t="public."), {"ids": MATCH_IDS}).fetchall()
-        assert new, name
-        assert new == live, name
+    for match_id in MATCH_IDS:
+        match, teams, appearances = espn.parse_match(load(FIXTURES / f"{match_id}.json"))
+        stored = conn.execute("select * from matches where id = %s", (match_id,)).fetchone()
+        assert {k: stored[k] for k in match if k != "kickoff"} == {k: v for k, v in match.items() if k != "kickoff"}
+        assert stored["kickoff"] == datetime.fromisoformat(match["kickoff"].replace("Z", "+00:00"))
+        rows = conn.execute(
+            "select player_id, team_id, started, stats from appearances where match_id = %s", (match_id,)
+        ).fetchall()
+        expected = [{k: a[k] for k in ("player_id", "team_id", "started", "stats")} for a in appearances]
+        key = lambda r: r["player_id"]
+        assert sorted(rows, key=key) == sorted(expected, key=key)
+        names = {r["id"]: r["name"] for r in conn.execute("select * from teams")}
+        assert all(names[t[0]] == t[1] for t in teams)
+
+
+def corrected(fake_espn, match_id="401879214"):
+    changed = load(FIXTURES / f"{match_id}.json")
+    competitors = changed["header"]["competitions"][0]["competitors"]
+    next(c for c in competitors if c["homeAway"] == "home")["score"] = "9"
+    fake_espn.responses[f"{espn.BASE}/eng.1/summary?event={match_id}"] = changed
+
+
+def home_score(conn, match_id):
+    return conn.execute("select home_score from matches where id = %s", (match_id,)).fetchone()["home_score"]
+
+
+def test_nightly_correction_overwrites_a_changed_recent_match(conn, fake_espn):
+    run_sync(conn)
+    original = home_score(conn, "401879214")
+    corrected(fake_espn)
+    run_sync(conn)
+    assert home_score(conn, "401879214") == original
+    sync.correct(conn, "eng.1", TODAY)
+    assert home_score(conn, "401879214") == 9
+
+
+def test_nightly_correction_leaves_older_matches_alone(conn, fake_espn):
+    run_sync(conn)
+    fake_espn.requested.clear()
+    sync.correct(conn, "eng.1", TODAY)
+    refetched = {u.split("event=")[1] for u in fake_espn.requested if "/summary" in u}
+    kickoffs = {r["id"]: r["kickoff"].date() for r in conn.execute("select id, kickoff from matches")}
+    assert refetched == {i for i, d in kickoffs.items() if d >= date(2026, 12, 5)}
+    assert refetched != set(MATCH_IDS)
+
+
+def test_hourly_sync_only_looks_at_recent_months(conn, fake_espn):
+    run_sync(conn)
+    assert {u.split("dates=")[1][:6] for u in scoreboards(fake_espn)} == {"202610", "202611", "202612"}
+    assert not [u for u in fake_espn.requested if u == SCOREBOARD]
+
+
+def test_one_failing_competition_does_not_stop_the_others(conn, fake_espn, monkeypatch):
+    def failing(url):
+        if "/ger.1/" in url:
+            raise OSError("ESPN down")
+        return fake_espn(url)
+
+    monkeypatch.setattr(espn, "get", failing)
+    with pytest.raises(RuntimeError, match="ger.1"):
+        sync.run_all(conn, TODAY)
+    assert db.known_match_ids(conn) == set(MATCH_IDS) | {CHAMPIONS_MATCH}
+    assert db.data_as_of(conn) is None
+
+
+def test_a_clean_run_records_when_the_sync_finished(conn, fake_espn):
+    assert db.data_as_of(conn) is None
+    sync.run_all(conn, TODAY)
+    assert db.data_as_of(conn) is not None

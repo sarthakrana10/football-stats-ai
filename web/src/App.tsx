@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 
 type Row = Record<string, string | number>
 
@@ -9,7 +9,10 @@ type Answer = {
   summary?: string | null
   season?: string
   source?: string
+  data_as_of?: string | null
 }
+
+type Example = { question: string; answer: Answer }
 
 function columns(proof: Row[] = []) {
   return Object.keys(proof[0] ?? {}).filter((key) => key !== 'url')
@@ -23,6 +26,14 @@ export default function App() {
   const [question, setQuestion] = useState('')
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [loading, setLoading] = useState(false)
+  const [examples, setExamples] = useState<Example[]>([])
+
+  useEffect(() => {
+    fetch('/api/examples')
+      .then((response) => (response.ok ? response.json() : []))
+      .then(setExamples)
+      .catch(() => {})
+  }, [])
 
   async function ask(event: FormEvent) {
     event.preventDefault()
@@ -57,6 +68,19 @@ export default function App() {
         </div>
       </form>
 
+      {examples.length > 0 && (
+        <section aria-label="Example questions">
+          <p>Example questions</p>
+          <ul className="examples">
+            {examples.map((example) => (
+              <li key={example.question}>
+                <button type="button" disabled={loading} onClick={() => setAnswer(example.answer)}>{example.question}</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <p className="visually-hidden" aria-live="polite">{answer?.message ?? answer?.headline ?? ''}</p>
       {answer?.message && <p className="message">{answer.message}</p>}
       {answer?.headline && (
@@ -89,7 +113,7 @@ export default function App() {
             </table>
           </div>
           {answer.summary && <p>{answer.summary}</p>}
-          <p className="source">{answer.season && `Season ${answer.season}. `}Source: {answer.source}. Links open the match or player on ESPN.</p>
+          <p className="source">{answer.season && `Season ${answer.season}. `}Source: {answer.source}. {answer.data_as_of && `Data as of ${new Date(answer.data_as_of).toLocaleString()}. `}Links open the page on ESPN.</p>
         </article>
       )}
     </main>
