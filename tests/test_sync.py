@@ -49,10 +49,14 @@ def fake_espn(monkeypatch):
     responses[f"{espn.BASE}/uefa.champions/summary?event={CHAMPIONS_MATCH}"] = load(
         FIXTURES / "champions" / f"{CHAMPIONS_MATCH}.json"
     )
+    responses[f"{espn.STANDINGS}/eng.1/standings"] = load(FIXTURES / "standings" / "eng.1.json")
+    responses[f"{espn.STANDINGS}/uefa.champions/standings"] = load(FIXTURES / "standings" / "uefa.champions.json")
     requested = []
 
     def get(url):
         requested.append(url)
+        if url not in responses and "/standings" in url:
+            return {"season": {"year": 2026}, "children": []}
         if url not in responses and "/scoreboard" in url:
             return {"events": [], "leagues": [{"season": {"startDate": "2026-11-01T04:00Z"}}]}
         return copy.deepcopy(responses[url])
@@ -95,6 +99,35 @@ def test_sync_copies_every_tracked_competition(conn, fake_espn):
     assert match_ids_of(conn, "Erling Haaland") >= {"401879214", CHAMPIONS_MATCH}
     competitions = {r["competition"] for r in conn.execute("select competition from matches")}
     assert competitions == {"eng.1", "uefa.champions"}
+
+
+def stored_table(conn, competition):
+    row = conn.execute("select season, groups from standings where competition = %s", (competition,)).fetchone()
+    return row["season"], [(g["name"], [r["team"] for r in g["rows"]]) for g in row["groups"]]
+
+
+def test_sync_stores_the_standings_in_espns_order(conn, fake_espn):
+    run_sync(conn)
+    season, groups = stored_table(conn, "eng.1")
+    assert season == 2026
+    assert [name for name, _ in groups] == ["overall"]
+    teams = [t["team"]["displayName"] for t in fake_espn.responses[f"{espn.STANDINGS}/eng.1/standings"]["children"][0]["standings"]["entries"]]
+    assert groups[0][1] == teams
+
+
+def test_sync_stores_the_champions_league_standings(conn, fake_espn):
+    sync.run_all(conn, TODAY)
+    assert len(stored_table(conn, "uefa.champions")[1][0][1]) == 36
+    assert conn.execute("select count(*) as n from standings").fetchone()["n"] == 2
+
+
+def test_sync_replaces_changed_standings(conn, fake_espn):
+    run_sync(conn)
+    entries = fake_espn.responses[f"{espn.STANDINGS}/eng.1/standings"]["children"][0]["standings"]["entries"]
+    entries.reverse()
+    sync.run(conn, "eng.1", TODAY)
+    assert stored_table(conn, "eng.1")[1][0][1][0] == "Crystal Palace"
+    assert conn.execute("select count(*) as n from standings").fetchone()["n"] == 1
 
 
 def scoreboards(fake_espn):

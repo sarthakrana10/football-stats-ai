@@ -24,7 +24,7 @@ UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in
 
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    question_type: Literal["player_recent_form", "team_recent_form", "top_players", "unsupported"]
+    question_type: Literal["player_recent_form", "team_recent_form", "top_players", "competition_table", "unsupported"]
     player: str | None
     team: str | None
     stat: Literal["goals", "assists", "goals_and_assists"] | None
@@ -53,6 +53,10 @@ top_players: the players ranked by goals or assists in one competition this seas
 - competition: one of {json.dumps(COMPETITIONS)} (code to name), written as the code. Null if the question names none.
 - limit: how many players. If the question gives no number, use 10.
 - player, team and games: null.
+
+competition_table: a competition's league table or standings, such as "Show me the Premier League table".
+- competition: one of the codes above, written as the code. Null if the question names none.
+- player, team, stat, games and limit: null.
 
 Any other question, or a question naming several players, is "unsupported" with every other field null."""
 
@@ -95,6 +99,8 @@ def build_answer(conn, request):
         return top_players(conn, request)
     if request.question_type == "team_recent_form" and request.team:
         return team_recent_form(conn, request)
+    if request.question_type == "competition_table":
+        return competition_table(conn, request)
     if request.question_type != "player_recent_form" or not request.player:
         return {"message": UNSUPPORTED}
     games = min(max(request.games or 5, 1), 50)
@@ -199,6 +205,46 @@ def top_players(conn, request):
         headline += f" ({len(proof)} players, as ties at the cut-off are included)"
     current = db.current_season(conn)
     return {"headline": headline, "proof": proof, "season": season_label(current, current)}
+
+
+TABLE_COLUMNS = {
+    "gamesPlayed": "played",
+    "wins": "won",
+    "ties": "drawn",
+    "losses": "lost",
+    "pointsFor": "for",
+    "pointsAgainst": "against",
+    "pointDifferential": "difference",
+    "points": "points",
+}
+
+
+def competition_table(conn, request):
+    if request.competition not in COMPETITIONS:
+        return {"message": "Please name a competition, for example \"Show me the Premier League table\"."}
+    name = COMPETITIONS[request.competition]
+    table = db.standings(conn, request.competition)
+    if not table:
+        return {"message": f"No table for {name} has been loaded yet."}
+    groups = table["groups"]
+    deductions = any(r["stats"].get("deductions") for g in groups for r in g["rows"])
+    proof = []
+    for g in groups:
+        for r in g["rows"]:
+            rank = r["stats"].get("rank", "")
+            row = {"rank": int(rank) if rank.isdigit() else rank, "team": r["team"]}
+            if len(groups) > 1:
+                row["group"] = g["name"]
+            row.update({label: r["stats"].get(key, "") for key, label in TABLE_COLUMNS.items()})
+            if deductions:
+                row["deductions"] = r["stats"].get("deductions", "")
+            row["url"] = f'https://www.espn.com/soccer/team/_/id/{r["team_id"]}'
+            proof.append(row)
+    return {
+        "headline": f"{name} table",
+        "proof": proof,
+        "season": season_label(table["season"], db.current_season(conn)),
+    }
 
 
 def plural(n, word):

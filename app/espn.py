@@ -4,6 +4,7 @@ import urllib.request
 from datetime import date
 
 BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer"
+STANDINGS = "https://site.api.espn.com/apis/v2/sports/soccer"
 
 
 def get(url):
@@ -35,6 +36,29 @@ def summary(competition, match_id):
 def shootout(competitor):
     score = competitor.get("shootoutScore")
     return None if score is None else int(score)
+
+
+def standings(competition):
+    return get(f"{STANDINGS}/{competition}/standings")
+
+
+def parse_standings(s):
+    groups = [
+        {
+            "name": child["standings"]["name"],
+            "rows": [
+                {
+                    "team_id": e["team"]["id"],
+                    "team": e["team"]["displayName"],
+                    "stats": {st["name"]: st["displayValue"] for st in e["stats"]},
+                }
+                for e in child["standings"]["entries"]
+            ],
+        }
+        for child in s["children"]
+    ]
+    return {"season": s["season"]["year"], "groups": groups}
+
 
 
 def parse_match(s):

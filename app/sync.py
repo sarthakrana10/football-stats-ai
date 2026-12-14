@@ -24,6 +24,9 @@ def save_new(conn, competition, match_ids):
 def run(conn, competition, today):
     start = today - timedelta(days=RECENT_DAYS)
     save_new(conn, competition, espn.finished_match_ids(competition, start, today))
+    table = espn.parse_standings(espn.standings(competition))
+    if table["groups"]:
+        db.save_standings(conn, competition, table)
 
 
 def correct(conn, competition, today):
