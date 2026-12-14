@@ -1,7 +1,6 @@
 import json
 import time
 import urllib.request
-from datetime import date
 
 BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer"
 STANDINGS = "https://site.api.espn.com/apis/v2/sports/soccer"
@@ -10,11 +9,6 @@ STANDINGS = "https://site.api.espn.com/apis/v2/sports/soccer"
 def get(url):
     with urllib.request.urlopen(url, timeout=30) as r:
         return json.load(r)
-
-
-def season_start(competition):
-    start = get(f"{BASE}/{competition}/scoreboard")["leagues"][0]["season"]["startDate"]
-    return date.fromisoformat(start[:10])
 
 
 def finished_match_ids(competition, start, today):

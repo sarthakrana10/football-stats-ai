@@ -252,7 +252,6 @@ DAILY_LIMIT = 500
 
 
 def record_question(conn, visitor):
-    conn.execute(ASKS)
     conn.execute("select pg_advisory_xact_lock(17)")
     conn.execute("delete from asks where asked_at < now() - interval '1 day'")
     hour = conn.execute(
@@ -338,12 +337,10 @@ def season_goals(conn, competition, season):
 
 
 def save_examples(conn, examples):
-    conn.execute(EXAMPLES)
     conn.execute("delete from examples")
     for position, (question, answer) in enumerate(examples):
         conn.execute("insert into examples values (%s, %s, %s)", (position, question, Jsonb(answer)))
 
 
 def examples(conn):
-    conn.execute(EXAMPLES)
     return conn.execute("select question, answer from examples order by position").fetchall()

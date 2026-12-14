@@ -69,7 +69,7 @@ competition_table: a competition's league table or standings, such as "Show me t
 - competition: one of the codes above, written as the code. Null if the question names none.
 - player, team, stat, games and limit: null.
 
-head_to_head: the recent matches between two teams, such as "Show the last 5 Liverpool vs Man City results".
+head_to_head: the recent matches between two teams, such as "Show the last 5 Liverpool vs Manchester City results".
 - team: the first team's name exactly as written in the question.
 - opponent: the second team's name exactly as written in the question.
 - games: N. If the question gives no number, use 5.
@@ -206,7 +206,8 @@ def player_season_stat(conn, request):
     word = request.stat[:-1]
     headline = f"{players[0]['name']}: {plural(sum(totals.values()), word)} this season{where}"
     if len(totals) > 1:
-        headline += ": " + ", ".join(f"{n} {c}" for c, n in totals.items())
+        split = [(c, totals[c]) for c in COMPETITIONS.values() if c in totals]
+        headline += " (" + ", ".join(f"{n} {c}" for c, n in split) + ")"
     return {"headline": headline, "proof": proof, "season": season_label(current, current)}
 
 
@@ -286,7 +287,7 @@ def team_season_record(conn, request):
 
 def head_to_head(conn, request):
     if not request.team or not request.opponent:
-        return {"message": 'Please name two teams, for example "Show the last 5 Liverpool vs Man City results".'}
+        return {"message": 'Please name two teams, for example "Show the last 5 Liverpool vs Manchester City results".'}
     games = min(max(request.games or 5, 1), 50)
     pair = []
     for name in (request.team, request.opponent):

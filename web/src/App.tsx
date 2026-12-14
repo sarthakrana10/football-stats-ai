@@ -74,7 +74,7 @@ export default function App() {
           <ul className="examples">
             {examples.map((example) => (
               <li key={example.question}>
-                <button type="button" onClick={() => setAnswer(example.answer)}>{example.question}</button>
+                <button type="button" disabled={loading} onClick={() => setAnswer(example.answer)}>{example.question}</button>
               </li>
             ))}
           </ul>
@@ -113,7 +113,7 @@ export default function App() {
             </table>
           </div>
           {answer.summary && <p>{answer.summary}</p>}
-          <p className="source">{answer.season && `Season ${answer.season}. `}Source: {answer.source}. {answer.data_as_of && `Data as of ${new Date(answer.data_as_of).toLocaleString()}. `}Links open the match or player on ESPN.</p>
+          <p className="source">{answer.season && `Season ${answer.season}. `}Source: {answer.source}. {answer.data_as_of && `Data as of ${new Date(answer.data_as_of).toLocaleString()}. `}Links open the page on ESPN.</p>
         </article>
       )}
     </main>

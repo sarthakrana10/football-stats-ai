@@ -20,6 +20,7 @@ QUESTIONS = {
     "Colwill last 1": {"opponent": None, "question_type": "player_recent_form", "player": "Levi Colwill", "stat": "goals", "games": 1, "team": None, "competition": None, "limit": None},
     "Top scorer": {"opponent": None, "question_type": "top_players", "player": None, "stat": "goals", "games": None, "team": None, "competition": "eng.1", "limit": 1},
     "City form": {"opponent": None, "question_type": "team_recent_form", "team": "Manchester City", "player": None, "stat": None, "games": 2, "competition": None, "limit": None},
+    "City v": {"question_type": "head_to_head", "team": "Manchester City", "opponent": None, "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
     "City v Leeds": {"question_type": "head_to_head", "team": "Manchester City", "opponent": "Leeds United", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
     "City v Barcelona": {"question_type": "head_to_head", "team": "Manchester City", "opponent": "Barcelona", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
     "Barcelona v City": {"question_type": "head_to_head", "team": "Barcelona", "opponent": "Manchester City", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
@@ -134,7 +135,7 @@ def test_lost_shootout_is_a_draw_too(ask, conn):
 
 def test_season_stat_gives_the_total_and_the_split(ask):
     body = ask("Haaland season goals")
-    assert body["headline"] == "Erling Haaland: 5 goals this season: 4 Premier League, 1 Champions League"
+    assert body["headline"] == "Erling Haaland: 5 goals this season (4 Premier League, 1 Champions League)"
     assert body["season"] == "2026/27"
     assert len(body["proof"]) == 6
     assert sum(r["goals"] for r in body["proof"]) == 5
@@ -206,3 +207,9 @@ def test_head_to_head_between_teams_that_have_not_met(ask):
 def test_head_to_head_needs_two_different_teams(ask):
     assert ask("City v City") == {"message": "Please name two different teams."}
     assert "two teams" in ask("City v nobody named")["message"]
+
+
+def test_head_to_head_with_one_team_suggests_a_question_that_works(ask):
+    message = ask("City v")["message"]
+    example = message.split('"')[1]
+    assert example == "Show the last 5 Liverpool vs Manchester City results"
