@@ -48,6 +48,11 @@ def limit_message(which, seconds):
     return f"The app has reached its limit of 500 questions for today. You can ask again in {wait_text(seconds)}."
 
 
+@app.get("/api/examples")
+def examples(conn=Depends(get_conn)):
+    return db.examples(conn)
+
+
 @app.post("/api/ask")
 def ask(body: Ask, http: Request, conn=Depends(get_conn), client=Depends(get_client)):
     if len(body.question) > MAX_QUESTION:
