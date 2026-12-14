@@ -58,8 +58,12 @@ def today():
     return date.today()
 
 
+def season_name(season):
+    return f"{season}/{(season + 1) % 100:02d}"
+
+
 def season_label(season, current):
-    label = f"{season}/{(season + 1) % 100:02d}"
+    label = season_name(season)
     finished = season < current or today() >= date(season + 1, 7, 1)
     return f"{label} (finished)" if finished else label
 
@@ -89,7 +93,7 @@ def build_answer(conn, request):
     stat = request.stat or "goals_and_assists"
     players = db.find_players(conn, request.player)
     if not players:
-        return {"message": f'No player called "{request.player}" has played in a Tracked competition in the Covered seasons.'}
+        return {"message": f'No player called "{request.player}" has played in the covered competitions over the last five seasons.'}
     if len(players) > 1:
         names = ", ".join(p["name"] for p in players[:10])
         return {"message": f"Several players match: {names}. Please use the full name."}
@@ -97,6 +101,8 @@ def build_answer(conn, request):
     result = recent_form(players[0]["name"], rows, stat, games)
     if rows:
         result["season"] = season_label(rows[0]["season"], db.current_season(conn))
+        if rows[-1]["season"] != rows[0]["season"]:
+            result["season"] = f'{season_name(rows[-1]["season"])} to {result["season"]}'
     return result
 
 
@@ -119,7 +125,7 @@ def recent_form(player_name, rows, stat, games):
     what = {"goals": goals, "assists": assists, "goals_and_assists": f"{goals} and {assists}"}[stat]
     headline = f"{player_name}: {what} in his last {plural(len(rows), 'game')}"
     if len(rows) < games:
-        headline += f" (only {len(rows)} in the Covered seasons)"
+        headline += f" (only {len(rows)} in the last five seasons)"
     return {"headline": headline, "proof": proof}
 
 
@@ -131,6 +137,9 @@ def top_players(conn, request):
     limit = min(max(request.limit or 10, 1), 50)
     key = {"goals": "totalGoals", "assists": "goalAssists"}[request.stat]
     rows = db.top_players(conn, request.competition, key, limit)
+    name = COMPETITIONS[request.competition]
+    if not rows:
+        return {"message": f"No {request.stat} recorded in {name} this season yet."}
     proof = [
         {
             "rank": 1 + sum(o["total"] > r["total"] for o in rows),
@@ -140,8 +149,7 @@ def top_players(conn, request):
         }
         for r in rows
     ]
-    name = COMPETITIONS[request.competition]
-    headline = f"{name}, most {request.stat} this season: top {limit}"
+    headline = f"{name}, most {request.stat} this season: top {min(limit, len(proof))}"
     if len(proof) > limit:
         headline += f" ({len(proof)} players, as ties at the cut-off are included)"
     current = db.current_season(conn)
@@ -158,7 +166,8 @@ def numbers_in(text):
 
 def summarize(request, answer, client=None):
     client = client or anthropic.Anthropic()
-    data = json.dumps({"request": request.model_dump(), **answer})
+    proof = [{k: v for k, v in r.items() if k != "url"} for r in answer["proof"]]
+    data = json.dumps({"request": request.model_dump(), "headline": answer["headline"], "proof": proof})
     response = client.messages.create(
         model=MODEL,
         max_tokens=4000,

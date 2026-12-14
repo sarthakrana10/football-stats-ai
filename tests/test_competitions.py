@@ -86,7 +86,7 @@ def test_season_switches_over_with_the_first_match_of_the_new_season(ask, conn):
     on = date(2027, 8, 25)
     assert ask("Colwill last 1", on)["season"] == "2026/27 (finished)"
     next_season_match(conn)
-    assert ask("Haaland last 5", on)["season"] == "2027/28"
+    assert ask("Haaland last 5", on)["season"] == "2026/27 to 2027/28"
     assert ask("Colwill last 1", on)["season"] == "2026/27 (finished)"
 
 
