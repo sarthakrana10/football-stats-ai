@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 
 type Row = Record<string, string | number>
 
@@ -12,6 +12,8 @@ type Answer = {
   data_as_of?: string | null
 }
 
+type Example = { question: string; answer: Answer }
+
 function columns(proof: Row[] = []) {
   return Object.keys(proof[0] ?? {}).filter((key) => key !== 'url')
 }
@@ -24,6 +26,14 @@ export default function App() {
   const [question, setQuestion] = useState('')
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [loading, setLoading] = useState(false)
+  const [examples, setExamples] = useState<Example[]>([])
+
+  useEffect(() => {
+    fetch('/api/examples')
+      .then((response) => (response.ok ? response.json() : []))
+      .then(setExamples)
+      .catch(() => {})
+  }, [])
 
   async function ask(event: FormEvent) {
     event.preventDefault()
@@ -57,6 +67,19 @@ export default function App() {
           <button disabled={loading || !question.trim()}>{loading ? 'Working…' : 'Ask'}</button>
         </div>
       </form>
+
+      {examples.length > 0 && (
+        <section aria-label="Example questions">
+          <p>Example questions</p>
+          <ul className="examples">
+            {examples.map((example) => (
+              <li key={example.question}>
+                <button type="button" onClick={() => setAnswer(example.answer)}>{example.question}</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <p className="visually-hidden" aria-live="polite">{answer?.message ?? answer?.headline ?? ''}</p>
       {answer?.message && <p className="message">{answer.message}</p>}
