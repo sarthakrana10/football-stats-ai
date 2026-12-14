@@ -132,6 +132,27 @@ def recent_team_matches(conn, team_id, n):
     ).fetchall()
 
 
+def team_season_record(conn, team_id):
+    return conn.execute(
+        """select m.competition,
+                  count(*)::int as played,
+                  count(*) filter (where gf > ga)::int as won,
+                  count(*) filter (where gf = ga)::int as drawn,
+                  count(*) filter (where gf < ga)::int as lost,
+                  sum(gf)::int as goals_for,
+                  sum(ga)::int as goals_against,
+                  count(*) filter (where ga = 0)::int as clean_sheets
+           from matches m
+           cross join lateral (select case when m.home_team_id = %(team)s then m.home_score else m.away_score end as gf,
+                                      case when m.home_team_id = %(team)s then m.away_score else m.home_score end as ga) s
+           where %(team)s in (m.home_team_id, m.away_team_id)
+             and m.season = (select max(season) from matches)
+           group by m.competition
+           order by m.competition""",
+        {"team": team_id},
+    ).fetchall()
+
+
 def recent_appearances(conn, player_id, n):
     return conn.execute(
         """select m.id as match_id, m.competition, m.season, m.kickoff,

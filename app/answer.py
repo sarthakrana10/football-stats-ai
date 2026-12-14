@@ -24,7 +24,7 @@ UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in
 
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    question_type: Literal["player_recent_form", "team_recent_form", "top_players", "competition_table", "unsupported"]
+    question_type: Literal["player_recent_form", "team_recent_form", "team_season_record", "top_players", "competition_table", "unsupported"]
     player: str | None
     team: str | None
     stat: Literal["goals", "assists", "goals_and_assists"] | None
@@ -47,6 +47,10 @@ team_recent_form: one team's results over its last N matches, such as "How has A
 - team: the team's name exactly as written in the question.
 - games: N. If the question gives no number, use 5.
 - player, stat, competition and limit: null.
+
+team_season_record: one team's wins, draws, losses, goals and clean sheets this season, split by competition, such as "What's Barcelona's win/loss record this season?" or "How many clean sheets has Liverpool kept?".
+- team: the team's name exactly as written in the question.
+- player, stat, games, competition and limit: null.
 
 top_players: the players ranked by goals or assists in one competition this season, such as "Top 5 scorers in the Premier League".
 - stat: "goals" for scorers, "assists" for assist providers.
@@ -99,6 +103,8 @@ def build_answer(conn, request):
         return top_players(conn, request)
     if request.question_type == "team_recent_form" and request.team:
         return team_recent_form(conn, request)
+    if request.question_type == "team_season_record" and request.team:
+        return team_season_record(conn, request)
     if request.question_type == "competition_table":
         return competition_table(conn, request)
     if request.question_type != "player_recent_form" or not request.player:
@@ -155,6 +161,47 @@ def team_recent_form(conn, request):
     if len(rows) < games:
         headline += f" (only {len(rows)} in the last five seasons)"
     return with_season(conn, {"headline": headline, "proof": proof}, rows)
+
+
+def team_season_record(conn, request):
+    teams = db.find_teams(conn, request.team)
+    if not teams:
+        return {"message": f'No team called "{request.team}" has played in the covered competitions over the last five seasons.'}
+    if len(teams) > 1:
+        names = ", ".join(t["name"] for t in teams[:10])
+        return {"message": f"Several teams match: {names}. Please use the full name."}
+    team = teams[0]
+    rows = db.team_season_record(conn, team["id"])
+    if not rows:
+        return {"message": f"{team['name']} has no matches recorded this season yet."}
+    keys = ("played", "won", "drawn", "lost", "goals_for", "goals_against", "clean_sheets")
+    total = {k: sum(r[k] for r in rows) for k in keys}
+    base = f'https://www.espn.com/soccer/team/results/_/id/{team["id"]}'
+
+    def line(name, r, url):
+        return {
+            "competition": name,
+            "played": r["played"],
+            "won": r["won"],
+            "drawn": r["drawn"],
+            "lost": r["lost"],
+            "goals for": r["goals_for"],
+            "goals against": r["goals_against"],
+            "clean sheets": r["clean_sheets"],
+            "url": url,
+        }
+
+    proof = [line(COMPETITIONS.get(r["competition"], r["competition"]), r, f'{base}/league/{r["competition"]}') for r in rows]
+    if len(rows) > 1:
+        proof.append(line("All competitions", total, base))
+    losses = "loss" if total["lost"] == 1 else "losses"
+    headline = (
+        f'{team["name"]}: {plural(total["won"], "win")}, {plural(total["drawn"], "draw")} and {total["lost"]} {losses}, '
+        f'{plural(total["goals_for"], "goal")} for and {total["goals_against"]} against, '
+        f'{plural(total["clean_sheets"], "clean sheet")}'
+    )
+    current = db.current_season(conn)
+    return {"headline": headline, "proof": proof, "season": season_label(current, current)}
 
 
 def recent_form(player_name, rows, stat, games):
