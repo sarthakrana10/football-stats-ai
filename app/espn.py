@@ -32,6 +32,11 @@ def summary(competition, match_id):
     return get(f"{BASE}/{competition}/summary?event={match_id}")
 
 
+def shootout(competitor):
+    score = competitor.get("shootoutScore")
+    return None if score is None else int(score)
+
+
 def parse_match(s):
     header = s["header"]
     comp = header["competitions"][0]
@@ -45,6 +50,8 @@ def parse_match(s):
         "away_team_id": side["away"]["team"]["id"],
         "home_score": int(side["home"]["score"]),
         "away_score": int(side["away"]["score"]),
+        "home_shootout": shootout(side["home"]),
+        "away_shootout": shootout(side["away"]),
     }
     teams = [(c["team"]["id"], c["team"]["displayName"]) for c in comp["competitors"]]
     appearances = [

@@ -15,8 +15,12 @@ create table if not exists matches (
     home_team_id text not null references teams,
     away_team_id text not null references teams,
     home_score int not null,
-    away_score int not null
+    away_score int not null,
+    home_shootout int,
+    away_shootout int
 );
+alter table matches add column if not exists home_shootout int;
+alter table matches add column if not exists away_shootout int;
 create table if not exists appearances (
     match_id text not null references matches,
     player_id text not null references players,
@@ -52,10 +56,13 @@ def save_match(conn, match, teams, appearances):
         ([t[0] for t in teams], [t[1] for t in teams]),
     )
     conn.execute(
-        """insert into matches values (%(id)s, %(competition)s, %(season)s, %(kickoff)s,
-               %(home_team_id)s, %(away_team_id)s, %(home_score)s, %(away_score)s)
+        """insert into matches (id, competition, season, kickoff, home_team_id, away_team_id,
+               home_score, away_score, home_shootout, away_shootout)
+           values (%(id)s, %(competition)s, %(season)s, %(kickoff)s, %(home_team_id)s, %(away_team_id)s,
+               %(home_score)s, %(away_score)s, %(home_shootout)s, %(away_shootout)s)
            on conflict (id) do update set kickoff = excluded.kickoff,
-               home_score = excluded.home_score, away_score = excluded.away_score""",
+               home_score = excluded.home_score, away_score = excluded.away_score,
+               home_shootout = excluded.home_shootout, away_shootout = excluded.away_shootout""",
         match,
     )
     conn.execute("delete from appearances where match_id = %s", (match["id"],))
@@ -80,6 +87,34 @@ def save_match(conn, match, teams, appearances):
 def find_players(conn, name):
     return conn.execute(
         "select id, name from players where name ilike %s order by name", (f"%{name}%",)
+    ).fetchall()
+
+
+def find_teams(conn, name):
+    return conn.execute(
+        """select id, name from teams where name ilike %s
+           and id in (select home_team_id from matches union select away_team_id from matches)
+           order by name""",
+        (f"%{name}%",),
+    ).fetchall()
+
+
+def recent_team_matches(conn, team_id, n):
+    return conn.execute(
+        """select m.id as match_id, m.competition, m.season, m.kickoff,
+                  (m.home_team_id = %(team)s) as at_home,
+                  opp.name as opponent,
+                  case when m.home_team_id = %(team)s then m.home_score else m.away_score end as goals_for,
+                  case when m.home_team_id = %(team)s then m.away_score else m.home_score end as goals_against,
+                  case when m.home_team_id = %(team)s then m.home_shootout else m.away_shootout end as shootout_for,
+                  case when m.home_team_id = %(team)s then m.away_shootout else m.home_shootout end as shootout_against
+           from matches m
+           join teams opp on opp.id = case when m.home_team_id = %(team)s
+                                           then m.away_team_id else m.home_team_id end
+           where %(team)s in (m.home_team_id, m.away_team_id)
+           order by m.kickoff desc
+           limit %(n)s""",
+        {"team": team_id, "n": n},
     ).fetchall()
 
 

@@ -14,9 +14,10 @@ FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 CHAMPIONS = json.loads((FIXTURES / "champions" / "401915285.json").read_text())
 
 QUESTIONS = {
-    "Haaland last 5": {"question_type": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5, "competition": None, "limit": None},
-    "Colwill last 1": {"question_type": "player_recent_form", "player": "Levi Colwill", "stat": "goals", "games": 1, "competition": None, "limit": None},
-    "Top scorer": {"question_type": "top_players", "player": None, "stat": "goals", "games": None, "competition": "eng.1", "limit": 1},
+    "Haaland last 5": {"question_type": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5, "team": None, "competition": None, "limit": None},
+    "Colwill last 1": {"question_type": "player_recent_form", "player": "Levi Colwill", "stat": "goals", "games": 1, "team": None, "competition": None, "limit": None},
+    "Top scorer": {"question_type": "top_players", "player": None, "stat": "goals", "games": None, "team": None, "competition": "eng.1", "limit": 1},
+    "City form": {"question_type": "team_recent_form", "team": "Manchester City", "player": None, "stat": None, "games": 2, "competition": None, "limit": None},
 }
 
 
@@ -94,3 +95,28 @@ def test_season_switches_over_with_the_first_match_of_the_new_season(ask, conn):
 def test_top_players_label_a_finished_season(ask):
     assert ask("Top scorer")["season"] == "2026/27"
     assert ask("Top scorer", date(2027, 7, 15))["season"] == "2026/27 (finished)"
+
+
+def shootout_match(home, away, shootout_home, shootout_away):
+    s = copy.deepcopy(CHAMPIONS)
+    for c in s["header"]["competitions"][0]["competitors"]:
+        side = c["homeAway"]
+        c["score"] = str(home if side == "home" else away)
+        c["shootoutScore"] = shootout_home if side == "home" else shootout_away
+    return s
+
+
+def test_shootout_counts_as_a_draw_with_the_shootout_noted(ask, conn):
+    db.save_match(conn, *espn.parse_match(shootout_match(1, 1, 3, 4)))
+    body = ask("City form")
+    assert body["headline"] == "Manchester City: 0 wins, 2 draws and 0 losses in their last 2 matches"
+    assert [(r["opponent"], r["venue"], r["score"], r["result"]) for r in body["proof"]] == [
+        ("Chelsea", "Home", "3-3", "Draw"),
+        ("Barcelona", "Away", "1-1", "Draw (won 4-3 on penalties)"),
+    ]
+
+
+def test_lost_shootout_is_a_draw_too(ask, conn):
+    db.save_match(conn, *espn.parse_match(shootout_match(1, 1, 5, 4)))
+    body = ask("City form")
+    assert body["proof"][1]["result"] == "Draw (lost 5-4 on penalties)"

@@ -24,8 +24,9 @@ UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in
 
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    question_type: Literal["player_recent_form", "top_players", "unsupported"]
+    question_type: Literal["player_recent_form", "team_recent_form", "top_players", "unsupported"]
     player: str | None
+    team: str | None
     stat: Literal["goals", "assists", "goals_and_assists"] | None
     games: int | None
     competition: Literal[tuple(COMPETITIONS)] | None
@@ -40,13 +41,18 @@ player_recent_form: one player's goals, assists, or goals and assists over his l
 - player: the player's name exactly as written in the question.
 - stat: "goals", "assists" or "goals_and_assists". If the question names no stat, use "goals_and_assists".
 - games: N. If the question gives no number, use 5.
-- competition and limit: null.
+- team, competition and limit: null.
+
+team_recent_form: one team's results over its last N matches, such as "How has Arsenal performed in their last 5 games?".
+- team: the team's name exactly as written in the question.
+- games: N. If the question gives no number, use 5.
+- player, stat, competition and limit: null.
 
 top_players: the players ranked by goals or assists in one competition this season, such as "Top 5 scorers in the Premier League".
 - stat: "goals" for scorers, "assists" for assist providers.
 - competition: one of {json.dumps(COMPETITIONS)} (code to name), written as the code. Null if the question names none.
 - limit: how many players. If the question gives no number, use 10.
-- player and games: null.
+- player, team and games: null.
 
 Any other question, or a question naming several players, is "unsupported" with every other field null."""
 
@@ -87,6 +93,8 @@ def interpret(question, client=None):
 def build_answer(conn, request):
     if request.question_type == "top_players":
         return top_players(conn, request)
+    if request.question_type == "team_recent_form" and request.team:
+        return team_recent_form(conn, request)
     if request.question_type != "player_recent_form" or not request.player:
         return {"message": UNSUPPORTED}
     games = min(max(request.games or 5, 1), 50)
@@ -99,11 +107,48 @@ def build_answer(conn, request):
         return {"message": f"Several players match: {names}. Please use the full name."}
     rows = db.recent_appearances(conn, players[0]["id"], games)
     result = recent_form(players[0]["name"], rows, stat, games)
+    return with_season(conn, result, rows)
+
+
+def with_season(conn, result, rows):
     if rows:
         result["season"] = season_label(rows[0]["season"], db.current_season(conn))
         if rows[-1]["season"] != rows[0]["season"]:
             result["season"] = f'{season_name(rows[-1]["season"])} to {result["season"]}'
     return result
+
+
+def team_recent_form(conn, request):
+    games = min(max(request.games or 5, 1), 50)
+    teams = db.find_teams(conn, request.team)
+    if not teams:
+        return {"message": f'No team called "{request.team}" has played in the covered competitions over the last five seasons.'}
+    if len(teams) > 1:
+        names = ", ".join(t["name"] for t in teams[:10])
+        return {"message": f"Several teams match: {names}. Please use the full name."}
+    rows = db.recent_team_matches(conn, teams[0]["id"], games)
+    proof = []
+    for r in rows:
+        result = "Win" if r["goals_for"] > r["goals_against"] else "Loss" if r["goals_for"] < r["goals_against"] else "Draw"
+        if r["shootout_for"] is not None and r["shootout_against"] is not None:
+            won = "won" if r["shootout_for"] > r["shootout_against"] else "lost"
+            high, low = sorted((r["shootout_for"], r["shootout_against"]), reverse=True)
+            result = f"Draw ({won} {high}-{low} on penalties)"
+        proof.append({
+            "date": r["kickoff"].date().isoformat(),
+            "competition": COMPETITIONS.get(r["competition"], r["competition"]),
+            "opponent": r["opponent"],
+            "venue": "Home" if r["at_home"] else "Away",
+            "score": f'{r["goals_for"]}-{r["goals_against"]}',
+            "result": result,
+            "url": f'https://www.espn.com/soccer/match/_/gameId/{r["match_id"]}',
+        })
+    counts = [sum(p["result"].startswith(k) for p in proof) for k in ("Win", "Draw", "Loss")]
+    record = f'{plural(counts[0], "win")}, {plural(counts[1], "draw")} and {counts[2]} {"loss" if counts[2] == 1 else "losses"}'
+    headline = f"{teams[0]['name']}: {record} in their last {plural(len(rows), 'match')}"
+    if len(rows) < games:
+        headline += f" (only {len(rows)} in the last five seasons)"
+    return with_season(conn, {"headline": headline, "proof": proof}, rows)
 
 
 def recent_form(player_name, rows, stat, games):
@@ -157,7 +202,7 @@ def top_players(conn, request):
 
 
 def plural(n, word):
-    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+    return f"{n} {word}" if n == 1 else f"{n} {word}{'es' if word.endswith('ch') else 's'}"
 
 
 def numbers_in(text):

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from app import answer
 from app.main import app, get_client, get_conn
 
-NONE = {"competition": None, "limit": None}
+NONE = {"team": None, "competition": None, "limit": None}
 
 QUESTIONS = {
     "Haaland goals last 5": {"question_type": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5, **NONE},
@@ -16,10 +16,13 @@ QUESTIONS = {
     "Foden last 3": {"question_type": "player_recent_form", "player": "Foden", "stat": "goals_and_assists", "games": 3, **NONE},
     "Who will win the league?": {"question_type": "unsupported", "player": None, "stat": None, "games": None, **NONE},
     "Nobody recent form": {"question_type": "player_recent_form", "player": "Nobodyatall", "stat": "goals", "games": 5, **NONE},
-    "Top 2 scorers": {"question_type": "top_players", "player": None, "stat": "goals", "games": None, "competition": "eng.1", "limit": 2},
-    "Top assist": {"question_type": "top_players", "player": None, "stat": "assists", "games": None, "competition": "eng.1", "limit": 1},
-    "Top scorers nowhere": {"question_type": "top_players", "player": None, "stat": "goals", "games": None, "competition": None, "limit": 5},
-    "Top scorers in La Liga": {"question_type": "top_players", "player": None, "stat": "goals", "games": None, "competition": "esp.1", "limit": 5},
+    "Top 2 scorers": {"question_type": "top_players", "player": None, "stat": "goals", "games": None, "team": None, "competition": "eng.1", "limit": 2},
+    "Top assist": {"question_type": "top_players", "player": None, "stat": "assists", "games": None, "team": None, "competition": "eng.1", "limit": 1},
+    "Top scorers nowhere": {"question_type": "top_players", "player": None, "stat": "goals", "games": None, "team": None, "competition": None, "limit": 5},
+    "Top scorers in La Liga": {"question_type": "top_players", "player": None, "stat": "goals", "games": None, "team": None, "competition": "esp.1", "limit": 5},
+    "City form": {"question_type": "team_recent_form", "team": "Manchester City", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "Arsenal form": {"question_type": "team_recent_form", "team": "Arsenal", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "Nobody FC form": {"question_type": "team_recent_form", "team": "Nobody FC", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
     "James recent form": {"question_type": "player_recent_form", "player": "James", "stat": "goals", "games": 5, **NONE},
 }
 
@@ -127,3 +130,29 @@ def test_top_players_needs_a_tracked_competition(ask):
 
 def test_top_players_with_no_matches_yet(ask):
     assert ask("Top scorers in La Liga") == {"message": "No goals recorded in La Liga this season yet."}
+
+
+def test_team_recent_form_counts_results(ask):
+    body = ask("City form")
+    assert body["headline"] == "Manchester City: 1 win, 4 draws and 0 losses in their last 5 matches"
+    assert [(r["date"], r["opponent"], r["venue"], r["score"], r["result"]) for r in body["proof"]] == [
+        ("2026-12-12", "Chelsea", "Home", "3-3", "Draw"),
+        ("2026-12-05", "Brentford", "Away", "1-1", "Draw"),
+        ("2026-12-02", "Leeds United", "Home", "2-0", "Win"),
+        ("2026-11-29", "Arsenal", "Away", "2-2", "Draw"),
+        ("2026-11-21", "Fulham", "Home", "1-1", "Draw"),
+    ]
+    assert body["proof"][0]["url"] == "https://www.espn.com/soccer/match/_/gameId/401878742"
+    assert body["season"] == "2026/27"
+    assert body["summary"] == "A fine run of form."
+
+
+def test_team_with_fewer_matches_than_asked(ask):
+    body = ask("Arsenal form")
+    assert body["headline"] == "Arsenal: 0 wins, 1 draw and 0 losses in their last 1 match (only 1 in the last five seasons)"
+
+
+def test_team_not_found(ask):
+    assert ask("Nobody FC form") == {
+        "message": 'No team called "Nobody FC" has played in the covered competitions over the last five seasons.'
+    }

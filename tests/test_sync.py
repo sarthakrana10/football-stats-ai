@@ -165,10 +165,25 @@ def test_resaving_a_changed_match_replaces_its_rows(conn, fake_espn):
     assert stored["home_score"] == 9
 
 
+def test_shootout_score_is_stored(conn, fake_espn):
+    summary = fake_espn.responses[f"{espn.BASE}/uefa.champions/summary?event={CHAMPIONS_MATCH}"]
+    for c in summary["header"]["competitions"][0]["competitors"]:
+        c["score"] = "1"
+        c["shootoutScore"] = 3 if c["homeAway"] == "home" else 4
+    sync.run_all(conn, TODAY)
+    stored = conn.execute(
+        "select home_score, away_score, home_shootout, away_shootout from matches where id = %s", (CHAMPIONS_MATCH,)
+    ).fetchone()
+    assert stored == {"home_score": 1, "away_score": 1, "home_shootout": 3, "away_shootout": 4}
+    plain = conn.execute("select home_shootout, away_shootout from matches where id = '401879214'").fetchone()
+    assert plain == {"home_shootout": None, "away_shootout": None}
+
+
 def test_rows_equal_the_live_tables(conn, fake_espn):
     run_sync(conn)
     queries = {
-        "matches": "select * from {t}matches where id = any(%(ids)s) order by id",
+        "matches": """select id, competition, season, kickoff, home_team_id, away_team_id, home_score, away_score
+                      from {t}matches where id = any(%(ids)s) order by id""",
         "appearances": """select match_id, player_id, team_id, started, stats from {t}appearances
                           where match_id = any(%(ids)s) order by match_id, player_id""",
         "teams": """select * from {t}teams where id in
