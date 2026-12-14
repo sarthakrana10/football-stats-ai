@@ -151,6 +151,25 @@ def recent_appearances(conn, player_id, n):
     ).fetchall()
 
 
+def season_appearances(conn, player_id, season, competition=None):
+    return conn.execute(
+        """select m.id as match_id, m.competition, m.season, m.kickoff,
+                  (m.home_team_id = a.team_id) as at_home,
+                  opp.name as opponent,
+                  case when m.home_team_id = a.team_id then m.home_score else m.away_score end as goals_for,
+                  case when m.home_team_id = a.team_id then m.away_score else m.home_score end as goals_against,
+                  a.stats
+           from appearances a
+           join matches m on m.id = a.match_id
+           join teams opp on opp.id = case when m.home_team_id = a.team_id
+                                           then m.away_team_id else m.home_team_id end
+           where a.player_id = %(player)s and m.season = %(season)s
+             and (%(competition)s::text is null or m.competition = %(competition)s)
+           order by m.kickoff desc""",
+        {"player": player_id, "season": season, "competition": competition},
+    ).fetchall()
+
+
 def top_players(conn, competition, stat_key, n):
     return conn.execute(
         """select player_id, name, total from (

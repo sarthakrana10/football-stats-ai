@@ -18,6 +18,8 @@ QUESTIONS = {
     "Colwill last 1": {"question_type": "player_recent_form", "player": "Levi Colwill", "stat": "goals", "games": 1, "team": None, "competition": None, "limit": None},
     "Top scorer": {"question_type": "top_players", "player": None, "stat": "goals", "games": None, "team": None, "competition": "eng.1", "limit": 1},
     "City form": {"question_type": "team_recent_form", "team": "Manchester City", "player": None, "stat": None, "games": 2, "competition": None, "limit": None},
+    "Haaland season goals": {"question_type": "player_season_stat", "player": "Haaland", "stat": "goals", "games": None, "team": None, "competition": None, "limit": None},
+    "Haaland season goals in the Champions League": {"question_type": "player_season_stat", "player": "Haaland", "stat": "goals", "games": None, "team": None, "competition": "uefa.champions", "limit": None},
 }
 
 
@@ -120,3 +122,18 @@ def test_lost_shootout_is_a_draw_too(ask, conn):
     db.save_match(conn, *espn.parse_match(shootout_match(1, 1, 5, 4)))
     body = ask("City form")
     assert body["proof"][1]["result"] == "Draw (lost 5-4 on penalties)"
+
+
+def test_season_stat_gives_the_total_and_the_split(ask):
+    body = ask("Haaland season goals")
+    assert body["headline"] == "Erling Haaland: 5 goals this season: 4 Premier League, 1 Champions League"
+    assert body["season"] == "2026/27"
+    assert len(body["proof"]) == 6
+    assert sum(r["goals"] for r in body["proof"]) == 5
+    assert body["proof"][1]["competition"] == "Champions League"
+
+
+def test_season_stat_for_one_competition_counts_only_that_competition(ask):
+    body = ask("Haaland season goals in the Champions League")
+    assert body["headline"] == "Erling Haaland: 1 goal this season in the Champions League"
+    assert [(r["date"], r["goals"]) for r in body["proof"]] == [("2026-12-08", 1)]

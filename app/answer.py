@@ -24,7 +24,7 @@ UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in
 
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    question_type: Literal["player_recent_form", "team_recent_form", "top_players", "competition_table", "unsupported"]
+    question_type: Literal["player_recent_form", "team_recent_form", "top_players", "competition_table", "player_season_stat", "unsupported"]
     player: str | None
     team: str | None
     stat: Literal["goals", "assists", "goals_and_assists"] | None
@@ -42,6 +42,12 @@ player_recent_form: one player's goals, assists, or goals and assists over his l
 - stat: "goals", "assists" or "goals_and_assists". If the question names no stat, use "goals_and_assists".
 - games: N. If the question gives no number, use 5.
 - team, competition and limit: null.
+
+player_season_stat: one player's goals or assists this season, such as "How many goals has Haaland scored this season?".
+- player: the player's name exactly as written in the question.
+- stat: "goals" or "assists". If the question names no stat, use "goals".
+- competition: one of the codes below, written as the code, if the question names one. Otherwise null.
+- team, games and limit: null.
 
 team_recent_form: one team's results over its last N matches, such as "How has Arsenal performed in their last 5 games?".
 - team: the team's name exactly as written in the question.
@@ -101,6 +107,8 @@ def build_answer(conn, request):
         return team_recent_form(conn, request)
     if request.question_type == "competition_table":
         return competition_table(conn, request)
+    if request.question_type == "player_season_stat" and request.player:
+        return player_season_stat(conn, request)
     if request.question_type != "player_recent_form" or not request.player:
         return {"message": UNSUPPORTED}
     games = min(max(request.games or 5, 1), 50)
@@ -122,6 +130,43 @@ def with_season(conn, result, rows):
         if rows[-1]["season"] != rows[0]["season"]:
             result["season"] = f'{season_name(rows[-1]["season"])} to {result["season"]}'
     return result
+
+
+def player_season_stat(conn, request):
+    if request.stat not in ("goals", "assists"):
+        return {"message": "Season totals work for goals or assists. Try \"How many goals has Haaland scored this season?\"."}
+    players = db.find_players(conn, request.player)
+    if not players:
+        return {"message": f'No player called "{request.player}" has played in the covered competitions over the last five seasons.'}
+    if len(players) > 1:
+        names = ", ".join(p["name"] for p in players[:10])
+        return {"message": f"Several players match: {names}. Please use the full name."}
+    current = db.current_season(conn)
+    competition = request.competition if request.competition in COMPETITIONS else None
+    rows = db.season_appearances(conn, players[0]["id"], current, competition)
+    where = f" in the {COMPETITIONS[competition]}" if competition else ""
+    if not rows:
+        return {"message": f"{players[0]['name']} has no appearances{where} this season yet."}
+    key = {"goals": "totalGoals", "assists": "goalAssists"}[request.stat]
+    totals = {}
+    proof = []
+    for r in rows:
+        count = int(r["stats"].get(key, 0))
+        name = COMPETITIONS.get(r["competition"], r["competition"])
+        totals[name] = totals.get(name, 0) + count
+        proof.append({
+            "date": r["kickoff"].date().isoformat(),
+            "competition": name,
+            "opponent": r["opponent"] + (" (H)" if r["at_home"] else " (A)"),
+            "score": f'{r["goals_for"]}-{r["goals_against"]}',
+            request.stat: count,
+            "url": f'https://www.espn.com/soccer/match/_/gameId/{r["match_id"]}',
+        })
+    word = request.stat[:-1]
+    headline = f"{players[0]['name']}: {plural(sum(totals.values()), word)} this season{where}"
+    if len(totals) > 1:
+        headline += ": " + ", ".join(f"{n} {c}" for c, n in totals.items())
+    return {"headline": headline, "proof": proof, "season": season_label(current, current)}
 
 
 def team_recent_form(conn, request):

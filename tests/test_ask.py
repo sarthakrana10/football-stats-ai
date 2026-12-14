@@ -25,6 +25,11 @@ QUESTIONS = {
     "City form": {"question_type": "team_recent_form", "team": "Manchester City", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
     "Arsenal form": {"question_type": "team_recent_form", "team": "Arsenal", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
     "Nobody FC form": {"question_type": "team_recent_form", "team": "Nobody FC", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "Colwill season goals": {"question_type": "player_season_stat", "player": "Levi Colwill", "stat": "goals", "games": None, **NONE},
+    "Neto season assists": {"question_type": "player_season_stat", "player": "Pedro Neto", "stat": "assists", "games": None, **NONE},
+    "Haaland season goals": {"question_type": "player_season_stat", "player": "Haaland", "stat": "goals", "games": None, **NONE},
+    "Haaland season no stat": {"question_type": "player_season_stat", "player": "Haaland", "stat": None, "games": None, **NONE},
+    "Nobody season goals": {"question_type": "player_season_stat", "player": "Nobodyatall", "stat": "goals", "games": None, **NONE},
     "James recent form": {"question_type": "player_recent_form", "player": "James", "stat": "goals", "games": 5, **NONE},
 }
 
@@ -275,3 +280,25 @@ def test_question_over_300_characters_is_refused_without_counting(ask, conn):
 
 def test_question_of_exactly_300_characters_is_accepted(ask):
     assert "headline" in ask("Haaland goals last 5".ljust(300))
+
+
+def test_season_stat_counts_a_penalty_and_lists_each_appearance(ask):
+    body = ask("Haaland season goals")
+    assert body["headline"] == "Erling Haaland: 4 goals this season"
+    assert [(r["date"], r["goals"]) for r in body["proof"]] == [
+        ("2026-12-12", 1), ("2026-12-05", 1), ("2026-12-02", 1), ("2026-11-29", 1), ("2026-11-21", 0),
+    ]
+    assert body["proof"][0]["url"].startswith("https://www.espn.com/soccer/match/")
+
+
+def test_season_stat_does_not_credit_an_own_goal(ask):
+    assert ask("Colwill season goals")["headline"] == "Levi Colwill: 1 goal this season"
+    assert ask("Neto season assists")["headline"] == "Pedro Neto: 2 assists this season"
+
+
+def test_season_stat_needs_goals_or_assists(ask):
+    assert "goals or assists" in ask("Haaland season no stat")["message"]
+
+
+def test_season_stat_player_not_found(ask):
+    assert "No player called" in ask("Nobody season goals")["message"]
