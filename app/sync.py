@@ -3,7 +3,7 @@ import time
 import traceback
 from datetime import date, timedelta
 
-from app import db, espn
+from app import answer, db, espn
 
 RECENT_DAYS = 45
 CORRECTION_DAYS = 7
@@ -50,6 +50,7 @@ def run_all(conn, today, nightly=False):
     if failed:
         raise RuntimeError(f"Sync failed for {', '.join(failed)}")
     db.mark_synced(conn)
+    answer.compute_examples(conn)
 
 
 def covered_months(today):
