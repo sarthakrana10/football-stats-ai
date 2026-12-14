@@ -158,6 +158,7 @@ def team_season_record(conn, team_id):
            group by m.competition
            order by m.competition""",
         {"team": team_id},
+    ).fetchall()
 
 
 def head_to_head(conn, team_a, team_b, n):
