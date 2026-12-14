@@ -25,6 +25,11 @@ create table if not exists appearances (
     stats jsonb not null,
     primary key (match_id, player_id)
 );
+create table if not exists standings (
+    competition text primary key,
+    season int not null,
+    groups jsonb not null
+);
 create table if not exists loaded_months (
     competition text not null,
     month text not null,
@@ -159,3 +164,17 @@ def mark_synced(conn, at=None):
 def data_as_of(conn):
     row = conn.execute("select synced_at from sync_state").fetchone()
     return row["synced_at"] if row else None
+
+
+def save_standings(conn, competition, table):
+    conn.execute(
+        """insert into standings values (%s, %s, %s)
+           on conflict (competition) do update set season = excluded.season, groups = excluded.groups""",
+        (competition, table["season"], Jsonb(table["groups"])),
+    )
+
+
+def standings(conn, competition):
+    return conn.execute(
+        "select season, groups from standings where competition = %s", (competition,)
+    ).fetchone()
