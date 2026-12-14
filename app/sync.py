@@ -3,7 +3,7 @@ import time
 import traceback
 from datetime import date, timedelta
 
-from app import db, espn
+from app import db, espn, reconcile
 
 RECENT_DAYS = 45
 CORRECTION_DAYS = 7
@@ -50,6 +50,20 @@ def run_all(conn, today, nightly=False):
     if failed:
         raise RuntimeError(f"Sync failed for {', '.join(failed)}")
     db.mark_synced(conn)
+    if nightly:
+        reconcile_all(conn)
+
+
+def reconcile_all(conn):
+    found = []
+    for competition in COMPETITIONS:
+        try:
+            found += reconcile.mismatches(conn, competition)
+        except Exception:
+            traceback.print_exc()
+            found.append(f"{competition}: could not be checked")
+    if found:
+        raise RuntimeError("Reconciliation found differences:\n" + "\n".join(found))
 
 
 def covered_months(today):

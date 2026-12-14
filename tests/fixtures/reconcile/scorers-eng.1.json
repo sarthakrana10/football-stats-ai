@@ -1,0 +1,109 @@
+{
+ "timestamp": "2026-12-14T22:26:00Z",
+ "status": "success",
+ "season": {
+  "year": 2026,
+  "displayName": "2026-27 English Premier League",
+  "type": 14308,
+  "name": "2026-27 English Premier League"
+ },
+ "league": {
+  "slug": "eng.1"
+ },
+ "stats": [
+  {
+   "name": "goalsLeaders",
+   "displayName": "Goals",
+   "leaders": [
+    {
+     "displayValue": "Goals: 4",
+     "value": 4.0,
+     "athlete": {
+      "id": "253989",
+      "displayName": "Erling Haaland"
+     }
+    },
+    {
+     "displayValue": "Goals: 2",
+     "value": 2.0,
+     "athlete": {
+      "id": "285450",
+      "displayName": "Enzo Fern\u00e1ndez"
+     }
+    },
+    {
+     "displayValue": "Goals: 1",
+     "value": 1.0,
+     "athlete": {
+      "id": "268641",
+      "displayName": "Iliman Ndiaye"
+     }
+    },
+    {
+     "displayValue": "Goals: 1",
+     "value": 1.0,
+     "athlete": {
+      "id": "296410",
+      "displayName": "Levi Colwill"
+     }
+    },
+    {
+     "displayValue": "Goals: 1",
+     "value": 1.0,
+     "athlete": {
+      "id": "265653",
+      "displayName": "Morgan Rogers"
+     }
+    },
+    {
+     "displayValue": "Goals: 1",
+     "value": 1.0,
+     "athlete": {
+      "id": "296395",
+      "displayName": "Cole Palmer"
+     }
+    },
+    {
+     "displayValue": "Goals: 1",
+     "value": 1.0,
+     "athlete": {
+      "id": "282716",
+      "displayName": "Jurri\u00ebn Timber"
+     }
+    },
+    {
+     "displayValue": "Goals: 1",
+     "value": 1.0,
+     "athlete": {
+      "id": "231182",
+      "displayName": "Kai Havertz"
+     }
+    },
+    {
+     "displayValue": "Goals: 1",
+     "value": 1.0,
+     "athlete": {
+      "id": "301894",
+      "displayName": "Igor Thiago"
+     }
+    },
+    {
+     "displayValue": "Goals: 1",
+     "value": 1.0,
+     "athlete": {
+      "id": "238472",
+      "displayName": "Elliot Anderson"
+     }
+    },
+    {
+     "displayValue": "Goals: 1",
+     "value": 1.0,
+     "athlete": {
+      "id": "301525",
+      "displayName": "Rodrigo Muniz"
+     }
+    }
+   ]
+  }
+ ]
+}
