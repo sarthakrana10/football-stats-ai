@@ -19,6 +19,7 @@ class Ask(BaseModel):
     question: str = Field(min_length=1)
     request: AnswerRequest | None = None
     picks: dict[str, str] | None = None
+    previous: AnswerRequest | None = None
 
 
 def get_conn():
@@ -63,10 +64,10 @@ def ask(body: Ask, http: Request, conn=Depends(get_conn), client=Depends(get_cli
         limited = db.record_question(conn, visitor_id(http))
     if limited:
         return {"message": limit_message(*limited)}
-    request = body.request or interpret(body.question, client)
+    request = body.request or interpret(body.question, client, body.previous)
     answer = build_answer(conn, request, body.picks)
+    answer["request"] = request.model_dump()
     if "candidates" in answer:
-        answer["request"] = request.model_dump()
         answer["picks"] = body.picks or {}
     if "message" in answer:
         return answer
