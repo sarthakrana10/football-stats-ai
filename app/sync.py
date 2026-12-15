@@ -24,7 +24,10 @@ def save_new(conn, competition, match_ids):
 
 
 def fill_detailed(conn, competition):
-    for match in db.matches_without_detailed(conn, competition, DETAILED_FROM_SEASON, DETAILED_MATCHES_PER_RUN):
+    filled = 0
+    for match in db.matches_without_detailed(conn, competition, DETAILED_FROM_SEASON, 3 * DETAILED_MATCHES_PER_RUN):
+        if filled == DETAILED_MATCHES_PER_RUN:
+            break
         try:
             stats = {}
             for p in db.match_players(conn, match["id"]):
@@ -32,6 +35,7 @@ def fill_detailed(conn, competition):
                 time.sleep(1)
             with conn.transaction():
                 db.save_detailed(conn, match["id"], stats)
+            filled += 1
         except Exception:
             traceback.print_exc()
 

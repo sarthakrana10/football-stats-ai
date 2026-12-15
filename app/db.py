@@ -159,6 +159,7 @@ def matches_without_detailed(conn, competition, since_season, n):
     return conn.execute(
         """select id from matches m
            where competition = %s and season >= %s
+             and exists (select 1 from appearances a where a.match_id = m.id)
              and not exists (select 1 from detailed_stats d where d.match_id = m.id)
            order by kickoff desc limit %s""",
         (competition, since_season, n),

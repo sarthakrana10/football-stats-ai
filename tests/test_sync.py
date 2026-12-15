@@ -369,3 +369,40 @@ def test_a_failing_detailed_request_does_not_fail_the_sync(conn, fake_espn, monk
     run_sync(conn)
     assert db.known_match_ids(conn) == set(MATCH_IDS)
     assert conn.execute("select count(*) as n from detailed_stats").fetchone()["n"] == 0
+
+
+def newest_match_id(conn):
+    return conn.execute("select id from matches order by kickoff desc limit 1").fetchone()["id"]
+
+
+def test_a_match_with_no_appearances_does_not_take_a_slot(conn, fake_espn, monkeypatch):
+    run_sync(conn)
+    conn.execute("delete from detailed_stats")
+    match = {
+        "id": "999", "competition": "eng.1", "season": 2026, "kickoff": "2026-12-13T15:00Z",
+        "home_team_id": "382", "away_team_id": "359", "home_score": 0, "away_score": 0,
+        "home_shootout": None, "away_shootout": None,
+    }
+    db.save_match(conn, match, [("382", "Manchester City"), ("359", "Arsenal")], [])
+    monkeypatch.setattr(sync, "DETAILED_MATCHES_PER_RUN", 1)
+    sync.run(conn, "eng.1", date(2027, 6, 1))
+    filled = {r["match_id"] for r in conn.execute("select distinct match_id from detailed_stats")}
+    assert len(filled) == 1 and "999" not in filled
+
+
+def test_a_match_that_keeps_failing_does_not_block_the_ones_behind_it(conn, fake_espn, monkeypatch):
+    run_sync(conn)
+    conn.execute("delete from detailed_stats")
+    stuck = newest_match_id(conn)
+    original = espn.get
+
+    def failing(url):
+        if "/roster/" in url and f"/events/{stuck}/" in url:
+            raise urllib.error.HTTPError(url, 500, "Server Error", {}, None)
+        return original(url)
+
+    monkeypatch.setattr(espn, "get", failing)
+    monkeypatch.setattr(sync, "DETAILED_MATCHES_PER_RUN", 1)
+    sync.run(conn, "eng.1", date(2027, 6, 1))
+    filled = {r["match_id"] for r in conn.execute("select distinct match_id from detailed_stats")}
+    assert len(filled) == 1 and stuck not in filled
