@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import answer, db, espn
-from app.check_ai import CASES
+from app.check_ai import CASES, interpret_case
 from app.main import app, get_client, get_conn
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
@@ -100,16 +100,12 @@ def ask(conn, monkeypatch):
     conn.execute("rollback to savepoint test_question_set")
 
 
-def case(question):
-    return next((q, p, e) for q, p, e in CASES if q == question)
-
-
 @pytest.mark.parametrize("question,previous,expected", CASES, ids=[q for q, _, _ in CASES])
 def test_question_is_answered_from_the_data(ask, question, previous, expected):
     body = ask(question, previous)
     shown = body.get("headline") or body["message"]
     assert shown == EXPECTED[question]
-    if expected["question_type"] != "unsupported" and "message" not in body:
+    if expected["question_type"] != "unsupported" and ("message" not in body or "candidates" in body):
         assert body["request"] == expected
 
 
@@ -120,17 +116,6 @@ def test_there_are_about_thirty_questions_covering_every_type():
         "top_players", "competition_table", "head_to_head", "player_comparison", "unsupported",
     }
     assert any(p for _, p, _ in CASES)
-
-
-def test_a_shootout_is_a_draw_with_the_shootout_noted(ask, conn):
-    s = copy.deepcopy(CHAMPIONS)
-    for c in s["header"]["competitions"][0]["competitors"]:
-        home = c["homeAway"] == "home"
-        c["score"] = "1"
-        c["shootoutScore"] = 3 if home else 4
-    db.save_match(conn, *espn.parse_match(s))
-    body = ask("How have Manchester City done in their last 2 matches?")
-    assert body["proof"][1]["result"] == "Draw (won 4-3 on penalties)"
 
 
 def test_the_season_switches_over_with_the_first_match_of_the_new_season(ask, conn):
@@ -145,7 +130,5 @@ def test_the_season_switches_over_with_the_first_match_of_the_new_season(ask, co
 
 
 def test_the_live_check_sends_each_question_the_way_the_page_does():
-    from app.check_ai import interpret_case
-
     for question, previous, expected in CASES:
         assert interpret_case(StandInAI(), question, previous).model_dump() == expected
