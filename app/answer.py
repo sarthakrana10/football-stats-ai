@@ -24,7 +24,7 @@ UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in
 
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    question_type: Literal["player_recent_form", "team_recent_form", "team_season_record", "top_players", "competition_table", "player_season_stat", "head_to_head", "unsupported"]
+    question_type: Literal["player_recent_form", "team_recent_form", "team_season_record", "top_players", "competition_table", "player_season_stat", "head_to_head", "player_comparison", "unsupported"]
     player: str | None
     team: str | None
     opponent: str | None
@@ -75,9 +75,16 @@ head_to_head: the recent matches between two teams, such as "Show the last 5 Liv
 - games: N. If the question gives no number, use 5.
 - player, stat, competition and limit: null.
 
+player_comparison: two players' goals, assists, or goals and assists this season side by side, such as "Compare Saka and Foden in goals and assists".
+- player: the first player's name exactly as written in the question.
+- opponent: the second player's name exactly as written in the question.
+- stat: "goals", "assists" or "goals_and_assists". If the question names no stat, use "goals_and_assists".
+- competition: one of the codes above, written as the code, if the question names one. Otherwise null.
+- team, games and limit: null.
+
 opponent is null for every other question type.
 
-Any other question, or a question naming several players, is "unsupported" with every other field null."""
+Any other question, or a question naming more than two players, is "unsupported" with every other field null."""
 
 SUMMARIZE = """Write one or two sentences for a football fan that put this result in context.
 Use only numbers that appear in the data, written as digits. Do not mention dates."""
@@ -176,6 +183,8 @@ def build_answer(conn, request, picks=None):
         return player_season_stat(conn, request, picks)
     if request.question_type == "head_to_head":
         return head_to_head(conn, request, picks)
+    if request.question_type == "player_comparison":
+        return player_comparison(conn, request, picks)
     if request.question_type != "player_recent_form" or not request.player:
         return {"message": UNSUPPORTED}
     games = min(max(request.games or 5, 1), 50)
@@ -229,6 +238,47 @@ def player_season_stat(conn, request, picks):
         split = [(c, totals[c]) for c in COMPETITIONS.values() if c in totals]
         headline += " (" + ", ".join(f"{n} {c}" for c, n in split) + ")"
     return with_candidates({"headline": headline, "proof": proof, "season": season_label(current, current)}, alternatives)
+
+
+def player_comparison(conn, request, picks):
+    if not request.player or not request.opponent:
+        return {"message": 'Please name two players, for example "Compare Saka and Foden in goals and assists".'}
+    pair = []
+    alternatives = []
+    for slot, name in (("player", request.player), ("opponent", request.opponent)):
+        player, others, failure = choose(conn, "player", name, picks, slot)
+        if failure:
+            return failure
+        pair.append(player)
+        alternatives += others
+    if pair[0]["id"] == pair[1]["id"]:
+        return {"message": "Please name two different players."}
+    stat = request.stat or "goals_and_assists"
+    stats = ("goals", "assists") if stat == "goals_and_assists" else (stat,)
+    keys = {"goals": "totalGoals", "assists": "goalAssists"}
+    current = db.current_season(conn)
+    competition = request.competition if request.competition in COMPETITIONS else None
+    where = f" in the {COMPETITIONS[competition]}" if competition else ""
+    proof = []
+    parts = []
+    for player in pair:
+        rows = db.season_appearances(conn, player["id"], current, competition)
+        split = {}
+        for r in rows:
+            name = COMPETITIONS.get(r["competition"], r["competition"])
+            counts = split.setdefault(name, dict.fromkeys(stats, 0))
+            for s in stats:
+                counts[s] += int(r["stats"].get(keys[s], 0))
+        url = f'https://www.espn.com/soccer/player/_/id/{player["id"]}'
+        ordered = [(c, split[c]) for c in COMPETITIONS.values() if c in split]
+        for name, counts in ordered:
+            proof.append({"player": player["name"], "competition": name, **counts, "url": url})
+        totals = {s: sum(c[s] for _, c in ordered) for s in stats}
+        if len(ordered) > 1:
+            proof.append({"player": player["name"], "competition": "All competitions", **totals, "url": url})
+        what = " and ".join(plural(totals[s], s[:-1]) for s in stats)
+        parts.append(f'{player["name"]}: {what}')
+    return with_candidates({"headline": "; ".join(parts) + f" this season{where}", "proof": proof, "season": season_label(current, current)}, alternatives)
 
 
 def team_recent_form(conn, request, picks):
