@@ -121,7 +121,7 @@ def fold_map():
         base = unicodedata.normalize("NFKD", char)[0].lower()
         if base.isascii() and base != char:
             pairs[char] = base
-    pairs.update({"ø": "o", "Ø": "o", "æ": "a", "Æ": "a", "œ": "o", "Œ": "o", "ß": "s", "đ": "d", "Đ": "d", "ł": "l", "Ł": "l"})
+    pairs.update({"ø": "o", "Ø": "o", "æ": "a", "Æ": "a", "œ": "o", "Œ": "o", "ß": "s", "đ": "d", "Đ": "d", "ł": "l", "Ł": "l", "ı": "i"})
     return pairs
 
 
@@ -136,10 +136,14 @@ def name_words(name):
     return [ALIASES.get(w, w) for w in words]
 
 
+def escape_like(word):
+    return word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def name_filter(column, name):
     words = name_words(name)
     clause = " and ".join(f"lower(translate({column}, %s, %s)) like %s" for _ in words) or "false"
-    params = [x for w in words for x in (FOLD_FROM, FOLD_TO, f"%{w}%")]
+    params = [x for w in words for x in (FOLD_FROM, FOLD_TO, f"%{escape_like(w)}%")]
     return clause, params
 
 

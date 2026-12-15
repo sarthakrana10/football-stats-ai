@@ -21,6 +21,9 @@ def team(name, kind="team_recent_form"):
 QUESTIONS = {
     "odegaard": form("odegaard"),
     "Vinicius Jr": form("Vinicius Jr"),
+    "Yildiz": form("Yildiz"),
+    "J_n": form("J_n"),
+    "Percent": form("%"),
     "Ronaldo": form("Ronaldo"),
     "Nazario season": form("Nazario", "player_season_stat"),
     "Nobody": form("Nobodyatall"),
@@ -80,6 +83,17 @@ def test_accents_and_case_are_ignored(ask):
 def test_vinicius_jr_finds_vinicius_junior(ask, conn):
     play(conn, 2, 2026, 11, ("903", "Real Madrid"), ("904", "Getafe"), [("p2", "Vinícius Júnior", "903")])
     assert ask("Vinicius Jr")["headline"] == "Vinícius Júnior (Real Madrid): 1 goal in his last 1 game"
+
+
+def test_turkish_dotless_i_is_folded(ask, conn):
+    play(conn, 4, 2026, 13, ("907", "Juventus"), ("908", "Torino"), [("p5", "Kenan Yıldız", "907")])
+    assert ask("Yildiz")["headline"].startswith("Kenan Yıldız (Juventus): ")
+
+
+def test_like_wildcards_in_a_typed_name_match_literally(ask, conn):
+    play(conn, 5, 2026, 14, ("909", "Spurs"), ("910", "Villa"), [("p6", "Jon Stones", "909")])
+    assert "No player called" in ask("J_n")["message"]
+    assert "No player called" in ask("Percent")["message"]
 
 
 def test_ambiguous_name_shows_candidates_and_picking_one_answers(ask, conn):
