@@ -64,7 +64,10 @@ def ask(body: Ask, http: Request, conn=Depends(get_conn), client=Depends(get_cli
         limited = db.record_question(conn, visitor_id(http))
     if limited:
         return {"message": limit_message(*limited)}
-    request = body.request or interpret(body.question, client, body.previous)
+    previous = body.previous
+    if previous and len(previous.model_dump_json()) > MAX_QUESTION:
+        previous = None
+    request = body.request or interpret(body.question, client, previous)
     answer = build_answer(conn, request, body.picks)
     if "message" not in answer or "candidates" in answer:
         answer["request"] = request.model_dump()

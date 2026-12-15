@@ -111,7 +111,7 @@ export default function App() {
             {examples.map((example) => (
               <li key={example.question}>
                 <button type="button" disabled={loading} onClick={() => {
-                  setPrevious(undefined)
+                  setPrevious(example.answer.request)
                   setAnswer(example.answer)
                 }}>{example.question}</button>
               </li>

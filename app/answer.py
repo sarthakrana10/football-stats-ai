@@ -120,6 +120,7 @@ def compute_examples(conn):
             continue
         result.pop("candidates", None)
         result["summary"] = None
+        result["request"] = fields
         result["source"] = "ESPN"
         result["data_as_of"] = synced and synced.astimezone(timezone.utc).isoformat()
         examples.append((question, result))

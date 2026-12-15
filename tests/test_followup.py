@@ -93,3 +93,8 @@ def test_an_unsupported_previous_request_is_not_sent(ask, ai):
 def test_a_candidates_pick_skips_interpretation(ask, ai):
     ask("Haaland goals last 5", request=GOALS, picks={"player": "nobody"})
     assert ai.interpreted == []
+
+
+def test_an_oversized_previous_request_is_not_sent_to_the_ai(ask, ai):
+    ask("Haaland goals last 5", previous={**GOALS, "player": "x" * 1000})
+    assert ai.interpreted == ["Haaland goals last 5"]
