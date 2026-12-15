@@ -92,7 +92,10 @@ export default function App() {
             value={question}
             maxLength={300}
             placeholder="Haaland's goals in his last 5 games"
-            onChange={(event) => setQuestion(event.target.value)}
+            onChange={(event) => {
+              setQuestion(event.target.value)
+              setAnswer((current) => current && { ...current, candidates: undefined })
+            }}
           />
           <button disabled={loading || !question.trim()}>{loading ? 'Working…' : 'Ask'}</button>
         </div>
