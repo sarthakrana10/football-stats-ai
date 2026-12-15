@@ -2,6 +2,9 @@ import { useEffect, useState, type FormEvent } from 'react'
 
 type Row = Record<string, string | number>
 
+type Option = { id: string; name: string; club?: string }
+type Group = { slot: string; options: Option[] }
+
 type Answer = {
   message?: string
   headline?: string
@@ -10,6 +13,9 @@ type Answer = {
   season?: string
   source?: string
   data_as_of?: string | null
+  candidates?: Group[]
+  request?: Record<string, unknown>
+  picks?: Record<string, string>
 }
 
 type Example = { question: string; answer: Answer }
@@ -27,6 +33,7 @@ export default function App() {
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [loading, setLoading] = useState(false)
   const [examples, setExamples] = useState<Example[]>([])
+  const [changing, setChanging] = useState(false)
 
   useEffect(() => {
     fetch('/api/examples')
@@ -35,20 +42,43 @@ export default function App() {
       .catch(() => {})
   }, [])
 
-  async function ask(event: FormEvent) {
+  function ask(event: FormEvent) {
     event.preventDefault()
+    send({ question })
+  }
+
+  function choose(slot: string, id: string) {
+    send({ question, request: answer?.request, picks: { ...answer?.picks, [slot]: id } })
+  }
+
+  async function send(body: object) {
     setLoading(true)
+    setChanging(false)
     try {
       const response = await fetch('/api/ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question }),
+        body: JSON.stringify(body),
       })
       setAnswer(response.ok ? await response.json() : { message: 'Something went wrong. Please try again.' })
     } catch {
       setAnswer({ message: 'Could not reach the server. Please try again.' })
     }
     setLoading(false)
+  }
+
+  function candidateLists(groups: Group[]) {
+    return groups.map((group) => (
+      <ul className="examples" key={group.slot}>
+        {group.options.map((option) => (
+          <li key={option.id}>
+            <button type="button" disabled={loading} onClick={() => choose(group.slot, option.id)}>
+              {option.club ? `${option.name} (${option.club})` : option.name}
+            </button>
+          </li>
+        ))}
+      </ul>
+    ))
   }
 
   return (
@@ -62,7 +92,10 @@ export default function App() {
             value={question}
             maxLength={300}
             placeholder="Haaland's goals in his last 5 games"
-            onChange={(event) => setQuestion(event.target.value)}
+            onChange={(event) => {
+              setQuestion(event.target.value)
+              setAnswer((current) => current && { ...current, candidates: undefined })
+            }}
           />
           <button disabled={loading || !question.trim()}>{loading ? 'Working…' : 'Ask'}</button>
         </div>
@@ -83,6 +116,7 @@ export default function App() {
 
       <p className="visually-hidden" aria-live="polite">{answer?.message ?? answer?.headline ?? ''}</p>
       {answer?.message && <p className="message">{answer.message}</p>}
+      {answer?.message && answer.candidates && candidateLists(answer.candidates)}
       {answer?.headline && (
         <article>
           <h2>{answer.headline}</h2>
@@ -96,8 +130,8 @@ export default function App() {
                 </tr>
               </thead>
               <tbody>
-                {answer.proof?.map((row) => (
-                  <tr key={row.url}>
+                {answer.proof?.map((row, i) => (
+                  <tr key={i}>
                     {columns(answer.proof).map((key) => (
                       <td key={key}>
                         {key === linked(row) ? (
@@ -113,6 +147,12 @@ export default function App() {
             </table>
           </div>
           {answer.summary && <p>{answer.summary}</p>}
+          {answer.candidates && (
+            <>
+              <button type="button" className="link" disabled={loading} onClick={() => setChanging(!changing)}>Not who you meant?</button>
+              {changing && candidateLists(answer.candidates)}
+            </>
+          )}
           <p className="source">{answer.season && `Season ${answer.season}. `}Source: {answer.source}. {answer.data_as_of && `Data as of ${new Date(answer.data_as_of).toLocaleString()}. `}Links open the page on ESPN.</p>
         </article>
       )}

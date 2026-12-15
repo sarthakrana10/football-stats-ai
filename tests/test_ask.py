@@ -30,6 +30,12 @@ QUESTIONS = {
     "City form": {"opponent": None, "question_type": "team_recent_form", "team": "Manchester City", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
     "Arsenal form": {"opponent": None, "question_type": "team_recent_form", "team": "Arsenal", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
     "Nobody FC form": {"opponent": None, "question_type": "team_recent_form", "team": "Nobody FC", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "Haaland v Foden": {"question_type": "player_comparison", "player": "Haaland", "stat": "goals_and_assists", "games": None, "team": None, "opponent": "Foden", "competition": None, "limit": None},
+    "Haaland v Foden goals": {"question_type": "player_comparison", "player": "Haaland", "stat": "goals", "games": None, "team": None, "opponent": "Foden", "competition": None, "limit": None},
+    "Haaland v Foden xg": {"question_type": "player_comparison", "player": "Haaland", "stat": "xg", "games": None, "team": None, "opponent": "Foden", "competition": None, "limit": None},
+    "Haaland v Haaland": {"question_type": "player_comparison", "player": "Haaland", "stat": "goals", "games": None, "team": None, "opponent": "Haaland", "competition": None, "limit": None},
+    "Haaland v nobody": {"question_type": "player_comparison", "player": "Haaland", "stat": "goals", "games": None, "team": None, "opponent": "Nobodyatall", "competition": None, "limit": None},
+    "Haaland v no one": {"question_type": "player_comparison", "player": "Haaland", "stat": "goals", "games": None, "team": None, "opponent": None, "competition": None, "limit": None},
     "James recent form": {"question_type": "player_recent_form", "player": "James", "stat": "goals", "games": 5, **NONE},
 }
 
@@ -67,7 +73,7 @@ def ask(conn):
 
 def test_goals_in_last_5_include_a_penalty(ask):
     body = ask("Haaland goals last 5")
-    assert body["headline"] == "Erling Haaland: 4 goals in his last 5 games"
+    assert body["headline"] == "Erling Haaland (Manchester City): 4 goals in his last 5 games"
     assert [(r["date"], r["goals"]) for r in body["proof"]] == [
         ("2026-12-12", 1), ("2026-12-05", 1), ("2026-12-02", 1), ("2026-11-29", 1), ("2026-11-21", 0),
     ]
@@ -84,10 +90,10 @@ def test_answer_shows_when_the_data_was_last_synced(ask, conn):
 
 def test_own_goal_is_not_credited_to_the_player(ask):
     colwill = ask("Colwill goals last game")
-    assert colwill["headline"] == "Levi Colwill: 1 goal in his last 1 game"
+    assert colwill["headline"] == "Levi Colwill (Chelsea): 1 goal in his last 1 game"
     assert colwill["proof"][0]["score"] == "3-3"
     neto = ask("Neto assists last game")
-    assert neto["headline"] == "Pedro Neto: 2 assists in his last 1 game"
+    assert neto["headline"] == "Pedro Neto (Chelsea): 2 assists in his last 1 game"
 
 
 def test_unused_substitute_is_not_an_appearance(ask):
@@ -98,7 +104,7 @@ def test_unused_substitute_is_not_an_appearance(ask):
 def test_summary_with_a_number_not_in_the_answer_is_dropped(ask):
     body = ask("Haaland goals last 5", "He scored 99 goals.")
     assert body["summary"] is None
-    assert body["headline"] == "Erling Haaland: 4 goals in his last 5 games"
+    assert body["headline"] == "Erling Haaland (Manchester City): 4 goals in his last 5 games"
 
 
 def test_summary_cannot_borrow_numbers_from_the_season_label(ask):
@@ -116,10 +122,10 @@ def test_player_not_found(ask):
 
 
 def test_several_players_match(ask):
-    message = ask("James recent form")["message"]
-    assert message.startswith("Several players match: ")
-    assert message.endswith(". Please use the full name.")
-    assert message.count(",") >= 1
+    body = ask("James recent form")
+    assert body["message"] == 'More than one player matches "James". Pick the one you meant.'
+    assert body["candidates"][0]["slot"] == "player"
+    assert len(body["candidates"][0]["options"]) > 1
 
 
 def test_top_scorers(ask):
@@ -284,7 +290,7 @@ def test_question_of_exactly_300_characters_is_accepted(ask):
 
 def test_season_stat_counts_a_penalty_and_lists_each_appearance(ask):
     body = ask("Haaland season goals")
-    assert body["headline"] == "Erling Haaland: 4 goals this season"
+    assert body["headline"] == "Erling Haaland (Manchester City): 4 goals this season"
     assert [(r["date"], r["goals"]) for r in body["proof"]] == [
         ("2026-12-12", 1), ("2026-12-05", 1), ("2026-12-02", 1), ("2026-11-29", 1), ("2026-11-21", 0),
     ]
@@ -292,8 +298,8 @@ def test_season_stat_counts_a_penalty_and_lists_each_appearance(ask):
 
 
 def test_season_stat_does_not_credit_an_own_goal(ask):
-    assert ask("Colwill season goals")["headline"] == "Levi Colwill: 1 goal this season"
-    assert ask("Neto season assists")["headline"] == "Pedro Neto: 2 assists this season"
+    assert ask("Colwill season goals")["headline"] == "Levi Colwill (Chelsea): 1 goal this season"
+    assert ask("Neto season assists")["headline"] == "Pedro Neto (Chelsea): 2 assists this season"
 
 
 def test_season_stat_needs_goals_or_assists(ask):
@@ -309,7 +315,7 @@ def test_examples_are_computed_without_the_ai_and_stored(conn, ask):
     answer.compute_examples(conn)
     examples = TestClient(app).get("/api/examples").json()
     assert examples[0]["question"] == "Haaland's goals in his last 5 games"
-    assert examples[0]["answer"]["headline"] == "Erling Haaland: 4 goals in his last 5 games"
+    assert examples[0]["answer"]["headline"] == "Erling Haaland (Manchester City): 4 goals in his last 5 games"
     assert examples[0]["answer"]["summary"] is None
     assert examples[0]["answer"]["data_as_of"] == "2026-12-12T18:30:00+00:00"
     assert "Top 5 scorers in the Premier League" in [e["question"] for e in examples]
@@ -330,3 +336,32 @@ def test_recomputing_examples_replaces_the_stored_ones(conn, ask):
     answer.compute_examples(conn)
     questions = [e["question"] for e in TestClient(app).get("/api/examples").json()]
     assert len(questions) == len(set(questions))
+
+
+def test_comparison_shows_both_players_totals_with_a_competition_split(ask):
+    body = ask("Haaland v Foden")
+    assert body["headline"].startswith("Erling Haaland (Manchester City): 4 goals and ")
+    assert "Phil Foden (Manchester City): " in body["headline"]
+    assert body["season"] == "2026/27"
+    players = [r["player"] for r in body["proof"]]
+    assert players[0] == "Erling Haaland" and "Phil Foden" in players
+    assert all(r["competition"] and "url" in r for r in body["proof"])
+    assert body["proof"][0]["url"].startswith("https://www.espn.com/soccer/player/")
+
+
+def test_comparison_on_one_stat_lists_only_that_stat(ask):
+    body = ask("Haaland v Foden goals")
+    assert all("goals" in r and "assists" not in r for r in body["proof"])
+
+
+def test_comparison_on_an_unsupported_stat_gives_a_message(ask):
+    assert "Comparisons work for" in ask("Haaland v Foden xg")["message"]
+
+
+def test_comparison_needs_two_different_players(ask):
+    assert "two different players" in ask("Haaland v Haaland")["message"]
+    assert "two players" in ask("Haaland v no one")["message"]
+
+
+def test_comparison_player_not_found(ask):
+    assert "No player called" in ask("Haaland v nobody")["message"]

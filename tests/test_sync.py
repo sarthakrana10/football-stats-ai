@@ -2,6 +2,7 @@ import copy
 import json
 import os
 import pathlib
+import urllib.error
 import uuid
 from datetime import date, datetime
 
@@ -16,6 +17,14 @@ MATCH_IDS = ["401878742", "401878753", "401879214", "401879218", "401879233"]
 CHAMPIONS = f"{espn.BASE}/uefa.champions/scoreboard"
 CHAMPIONS_MATCH = "401915285"
 LATER = date(2027, 1, 15)
+NO_XG_MATCH = "401878753"
+
+
+def detailed_url(competition, match_id, team_id, player_id):
+    return (
+        f"{espn.CORE}/{competition}/events/{match_id}/competitions/{match_id}"
+        f"/competitors/{team_id}/roster/{player_id}/statistics/0"
+    )
 
 
 def load(path):
@@ -51,10 +60,15 @@ def fake_espn(monkeypatch):
     )
     responses[f"{espn.STANDINGS}/eng.1/standings"] = load(FIXTURES / "standings" / "eng.1.json")
     responses[f"{espn.STANDINGS}/uefa.champions/standings"] = load(FIXTURES / "standings" / "uefa.champions.json")
+    for match_id in MATCH_IDS:
+        source = "no-xg.json" if match_id == NO_XG_MATCH else f"{match_id}-253989.json"
+        responses[detailed_url("eng.1", match_id, "382", "253989")] = load(FIXTURES / "detailed" / source)
     requested = []
 
     def get(url):
         requested.append(url)
+        if url not in responses and "/roster/" in url:
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
         if url not in responses and "/standings" in url:
             return {"season": {"year": 2026}, "children": []}
         if url not in responses and "/scoreboard" in url:
@@ -63,6 +77,7 @@ def fake_espn(monkeypatch):
 
     monkeypatch.setattr(espn, "get", get)
     monkeypatch.setattr(sync.time, "sleep", lambda s: None)
+    monkeypatch.setattr(sync, "DETAILED_MATCHES_PER_RUN", 10)
     get.responses = responses
     get.requested = requested
     return get
@@ -283,3 +298,111 @@ def test_a_clean_run_records_when_the_sync_finished(conn, fake_espn):
     assert db.data_as_of(conn) is None
     sync.run_all(conn, TODAY)
     assert db.data_as_of(conn) is not None
+
+
+def detailed_of(conn, match_id, player_id):
+    row = conn.execute(
+        "select stats from detailed_stats where match_id = %s and player_id = %s", (match_id, player_id)
+    ).fetchone()
+    return row and row["stats"]
+
+
+def test_sync_stores_each_players_detailed_stats(conn, fake_espn):
+    run_sync(conn)
+    stats = detailed_of(conn, "401879233", "253989")
+    assert stats["minutes"] == 90
+    assert stats["expectedGoals"] == 1.001
+    assert stats["shotAssists"] == 1
+    assert "avgRatingFromUser" not in stats
+
+
+def test_a_value_the_source_does_not_give_is_stored_as_missing_not_zero(conn, fake_espn):
+    run_sync(conn)
+    stats = detailed_of(conn, NO_XG_MATCH, "253989")
+    assert stats["minutes"] == 90
+    assert "expectedGoals" not in stats
+    assert "expectedAssists" not in stats
+
+
+def test_a_player_the_source_has_no_detailed_stats_for_is_stored_empty(conn, fake_espn):
+    run_sync(conn)
+    assert detailed_of(conn, "401879233", "250787") == {}
+
+
+def test_detailed_stats_are_fetched_once_per_match(conn, fake_espn):
+    run_sync(conn)
+    fake_espn.requested.clear()
+    run_sync(conn)
+    assert not [u for u in fake_espn.requested if "/roster/" in u]
+
+
+def test_matches_before_2026_27_get_no_detailed_stats(conn, fake_espn):
+    run_sync(conn)
+    conn.execute("delete from detailed_stats")
+    conn.execute("update matches set season = 2025")
+    fake_espn.requested.clear()
+    run_sync(conn)
+    assert not [u for u in fake_espn.requested if "/roster/" in u]
+    assert conn.execute("select count(*) as n from detailed_stats").fetchone()["n"] == 0
+
+
+def test_stored_matches_without_detailed_stats_are_filled_a_few_per_run_newest_first(conn, fake_espn, monkeypatch):
+    run_sync(conn)
+    conn.execute("delete from detailed_stats")
+    monkeypatch.setattr(sync, "DETAILED_MATCHES_PER_RUN", 2)
+    sync.run(conn, "eng.1", date(2027, 6, 1))
+    filled = {r["match_id"] for r in conn.execute("select distinct match_id from detailed_stats")}
+    assert filled == {"401878742", "401879214"}
+    sync.run(conn, "eng.1", date(2027, 6, 1))
+    assert conn.execute("select count(distinct match_id) as n from detailed_stats").fetchone()["n"] == 4
+
+
+def test_a_failing_detailed_request_does_not_fail_the_sync(conn, fake_espn, monkeypatch):
+    original = espn.get
+
+    def failing(url):
+        if "/roster/" in url:
+            raise urllib.error.HTTPError(url, 500, "Server Error", {}, None)
+        return original(url)
+
+    monkeypatch.setattr(espn, "get", failing)
+    run_sync(conn)
+    assert db.known_match_ids(conn) == set(MATCH_IDS)
+    assert conn.execute("select count(*) as n from detailed_stats").fetchone()["n"] == 0
+
+
+def newest_match_id(conn):
+    return conn.execute("select id from matches order by kickoff desc limit 1").fetchone()["id"]
+
+
+def test_a_match_with_no_appearances_does_not_take_a_slot(conn, fake_espn, monkeypatch):
+    run_sync(conn)
+    conn.execute("delete from detailed_stats")
+    match = {
+        "id": "999", "competition": "eng.1", "season": 2026, "kickoff": "2026-12-13T15:00Z",
+        "home_team_id": "382", "away_team_id": "359", "home_score": 0, "away_score": 0,
+        "home_shootout": None, "away_shootout": None,
+    }
+    db.save_match(conn, match, [("382", "Manchester City"), ("359", "Arsenal")], [])
+    monkeypatch.setattr(sync, "DETAILED_MATCHES_PER_RUN", 1)
+    sync.run(conn, "eng.1", date(2027, 6, 1))
+    filled = {r["match_id"] for r in conn.execute("select distinct match_id from detailed_stats")}
+    assert len(filled) == 1 and "999" not in filled
+
+
+def test_a_match_that_keeps_failing_does_not_block_the_ones_behind_it(conn, fake_espn, monkeypatch):
+    run_sync(conn)
+    conn.execute("delete from detailed_stats")
+    stuck = newest_match_id(conn)
+    original = espn.get
+
+    def failing(url):
+        if "/roster/" in url and f"/events/{stuck}/" in url:
+            raise urllib.error.HTTPError(url, 500, "Server Error", {}, None)
+        return original(url)
+
+    monkeypatch.setattr(espn, "get", failing)
+    monkeypatch.setattr(sync, "DETAILED_MATCHES_PER_RUN", 1)
+    sync.run(conn, "eng.1", date(2027, 6, 1))
+    filled = {r["match_id"] for r in conn.execute("select distinct match_id from detailed_stats")}
+    assert len(filled) == 1 and stuck not in filled

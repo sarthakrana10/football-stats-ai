@@ -1,4 +1,6 @@
 import os
+import re
+import unicodedata
 
 import psycopg
 from psycopg.rows import dict_row
@@ -39,6 +41,12 @@ create table if not exists appearances (
     player_id text not null references players,
     team_id text not null references teams,
     started boolean not null,
+    stats jsonb not null,
+    primary key (match_id, player_id)
+);
+create table if not exists detailed_stats (
+    match_id text not null references matches,
+    player_id text not null,
     stats jsonb not null,
     primary key (match_id, player_id)
 );
@@ -106,18 +114,92 @@ def save_match(conn, match, teams, appearances):
     )
 
 
-def find_players(conn, name):
+def fold_map():
+    pairs = {}
+    for code in range(0xC0, 0x250):
+        char = chr(code)
+        base = unicodedata.normalize("NFKD", char)[0].lower()
+        if base.isascii() and base != char:
+            pairs[char] = base
+    pairs.update({"ø": "o", "Ø": "o", "æ": "a", "Æ": "a", "œ": "o", "Œ": "o", "ß": "s", "đ": "d", "Đ": "d", "ł": "l", "Ł": "l", "ı": "i"})
+    return pairs
+
+
+FOLD = fold_map()
+FOLD_FROM = "".join(FOLD)
+FOLD_TO = "".join(FOLD.values())
+ALIASES = {"jr": "junior", "sr": "senior"}
+
+
+def name_words(name):
+    words = re.findall(r"[^\s.]+", name.translate(str.maketrans(FOLD)).lower())
+    return [ALIASES.get(w, w) for w in words]
+
+
+def escape_like(word):
+    return word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def name_filter(column, name):
+    words = name_words(name)
+    clause = " and ".join(f"lower(translate({column}, %s, %s)) like %s" for _ in words) or "false"
+    params = [x for w in words for x in (FOLD_FROM, FOLD_TO, f"%{escape_like(w)}%")]
+    return clause, params
+
+
+def save_detailed(conn, match_id, stats):
+    conn.execute("delete from detailed_stats where match_id = %s", (match_id,))
+    conn.execute(
+        "insert into detailed_stats select %s, * from unnest(%s::text[], %s::jsonb[])",
+        (match_id, list(stats), [Jsonb(v) for v in stats.values()]),
+    )
+
+
+def matches_without_detailed(conn, competition, since_season, n):
     return conn.execute(
-        "select id, name from players where name ilike %s order by name", (f"%{name}%",)
+        """select id from matches m
+           where competition = %s and season >= %s
+             and exists (select 1 from appearances a where a.match_id = m.id)
+             and not exists (select 1 from detailed_stats d where d.match_id = m.id)
+           order by kickoff desc limit %s""",
+        (competition, since_season, n),
+    ).fetchall()
+
+
+def match_players(conn, match_id):
+    return conn.execute(
+        "select player_id, team_id from appearances where match_id = %s", (match_id,)
+    ).fetchall()
+
+
+def find_players(conn, name):
+    clause, params = name_filter("p.name", name)
+    return conn.execute(
+        f"""select p.id, p.name,
+                   coalesce(bool_or(m.season = (select max(season) from matches)), false) as active,
+                   (array_agg(t.name order by m.kickoff desc))[1] as club
+            from players p
+            join appearances a on a.player_id = p.id
+            join matches m on m.id = a.match_id
+            join teams t on t.id = a.team_id
+            where {clause}
+            group by p.id, p.name
+            order by active desc, p.name""",
+        params,
     ).fetchall()
 
 
 def find_teams(conn, name):
+    clause, params = name_filter("t.name", name)
     return conn.execute(
-        """select id, name from teams where name ilike %s
-           and id in (select home_team_id from matches union select away_team_id from matches)
-           order by name""",
-        (f"%{name}%",),
+        f"""select t.id, t.name,
+                   coalesce(bool_or(m.season = (select max(season) from matches)), false) as active
+            from teams t
+            join matches m on t.id in (m.home_team_id, m.away_team_id)
+            where {clause}
+            group by t.id, t.name
+            order by active desc, t.name""",
+        params,
     ).fetchall()
 
 
@@ -184,9 +266,10 @@ def recent_appearances(conn, player_id, n):
                   opp.name as opponent,
                   case when m.home_team_id = a.team_id then m.home_score else m.away_score end as goals_for,
                   case when m.home_team_id = a.team_id then m.away_score else m.home_score end as goals_against,
-                  a.stats
+                  a.stats, d.stats as detailed
            from appearances a
            join matches m on m.id = a.match_id
+           left join detailed_stats d on d.match_id = a.match_id and d.player_id = a.player_id
            join teams opp on opp.id = case when m.home_team_id = a.team_id
                                            then m.away_team_id else m.home_team_id end
            where a.player_id = %s
@@ -203,9 +286,10 @@ def season_appearances(conn, player_id, season, competition=None):
                   opp.name as opponent,
                   case when m.home_team_id = a.team_id then m.home_score else m.away_score end as goals_for,
                   case when m.home_team_id = a.team_id then m.away_score else m.home_score end as goals_against,
-                  a.stats
+                  a.stats, d.stats as detailed
            from appearances a
            join matches m on m.id = a.match_id
+           left join detailed_stats d on d.match_id = a.match_id and d.player_id = a.player_id
            join teams opp on opp.id = case when m.home_team_id = a.team_id
                                            then m.away_team_id else m.home_team_id end
            where a.player_id = %(player)s and m.season = %(season)s

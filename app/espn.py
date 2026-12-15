@@ -1,9 +1,16 @@
 import json
 import time
+import urllib.error
 import urllib.request
 
 BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer"
 STANDINGS = "https://site.api.espn.com/apis/v2/sports/soccer"
+CORE = "https://sports.core.api.espn.com/v2/sports/soccer/leagues"
+DETAILED = (
+    "minutes", "expectedGoals", "expectedAssists", "shotAssists", "totalShots", "shotsOnTarget",
+    "bigChanceCreated", "touches", "totalPasses", "accuratePasses", "effectiveTackles",
+    "interceptions", "foulsCommitted", "foulsSuffered",
+)
 
 
 def get(url):
@@ -25,6 +32,28 @@ def finished_match_ids(competition, start, today):
 
 def summary(competition, match_id):
     return get(f"{BASE}/{competition}/summary?event={match_id}")
+
+
+def player_detailed(competition, match_id, team_id, player_id):
+    url = (
+        f"{CORE}/{competition}/events/{match_id}/competitions/{match_id}"
+        f"/competitors/{team_id}/roster/{player_id}/statistics/0"
+    )
+    try:
+        return parse_detailed(get(url))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return {}
+        raise
+
+
+def parse_detailed(s):
+    return {
+        st["name"]: st["value"]
+        for c in s["splits"]["categories"]
+        for st in c["stats"]
+        if st["name"] in DETAILED
+    }
 
 
 def shootout(competitor):
