@@ -19,6 +19,15 @@ COMPETITIONS = {
     "uefa.champions": "Champions League",
 }
 
+DETAILED_STATS = {
+    "xg": ("expectedGoals", "xG", "expected goals"),
+    "xa": ("expectedAssists", "xA", "expected assists"),
+    "minutes": ("minutes", "minutes", "minutes"),
+    "chances_created": ("shotAssists", "chances created", "chances created"),
+    "shots": ("totalShots", "shots", "shots"),
+    "shots_on_target": ("shotsOnTarget", "shots on target", "shots on target"),
+}
+
 UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in his last 5 games\"."
 
 
@@ -28,7 +37,7 @@ class Request(BaseModel):
     player: str | None
     team: str | None
     opponent: str | None
-    stat: Literal["goals", "assists", "goals_and_assists"] | None
+    stat: Literal["goals", "assists", "goals_and_assists", "xg", "xa", "minutes", "chances_created", "shots", "shots_on_target"] | None
     games: int | None
     competition: Literal[tuple(COMPETITIONS)] | None
     limit: int | None
@@ -40,13 +49,13 @@ The supported question types are:
 
 player_recent_form: one player's goals, assists, or goals and assists over his last N games.
 - player: the player's name exactly as written in the question.
-- stat: "goals", "assists" or "goals_and_assists". If the question names no stat, use "goals_and_assists".
+- stat: "goals", "assists" or "goals_and_assists". If the question names no stat, use "goals_and_assists". For minutes played use "minutes", for xG or expected goals "xg", for xA or expected assists "xa", for chances created or key passes "chances_created", for shots "shots" and for shots on target "shots_on_target".
 - games: N. If the question gives no number, use 5.
 - team, competition and limit: null.
 
 player_season_stat: one player's goals or assists this season, such as "How many goals has Haaland scored this season?".
 - player: the player's name exactly as written in the question.
-- stat: "goals" or "assists". If the question names no stat, use "goals".
+- stat: "goals" or "assists". If the question names no stat, use "goals". For minutes played use "minutes", for xG or expected goals "xg", for xA or expected assists "xa", for chances created or key passes "chances_created", for shots "shots" and for shots on target "shots_on_target".
 - competition: one of the codes below, written as the code, if the question names one. Otherwise null.
 - team, games and limit: null.
 
@@ -193,7 +202,10 @@ def build_answer(conn, request, picks=None):
     if failure:
         return failure
     rows = db.recent_appearances(conn, player["id"], games)
-    result = recent_form(player_label(player), rows, stat, games)
+    if stat in DETAILED_STATS:
+        result = recent_detailed(player_label(player), rows, stat, games)
+    else:
+        result = recent_form(player_label(player), rows, stat, games)
     return with_candidates(with_season(conn, result, rows), alternatives)
 
 
@@ -205,9 +217,66 @@ def with_season(conn, result, rows):
     return result
 
 
+def number(value):
+    value = round(value, 2)
+    return int(value) if value == int(value) else value
+
+
+def detailed_value(r, key):
+    return (r["detailed"] or {}).get(key)
+
+
+def detailed_proof(r, key, column):
+    value = detailed_value(r, key)
+    return {
+        "date": r["kickoff"].date().isoformat(),
+        "competition": COMPETITIONS.get(r["competition"], r["competition"]),
+        "opponent": r["opponent"] + (" (H)" if r["at_home"] else " (A)"),
+        "score": f'{r["goals_for"]}-{r["goals_against"]}',
+        column: "n/a" if value is None else number(value),
+        "url": f'https://www.espn.com/soccer/match/_/gameId/{r["match_id"]}',
+    }
+
+
+def recent_detailed(player_name, rows, stat, games):
+    key, label, column = DETAILED_STATS[stat]
+    proof = [detailed_proof(r, key, column) for r in rows]
+    known = [v for v in (detailed_value(r, key) for r in rows) if v is not None]
+    if not known:
+        headline = f"{player_name}: {label} is n/a for his last {plural(len(rows), 'game')}"
+    elif len(known) < len(rows):
+        headline = f"{player_name}: {number(sum(known))} {label} from {len(known)} of his last {len(rows)} games"
+    else:
+        headline = f"{player_name}: {number(sum(known))} {label} in his last {plural(len(rows), 'game')}"
+    if len(rows) < games:
+        headline += f" (only {len(rows)} in the last five seasons)"
+    return {"headline": headline, "proof": proof}
+
+
+def season_detailed(name, rows, stat, where, current):
+    key, label, column = DETAILED_STATS[stat]
+    proof = [detailed_proof(r, key, column) for r in rows]
+    totals = {}
+    for r in rows:
+        competition = COMPETITIONS.get(r["competition"], r["competition"])
+        totals.setdefault(competition, [])
+        if detailed_value(r, key) is not None:
+            totals[competition].append(detailed_value(r, key))
+    known = sum(len(v) for v in totals.values())
+    if not known:
+        headline = f"{name}: {label} is n/a this season{where}"
+    else:
+        coverage = f" from {known} of {len(rows)} games" if known < len(rows) else ""
+        headline = f"{name}: {number(sum(sum(v) for v in totals.values()))} {label}{coverage} this season{where}"
+        if len(totals) > 1:
+            split = [(c, totals[c]) for c in COMPETITIONS.values() if c in totals]
+            headline += " (" + ", ".join(f"{number(sum(v)) if v else 'n/a'} {c}" for c, v in split) + ")"
+    return {"headline": headline, "proof": proof, "season": season_label(current, current)}
+
+
 def player_season_stat(conn, request, picks):
-    if request.stat not in ("goals", "assists"):
-        return {"message": "Season totals work for goals or assists. Try \"How many goals has Haaland scored this season?\"."}
+    if request.stat not in ("goals", "assists", *DETAILED_STATS):
+        return {"message": "Season totals work for goals or assists, and for minutes, xG, xA, chances created and shots. Try \"How many goals has Haaland scored this season?\"."}
     player, alternatives, failure = choose(conn, "player", request.player, picks, "player")
     if failure:
         return failure
@@ -217,6 +286,8 @@ def player_season_stat(conn, request, picks):
     where = f" in the {COMPETITIONS[competition]}" if competition else ""
     if not rows:
         return {"message": f"{player['name']} has no appearances{where} this season yet."}
+    if request.stat in DETAILED_STATS:
+        return with_candidates(season_detailed(player_label(player), rows, request.stat, where, current), alternatives)
     key = {"goals": "totalGoals", "assists": "goalAssists"}[request.stat]
     totals = {}
     proof = []

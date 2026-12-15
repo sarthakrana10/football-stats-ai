@@ -7,6 +7,8 @@ from app import answer, db, espn, reconcile
 
 RECENT_DAYS = 45
 CORRECTION_DAYS = 7
+DETAILED_FROM_SEASON = 2026
+DETAILED_MATCHES_PER_RUN = 3
 COMPETITIONS = ["eng.1", "esp.1", "ger.1", "ita.1", "fra.1", "uefa.champions"]
 
 
@@ -21,9 +23,23 @@ def save_new(conn, competition, match_ids):
         time.sleep(1)
 
 
+def fill_detailed(conn, competition):
+    for match in db.matches_without_detailed(conn, competition, DETAILED_FROM_SEASON, DETAILED_MATCHES_PER_RUN):
+        try:
+            stats = {}
+            for p in db.match_players(conn, match["id"]):
+                stats[p["player_id"]] = espn.player_detailed(competition, match["id"], p["team_id"], p["player_id"])
+                time.sleep(1)
+            with conn.transaction():
+                db.save_detailed(conn, match["id"], stats)
+        except Exception:
+            traceback.print_exc()
+
+
 def run(conn, competition, today):
     start = today - timedelta(days=RECENT_DAYS)
     save_new(conn, competition, espn.finished_match_ids(competition, start, today))
+    fill_detailed(conn, competition)
     table = espn.parse_standings(espn.standings(competition))
     if table["groups"]:
         db.save_standings(conn, competition, table)

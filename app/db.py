@@ -44,6 +44,12 @@ create table if not exists appearances (
     stats jsonb not null,
     primary key (match_id, player_id)
 );
+create table if not exists detailed_stats (
+    match_id text not null references matches,
+    player_id text not null,
+    stats jsonb not null,
+    primary key (match_id, player_id)
+);
 create table if not exists standings (
     competition text primary key,
     season int not null,
@@ -135,6 +141,30 @@ def name_filter(column, name):
     clause = " and ".join(f"lower(translate({column}, %s, %s)) like %s" for _ in words) or "false"
     params = [x for w in words for x in (FOLD_FROM, FOLD_TO, f"%{w}%")]
     return clause, params
+
+
+def save_detailed(conn, match_id, stats):
+    conn.execute("delete from detailed_stats where match_id = %s", (match_id,))
+    conn.execute(
+        "insert into detailed_stats select %s, * from unnest(%s::text[], %s::jsonb[])",
+        (match_id, list(stats), [Jsonb(v) for v in stats.values()]),
+    )
+
+
+def matches_without_detailed(conn, competition, since_season, n):
+    return conn.execute(
+        """select id from matches m
+           where competition = %s and season >= %s
+             and not exists (select 1 from detailed_stats d where d.match_id = m.id)
+           order by kickoff desc limit %s""",
+        (competition, since_season, n),
+    ).fetchall()
+
+
+def match_players(conn, match_id):
+    return conn.execute(
+        "select player_id, team_id from appearances where match_id = %s", (match_id,)
+    ).fetchall()
 
 
 def find_players(conn, name):
@@ -231,9 +261,10 @@ def recent_appearances(conn, player_id, n):
                   opp.name as opponent,
                   case when m.home_team_id = a.team_id then m.home_score else m.away_score end as goals_for,
                   case when m.home_team_id = a.team_id then m.away_score else m.home_score end as goals_against,
-                  a.stats
+                  a.stats, d.stats as detailed
            from appearances a
            join matches m on m.id = a.match_id
+           left join detailed_stats d on d.match_id = a.match_id and d.player_id = a.player_id
            join teams opp on opp.id = case when m.home_team_id = a.team_id
                                            then m.away_team_id else m.home_team_id end
            where a.player_id = %s
@@ -250,9 +281,10 @@ def season_appearances(conn, player_id, season, competition=None):
                   opp.name as opponent,
                   case when m.home_team_id = a.team_id then m.home_score else m.away_score end as goals_for,
                   case when m.home_team_id = a.team_id then m.away_score else m.home_score end as goals_against,
-                  a.stats
+                  a.stats, d.stats as detailed
            from appearances a
            join matches m on m.id = a.match_id
+           left join detailed_stats d on d.match_id = a.match_id and d.player_id = a.player_id
            join teams opp on opp.id = case when m.home_team_id = a.team_id
                                            then m.away_team_id else m.home_team_id end
            where a.player_id = %(player)s and m.season = %(season)s
