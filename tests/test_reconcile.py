@@ -21,6 +21,7 @@ def test_a_matching_copy_has_no_differences(conn, synced):
 
 
 def test_a_deleted_match_is_named(conn, synced):
+    conn.execute("delete from detailed_stats where match_id = %s", (MATCH_IDS[0],))
     conn.execute("delete from appearances where match_id = %s", (MATCH_IDS[0],))
     conn.execute("delete from matches where id = %s", (MATCH_IDS[0],))
     found = reconcile.mismatches(conn, "eng.1")
@@ -39,6 +40,7 @@ def test_a_scorer_espn_does_not_list_is_named(conn, synced):
 
 
 def test_nightly_run_fails_and_names_the_difference(conn, synced):
+    conn.execute("delete from detailed_stats where match_id = %s", (MATCH_IDS[0],))
     conn.execute("delete from appearances where match_id = %s", (MATCH_IDS[0],))
     conn.execute("delete from matches where id = %s", (MATCH_IDS[0],))
     with pytest.raises(RuntimeError, match="eng.1"):

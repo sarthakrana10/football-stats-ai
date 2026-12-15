@@ -253,7 +253,7 @@ def season_detailed(name, rows, stat, where, current):
 
 def player_season_stat(conn, request):
     if request.stat not in ("goals", "assists", *DETAILED_STATS):
-        return {"message": "Season totals work for goals, assists, minutes, xG, xA, chances created and shots. Try \"How many goals has Haaland scored this season?\"."}
+        return {"message": "Season totals work for goals or assists, and for minutes, xG, xA, chances created and shots. Try \"How many goals has Haaland scored this season?\"."}
     players = db.find_players(conn, request.player)
     if not players:
         return {"message": f'No player called "{request.player}" has played in the covered competitions over the last five seasons.'}
