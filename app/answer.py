@@ -314,6 +314,8 @@ def player_season_stat(conn, request, picks):
 def player_comparison(conn, request, picks):
     if not request.player or not request.opponent:
         return {"message": 'Please name two players, for example "Compare Saka and Foden in goals and assists".'}
+    if request.stat not in (None, "goals", "assists", "goals_and_assists"):
+        return {"message": "Comparisons work for goals, assists, or goals and assists. Try \"Compare Saka and Foden in goals and assists\"."}
     pair = []
     alternatives = []
     for slot, name in (("player", request.player), ("opponent", request.opponent)):
@@ -348,7 +350,7 @@ def player_comparison(conn, request, picks):
         if len(ordered) > 1:
             proof.append({"player": player["name"], "competition": "All competitions", **totals, "url": url})
         what = " and ".join(plural(totals[s], s[:-1]) for s in stats)
-        parts.append(f'{player["name"]}: {what}')
+        parts.append(f'{player_label(player)}: {what}')
     return with_candidates({"headline": "; ".join(parts) + f" this season{where}", "proof": proof, "season": season_label(current, current)}, alternatives)
 
 
