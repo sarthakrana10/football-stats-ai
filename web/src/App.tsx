@@ -34,6 +34,7 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [examples, setExamples] = useState<Example[]>([])
   const [changing, setChanging] = useState(false)
+  const [previous, setPrevious] = useState<Record<string, unknown>>()
 
   useEffect(() => {
     fetch('/api/examples')
@@ -44,7 +45,7 @@ export default function App() {
 
   function ask(event: FormEvent) {
     event.preventDefault()
-    send({ question })
+    send({ question, previous })
   }
 
   function choose(slot: string, id: string) {
@@ -60,7 +61,9 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       })
-      setAnswer(response.ok ? await response.json() : { message: 'Something went wrong. Please try again.' })
+      const next: Answer = response.ok ? await response.json() : { message: 'Something went wrong. Please try again.' }
+      if (next.request) setPrevious(next.request)
+      setAnswer(next)
     } catch {
       setAnswer({ message: 'Could not reach the server. Please try again.' })
     }
@@ -107,7 +110,10 @@ export default function App() {
           <ul className="examples">
             {examples.map((example) => (
               <li key={example.question}>
-                <button type="button" disabled={loading} onClick={() => setAnswer(example.answer)}>{example.question}</button>
+                <button type="button" disabled={loading} onClick={() => {
+                  setPrevious(example.answer.request)
+                  setAnswer(example.answer)
+                }}>{example.question}</button>
               </li>
             ))}
           </ul>

@@ -318,6 +318,7 @@ def test_examples_are_computed_without_the_ai_and_stored(conn, ask):
     assert examples[0]["answer"]["headline"] == "Erling Haaland (Manchester City): 4 goals in his last 5 games"
     assert examples[0]["answer"]["summary"] is None
     assert examples[0]["answer"]["data_as_of"] == "2026-12-12T18:30:00+00:00"
+    assert examples[0]["answer"]["request"]["player"] == "Haaland"
     assert "Top 5 scorers in the Premier League" in [e["question"] for e in examples]
 
 

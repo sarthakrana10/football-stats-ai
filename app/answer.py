@@ -93,7 +93,9 @@ player_comparison: two players' goals, assists, or goals and assists this season
 
 opponent is null for every other question type.
 
-Any other question, or a question naming more than two players, is "unsupported" with every other field null."""
+Any other question, or a question naming more than two players, is "unsupported" with every other field null.
+
+If the message is a JSON object with "previous_request" and "question", the question may be a follow-up to the previous request, such as "And assists?" or "Compare him with Saka". Keep the previous request's player, team, competition and games unless the question changes them, and pick the question type that fits. "him" and "them" refer to the previous request's player or team. If the question stands on its own, ignore the previous request."""
 
 SUMMARIZE = """Write one or two sentences for a football fan that put this result in context.
 Use only numbers that appear in the data, written as digits. Do not mention dates."""
@@ -118,6 +120,7 @@ def compute_examples(conn):
             continue
         result.pop("candidates", None)
         result["summary"] = None
+        result["request"] = fields
         result["source"] = "ESPN"
         result["data_as_of"] = synced and synced.astimezone(timezone.utc).isoformat()
         examples.append((question, result))
@@ -138,13 +141,16 @@ def season_label(season, current):
     return f"{label} (finished)" if finished else label
 
 
-def interpret(question, client=None):
+def interpret(question, client=None, previous=None):
     client = client or anthropic.Anthropic()
+    content = question
+    if previous and previous.question_type != "unsupported":
+        content = json.dumps({"previous_request": previous.model_dump(), "question": question})
     response = client.messages.create(
         model=MODEL,
         max_tokens=4000,
         system=INTERPRET,
-        messages=[{"role": "user", "content": question}],
+        messages=[{"role": "user", "content": content}],
         output_config={
             "effort": "low",
             "format": {"type": "json_schema", "schema": Request.model_json_schema()},
