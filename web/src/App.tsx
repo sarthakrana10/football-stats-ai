@@ -127,8 +127,8 @@ export default function App() {
                 </tr>
               </thead>
               <tbody>
-                {answer.proof?.map((row) => (
-                  <tr key={row.url}>
+                {answer.proof?.map((row, i) => (
+                  <tr key={i}>
                     {columns(answer.proof).map((key) => (
                       <td key={key}>
                         {key === linked(row) ? (
