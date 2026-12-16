@@ -407,9 +407,10 @@ def team_results(conn, competition, season):
 
 def season_goals(conn, competition, season):
     return {
-        r["player_id"]: (r["name"], r["total"])
+        r["player_id"]: (r["name"], r["total"], r["clubs"])
         for r in conn.execute(
-            """select p.id as player_id, p.name, sum((a.stats->>'totalGoals')::numeric)::int as total
+            """select p.id as player_id, p.name, sum((a.stats->>'totalGoals')::numeric)::int as total,
+                      count(distinct a.team_id) as clubs
                from appearances a
                join matches m on m.id = a.match_id
                join players p on p.id = a.player_id
