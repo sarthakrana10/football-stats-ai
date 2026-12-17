@@ -39,6 +39,25 @@ def test_a_scorer_espn_does_not_list_is_named(conn, synced):
     assert reconcile.mismatches(conn, "eng.1") == ["eng.1 Erling Haaland goals: not in ESPN's list, ours 4"]
 
 
+def moved_club_midseason(conn):
+    conn.execute(
+        """update appearances set team_id = (select id from teams where id <> appearances.team_id limit 1)
+           where player_id = '253989' and match_id = (select min(match_id) from appearances where player_id = '253989')"""
+    )
+
+
+def test_a_scorer_who_changed_club_is_not_named_when_espn_leaves_him_out(conn, synced):
+    moved_club_midseason(conn)
+    synced.responses[SCORERS]["stats"][0]["leaders"].pop(0)
+    assert reconcile.mismatches(conn, "eng.1") == []
+
+
+def test_a_scorer_who_changed_club_is_not_named_when_espn_counts_fewer(conn, synced):
+    moved_club_midseason(conn)
+    synced.responses[SCORERS]["stats"][0]["leaders"][0]["value"] = 3
+    assert reconcile.mismatches(conn, "eng.1") == []
+
+
 def test_nightly_run_fails_and_names_the_difference(conn, synced):
     conn.execute("delete from detailed_stats where match_id = %s", (MATCH_IDS[0],))
     conn.execute("delete from appearances where match_id = %s", (MATCH_IDS[0],))
