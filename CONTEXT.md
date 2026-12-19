@@ -36,6 +36,18 @@ _Avoid_: Last updated, freshness
 One of the fixed kinds of question the app knows how to answer, such as a player's stat over a window or a competition's table. A question that fits no Question type is declined, not guessed at.
 _Avoid_: Intent, query, command
 
+**Verified query**:
+A hand-checked query with blanks (player, stat, competition, season) that answers a whole family of questions however they are worded. The library starts with today's Question types and grows when a Computed Answer is checked and promoted.
+_Avoid_: Template, saved query, trusted asset
+
+**Verified Answer**:
+An Answer produced by a Verified query with only its blanks filled in.
+_Avoid_: Official answer, certified answer
+
+**Computed Answer**:
+An Answer produced by a query the AI wrote for this question, because no Verified query fits. It is labelled as such and shows its query.
+_Avoid_: Best effort, fallback, guess
+
 **Follow-up**:
 A question that only makes sense with the one before it ("And assists?", "Compare him with Saka"). It is read together with the previous question's structured request and nothing else. Nothing is kept once the page is closed.
 _Avoid_: Context, conversation, thread
@@ -99,6 +111,18 @@ _Avoid_: Outcome, W/L
 **Chance created**:
 A pass that leads directly to a shot. The Source calls it a "shot assist".
 _Avoid_: Key pass, shot assist
+
+**G+A**:
+Goals plus assists, counted as two separate credits even when they come in the same match.
+_Avoid_: GA, goal involvements, goal contributions
+
+**Per 90**:
+A stat divided by the minutes the player played and multiplied by 90, using the minutes the Source records. Only matches with known minutes count, so before 2026/27 a Per 90 is n/a.
+_Avoid_: Per game, per match, rate
+
+**Qualified player**:
+A player who has played at least 30 minutes for each match his team has played in that competition. Only Qualified players appear in a ranking by a Per 90 or a percentage, and the Answer states the cutoff.
+_Avoid_: Eligible, regular, minimum minutes
 
 **Season total**:
 A player's or team's stat summed over every Tracked competition in one season, always shown with its per-competition split (for example "17 goals: 12 Premier League, 5 Champions League"). When the user names a competition, only that competition is counted.
