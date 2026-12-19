@@ -39,6 +39,34 @@ def test_a_scorer_espn_does_not_list_is_named(conn, synced):
     assert reconcile.mismatches(conn, "eng.1") == ["eng.1 Erling Haaland goals: not in ESPN's list, ours 4"]
 
 
+def scored_last_night(conn, player_id, matches=1):
+    conn.execute(
+        """update matches set kickoff = now() - interval '8 hours'
+           where id in (select match_id from appearances
+                        where player_id = %s and (stats->>'totalGoals')::numeric > 0
+                        order by match_id desc limit %s)""",
+        (player_id, matches),
+    )
+
+
+def test_a_scorer_list_that_has_not_caught_up_with_last_night_is_not_named(conn, synced):
+    scored_last_night(conn, "253989")
+    synced.responses[SCORERS]["stats"][0]["leaders"][0]["value"] = 3
+    assert reconcile.mismatches(conn, "eng.1") == []
+
+
+def test_a_difference_bigger_than_last_nights_goals_is_named(conn, synced):
+    scored_last_night(conn, "253989")
+    synced.responses[SCORERS]["stats"][0]["leaders"][0]["value"] = 2
+    assert any("Erling Haaland goals: ESPN 2, ours 4" in f for f in reconcile.mismatches(conn, "eng.1"))
+
+
+def test_a_scorer_list_missing_a_player_only_because_of_last_night_is_not_named(conn, synced):
+    scored_last_night(conn, "253989", matches=99)
+    synced.responses[SCORERS]["stats"][0]["leaders"].pop(0)
+    assert reconcile.mismatches(conn, "eng.1") == []
+
+
 def moved_club_midseason(conn):
     conn.execute(
         """update appearances set team_id = (select id from teams where id <> appearances.team_id limit 1)

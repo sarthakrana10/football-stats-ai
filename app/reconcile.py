@@ -41,21 +41,22 @@ def table_mismatches(conn, competition):
 def scorer_mismatches(conn, competition):
     listed = espn.parse_scorers(espn.scorers(competition))
     stored = db.season_goals(conn, competition, listed["season"])
-    moved = {pid for pid, (_, _, clubs) in stored.items() if clubs > 1}
-    mine = {pid: (name, goals) for pid, (name, goals, _) in stored.items() if pid not in moved}
+    moved = {pid for pid, (_, _, clubs, _) in stored.items() if clubs > 1}
+    mine = {pid: (name, goals, recent) for pid, (name, goals, _, recent) in stored.items() if pid not in moved}
     lowest = min((g for _, g in listed["goals"].values()), default=0)
     found = []
     for player_id, (name, goals) in listed["goals"].items():
         if player_id in moved:
             continue
-        have = mine.get(player_id, (name, 0))[1]
-        if have != goals and not (competition in LEAGUE_PHASE_ONLY and have > goals):
-            found.append(f"{competition} {name} goals: ESPN {goals}, ours {have}")
+        _, have, recent = mine.get(player_id, (name, 0, 0))
+        if goals in (have, have - recent) or (competition in LEAGUE_PHASE_ONLY and have > goals):
+            continue
+        found.append(f"{competition} {name} goals: ESPN {goals}, ours {have}")
     if listed["goals"] and competition not in LEAGUE_PHASE_ONLY:
         found += [
             f"{competition} {name} goals: not in ESPN's list, ours {goals}"
-            for player_id, (name, goals) in mine.items()
-            if player_id not in listed["goals"] and goals > lowest
+            for player_id, (name, goals, recent) in mine.items()
+            if player_id not in listed["goals"] and goals - recent > lowest
         ]
     return found
 
