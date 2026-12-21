@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { STATUSES } from './statuses.ts'
 
 type Day = { day: string } & Record<string, number>
 
@@ -10,8 +11,6 @@ type Data = {
   last_sync: string | null
   days: Day[]
 }
-
-const STATUSES = { answered: '#2f855a', declined: '#7d8fb8', "couldn't verify": '#d69e2e', 'no data': '#a0aec0', errored: '#c53030' }
 
 export default function Overview({ load }: { load: (path: string) => Promise<Data | null> }) {
   const [data, setData] = useState<Data | null>(null)

@@ -269,7 +269,7 @@ admin_api = APIRouter(prefix="/api/admin", dependencies=[Depends(admin)])
 @admin_api.get("/questions")
 def admin_questions(
     conn=Depends(get_conn),
-    status: Literal["needs review", "all", "answered", "declined", "couldn't verify", "no data", "errored"] = "needs review",
+    status: Literal[("needs review", "all") + db.ANSWER_STATUSES] = "needs review",
     answer_type: Literal["verified", "computed", "declined"] | None = Query(None, alias="type"),
     verdict: Literal["correct", "wrong", "none"] | None = None,
     since: date | None = None,

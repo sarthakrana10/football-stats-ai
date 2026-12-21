@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import DataHealth from './DataHealth.tsx'
 import Overview from './Overview.tsx'
+import { STATUSES } from './statuses.ts'
 
 type Question = {
   id: number
@@ -27,7 +29,7 @@ type Detail = Question & {
 }
 
 const FILTERS = {
-  status: ['needs review', 'all', 'answered', 'declined', "couldn't verify", 'no data', 'errored'],
+  status: ['needs review', 'all', ...Object.keys(STATUSES)],
   type: ['', 'verified', 'computed', 'declined'],
   verdict: ['', 'correct', 'wrong', 'none'],
 }
@@ -42,9 +44,12 @@ function signedIn() {
 }
 
 function api(path: string, token: string, body?: unknown) {
-  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
-  return fetch(path, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) })
+  const auth = { Authorization: `Bearer ${token}` }
+  if (body === undefined) return fetch(path, { headers: auth })
+  return fetch(path, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 }
+
+const PAGES: Record<string, string> = { '/admin/overview': 'Overview', '/admin/data-health': 'Data health' }
 
 function jsonBlock(value: unknown) {
   return <pre className="table-scroll">{JSON.stringify(value, null, 2)}</pre>
@@ -73,21 +78,23 @@ export default function Admin() {
     <nav className="examples">
       <a href="/admin">Questions</a>
       <a href="/admin/overview">Overview</a>
+      <a href="/admin/data-health">Data health</a>
     </nav>
   )
 
+  const page = PAGES[location.pathname.replace(/\/$/, '')]
   const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString()
   useEffect(() => {
-    if (!token) return
+    if (!token || page) return
     api(`/api/admin/questions?${query}`, token).then(read).then((rows) => rows && setQuestions(rows)).catch(() => {})
-  }, [token, query])
+  }, [token, query, page])
 
-  if (token && location.pathname === '/admin/overview') {
+  if (token && page) {
     return (
       <main>
         {nav}
-        <h1>Overview</h1>
-        <Overview load={load} />
+        <h1>{page}</h1>
+        {page === 'Overview' ? <Overview load={load} /> : <DataHealth load={load} />}
       </main>
     )
   }
@@ -110,7 +117,7 @@ export default function Admin() {
 
   function copyForTestSet() {
     if (!detail) return
-    const text = JSON.stringify({ question: detail.question, answer: detail.trace?.answer ?? null }, null, 2)
+    const text = JSON.stringify({ question: detail.question, answer: detail.trace?.answer }, null, 2)
     navigator.clipboard.writeText(text).then(() => setNotice('Copied for the test set.'), () => setNotice("Couldn't copy."))
   }
 
@@ -161,7 +168,7 @@ export default function Admin() {
           </div>
           <p>
             {detail.flagged && <button type="button" onClick={() => act('clear-flag')}>Clear flag</button>}{' '}
-            <button type="button" onClick={copyForTestSet}>Copy for test set</button>
+            {answer ? <button type="button" onClick={copyForTestSet}>Copy for test set</button> : <span className="source">Copy for test set needs the Answer as shown, which is no longer in the trace.</span>}
           </p>
           {notice && <p className="message" role="status">{notice}</p>}
           {!detail.trace && <p>The trace has been removed.</p>}
@@ -199,7 +206,6 @@ export default function Admin() {
     <main>
       {nav}
       <h1>Questions</h1>
-      <p><a href="/admin/data-health">Data health</a></p>
       <form className="examples">
         {Object.entries(FILTERS).map(([name, options]) => (
           <label key={name}>

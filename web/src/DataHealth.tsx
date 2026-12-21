@@ -30,30 +30,17 @@ function RunStatus({ title, run }: { title: string; run: Run | null }) {
   )
 }
 
-export default function DataHealth() {
+export default function DataHealth({ load }: { load: (path: string) => Promise<Health | null> }) {
   const [data, setData] = useState<Health | null>(null)
 
   useEffect(() => {
-    const token = sessionStorage.getItem('admin_token')
-    if (!token) {
-      location.assign('/admin')
-      return
-    }
-    fetch('/api/admin/data-health', { headers: { Authorization: `Bearer ${token}` } }).then((response) => {
-      if (response.status === 401) {
-        sessionStorage.removeItem('admin_token')
-        location.assign('/admin')
-      }
-      return response.ok ? response.json() : null
-    }).then((body) => body && setData(body)).catch(() => {})
-  }, [])
+    load('/api/admin/data-health').then(setData).catch(() => {})
+  }, [load])
 
   const mb = (bytes: number) => Math.round(bytes / 1024 / 1024)
 
   return (
-    <main>
-      <p><a href="/admin">Questions</a></p>
-      <h1>Data health</h1>
+    <>
       {!data ? <p className="source">Loading…</p> : (
         <>
           <h3>Live checks</h3>
@@ -78,6 +65,6 @@ export default function DataHealth() {
           <p>{mb(data.database_bytes)} MB of {mb(data.database_limit_bytes)} MB</p>
         </>
       )}
-    </main>
+    </>
   )
 }

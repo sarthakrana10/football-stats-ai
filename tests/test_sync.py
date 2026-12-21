@@ -527,3 +527,10 @@ def test_a_sync_refreshes_the_ai_season_totals(conn, fake_espn):
 def test_a_load_refreshes_the_ai_season_totals(conn, fake_espn):
     sync.job(conn, ["load"], TODAY)
     assert season_goals(conn, "Erling Haaland") == 4
+
+
+def test_a_sync_with_a_failed_competition_still_refreshes_the_ai_season_totals(conn, fake_espn, monkeypatch):
+    monkeypatch.setattr(espn, "get", lambda url: (_ for _ in ()).throw(OSError("ESPN down")) if "/ger.1/" in url else fake_espn(url))
+    with pytest.raises(RuntimeError, match="ger.1"):
+        sync.run_all(conn, TODAY)
+    assert season_goals(conn, "Erling Haaland") == 4
