@@ -1,16 +1,19 @@
 import hashlib
 import math
-from datetime import timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import anthropic
+import psycopg
 from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app import db
 from app.answer import Request as AnswerRequest, build_answer, interpret, summarize
 
 MAX_QUESTION = 300
+SYNC_MAX_AGE = timedelta(hours=3)
 
 app = FastAPI()
 
@@ -25,6 +28,10 @@ class Ask(BaseModel):
 def get_conn():
     with db.connect() as conn:
         yield conn
+
+
+def get_connect():
+    return db.connect
 
 
 def get_client():
@@ -49,6 +56,25 @@ def limit_message(which, seconds):
     if which == "hour":
         return f"You've reached the limit of 30 questions an hour. You can ask again in {wait_text(seconds)}."
     return f"The app has reached its limit of 500 questions for today. You can ask again in {wait_text(seconds)}."
+
+
+def unhealthy(reason):
+    return JSONResponse({"status": "error", "reason": reason}, status_code=503)
+
+
+@app.get("/api/health")
+def health(connect=Depends(get_connect)):
+    try:
+        with connect() as conn:
+            conn.execute("select 1")
+            synced = db.data_as_of(conn)
+    except psycopg.Error:
+        return unhealthy("Database error")
+    if synced is None:
+        return unhealthy("No sync has run yet")
+    if datetime.now(timezone.utc) - synced >= SYNC_MAX_AGE:
+        return unhealthy(f"Last sync was at {synced.astimezone(timezone.utc).isoformat()}, over 3 hours ago")
+    return {"status": "ok"}
 
 
 @app.get("/api/examples")

@@ -33,7 +33,7 @@ _Avoid_: Last updated, freshness
 ### Questions
 
 **Question type**:
-One of the fixed kinds of question the app knows how to answer, such as a player's stat over a window or a competition's table. A question that fits no Question type is declined, not guessed at.
+One of the common kinds of question the app started with, such as a player's stat over a window or a competition's table. Each is answered by a Verified query. A factual question that fits no Question type still gets an Answer, as a Computed Answer. Only a question that asks for an opinion rather than a number ("most underrated") is declined, with two rephrasings that can be measured.
 _Avoid_: Intent, query, command
 
 **Verified query**:
@@ -59,6 +59,18 @@ _Avoid_: Sample question, suggestion, preset
 **Question limit**:
 A cap on how many typed questions the app answers: 30 an hour per visitor and 500 a day in total. Example questions don't count towards it.
 _Avoid_: Quota, rate limit, demo limit
+
+**Question log**:
+The stored record of every typed question: the question, its Answer status, its Verdict, its cost and how it was answered. Rows are kept 90 days and hold nothing that identifies the visitor.
+_Avoid_: History, analytics, audit log
+
+**Answer status**:
+What the app did with a question, set when the Answer is sent and never changed: answered, declined, couldn't verify, no data or errored.
+_Avoid_: Outcome, result, state
+
+**Verdict**:
+Whether an answered question was Correct or wrong, judged after the fact by the test run or the owner. Usually empty; a visitor's thumbs down flags the question for review but does not set it.
+_Avoid_: Grade, score, rating
 
 ### Data
 

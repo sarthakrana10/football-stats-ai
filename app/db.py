@@ -19,7 +19,17 @@ create table if not exists examples (
 );
 """
 
-TABLES = ASKS + EXAMPLES + """
+SYNC_RUNS = """
+create table if not exists sync_runs (
+    kind text not null,
+    started timestamptz not null,
+    finished timestamptz not null,
+    passed boolean not null,
+    message text
+);
+"""
+
+TABLES = ASKS + EXAMPLES + SYNC_RUNS + """
 create table if not exists teams (id text primary key, name text not null);
 create table if not exists players (id text primary key, name text not null);
 create table if not exists matches (
@@ -67,12 +77,100 @@ create table if not exists sync_state (
 """
 
 
+MATCH_STATS = {
+    "minutes": ("d", "minutes"),
+    "goals": ("a", "totalGoals"),
+    "assists": ("a", "goalAssists"),
+    "own_goals": ("a", "ownGoals"),
+    "yellow_cards": ("a", "yellowCards"),
+    "red_cards": ("a", "redCards"),
+    "xg": ("d", "expectedGoals"),
+    "xa": ("d", "expectedAssists"),
+    "shots": ("d", "totalShots"),
+    "shots_on_target": ("d", "shotsOnTarget"),
+    "chances_created": ("d", "shotAssists"),
+    "big_chances_created": ("d", "bigChanceCreated"),
+    "touches": ("d", "touches"),
+    "passes": ("d", "totalPasses"),
+    "accurate_passes": ("d", "accuratePasses"),
+    "tackles_won": ("d", "effectiveTackles"),
+    "interceptions": ("d", "interceptions"),
+    "fouls_committed": ("a", "foulsCommitted"),
+    "fouls_suffered": ("a", "foulsSuffered"),
+}
+PER90 = {
+    "goals": "goals", "assists": "assists", "goals_and_assists": "goals + assists", "xg": "xg", "xa": "xa",
+    "shots": "shots", "shots_on_target": "shots_on_target", "chances_created": "chances_created",
+}
+RATIOS = {
+    "goals_per_shot": ("goals", "shots", 1),
+    "goals_per_shot_on_target": ("goals", "shots_on_target", 1),
+    "shots_on_target_pct": ("shots_on_target", "shots", 100),
+    "pass_completion_pct": ("accurate_passes", "passes", 100),
+}
+QUALIFIED = {"qualified_minutes": ("minutes", 30), "qualified_shots": ("shots", 0.395),
+             "qualified_shots_on_target": ("shots_on_target", 0.111)}
+
+
+def ratio(top, bottom, scale):
+    return (f"{scale} * sum({top}) filter (where ({bottom}) is not null)"
+            f" / nullif(sum({bottom}) filter (where ({top}) is not null), 0)")
+
+
+AI_VIEWS = f"""
+create or replace view player_matches_ai as
+select a.player_id, p.name as player, a.team_id, t.name as team, a.match_id, m.competition, m.season,
+       (m.kickoff at time zone 'UTC')::date as match_date, m.home_team_id = a.team_id as at_home,
+       opp.name as opponent,
+       case when m.home_team_id = a.team_id then m.home_score else m.away_score end as goals_for,
+       case when m.home_team_id = a.team_id then m.away_score else m.home_score end as goals_against,
+       a.started,
+       {", ".join(f"({src}.stats->>'{key}')::numeric as {col}" for col, (src, key) in MATCH_STATS.items())}
+from appearances a
+join matches m on m.id = a.match_id
+join players p on p.id = a.player_id
+join teams t on t.id = a.team_id
+join teams opp on opp.id = case when m.home_team_id = a.team_id then m.away_team_id else m.home_team_id end
+left join detailed_stats d on d.match_id = a.match_id and d.player_id = a.player_id;
+
+create or replace view player_seasons_ai as
+with team_games as (
+    select team_id, competition, season, count(*)::int as team_matches
+    from (select home_team_id as team_id, competition, season from matches
+          union all
+          select away_team_id, competition, season from matches) g
+    group by team_id, competition, season
+), s as (
+    select player_id, competition, season,
+           (array_agg(team_id order by match_date desc, match_id desc))[1] as team_id,
+           count(*)::int as apps, count(*) filter (where started)::int as starts,
+           count(minutes)::int as detailed_apps,
+           {", ".join(f"sum({col}) as {col}" for col in MATCH_STATS)},
+           {", ".join(f"{ratio(expr, 'minutes', 90)} as {col}_per90" for col, expr in PER90.items())},
+           {", ".join(f"{ratio(top, bottom, scale)} as {col}" for col, (top, bottom, scale) in RATIOS.items())}
+    from player_matches_ai
+    group by player_id, competition, season
+)
+select s.player_id, p.name as player, s.team_id, t.name as team, s.competition, s.season,
+       s.apps, s.starts, s.detailed_apps, tg.team_matches,
+       {", ".join(f"s.{col}" for col in MATCH_STATS)},
+       {", ".join(f"s.{col}_per90" for col in PER90)},
+       {", ".join(f"s.{col}" for col in RATIOS)},
+       {", ".join(f"s.{stat} >= {rate} * tg.team_matches as {col}" for col, (stat, rate) in QUALIFIED.items())}
+from s
+join players p on p.id = s.player_id
+join teams t on t.id = s.team_id
+join team_games tg on tg.team_id = s.team_id and tg.competition = s.competition and tg.season = s.season;
+"""
+
+
 def connect():
     return psycopg.connect(os.environ["DATABASE_URL"], prepare_threshold=None, row_factory=dict_row)
 
 
 def create_tables(conn):
     conn.execute(TABLES)
+    conn.execute(AI_VIEWS)
 
 
 def known_match_ids(conn):
@@ -431,3 +529,15 @@ def save_examples(conn, examples):
 
 def examples(conn):
     return conn.execute("select question, answer from examples order by position").fetchall()
+
+
+def record_sync_run(conn, kind, started, finished, message=None):
+    conn.execute(
+        "insert into sync_runs values (%s, %s, %s, %s, %s)",
+        (kind, started, finished, message is None, message),
+    )
+    conn.execute("delete from sync_runs where started < now() - interval '30 days'")
+
+
+def sync_runs(conn):
+    return conn.execute("select * from sync_runs order by started desc").fetchall()

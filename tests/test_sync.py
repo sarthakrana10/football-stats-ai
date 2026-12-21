@@ -4,7 +4,7 @@ import os
 import pathlib
 import urllib.error
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -406,3 +406,39 @@ def test_a_match_that_keeps_failing_does_not_block_the_ones_behind_it(conn, fake
     sync.run(conn, "eng.1", date(2027, 6, 1))
     filled = {r["match_id"] for r in conn.execute("select distinct match_id from detailed_stats")}
     assert len(filled) == 1 and stuck not in filled
+
+
+def test_a_passing_sync_records_a_passed_run(conn, fake_espn):
+    sync.job(conn, [], TODAY)
+    [run] = db.sync_runs(conn)
+    assert run["kind"] == "sync"
+    assert run["passed"] is True
+    assert run["message"] is None
+    assert run["started"] <= run["finished"]
+
+
+def test_a_failing_nightly_correction_records_a_failed_run_and_still_fails(conn, fake_espn, monkeypatch):
+    def failing(url):
+        if "/ger.1/" in url:
+            raise OSError("ESPN down")
+        return fake_espn(url)
+
+    monkeypatch.setattr(espn, "get", failing)
+    with pytest.raises(RuntimeError, match="ger.1"):
+        sync.job(conn, ["correct"], TODAY)
+    [run] = db.sync_runs(conn)
+    assert run["kind"] == "correct"
+    assert run["passed"] is False
+    assert run["message"] == "Sync failed for ger.1"
+
+
+def test_a_load_records_a_load_run(conn, fake_espn):
+    sync.job(conn, ["load", "2"], LATER)
+    assert [r["kind"] for r in db.sync_runs(conn)] == ["load"]
+
+
+def test_runs_older_than_30_days_are_deleted(conn, fake_espn):
+    old = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    db.record_sync_run(conn, "sync", old, old)
+    sync.job(conn, [], TODAY)
+    assert [r["started"] > old for r in db.sync_runs(conn)] == [True]
