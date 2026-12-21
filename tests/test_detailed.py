@@ -39,7 +39,7 @@ class StandInAI:
             text = json.dumps(QUESTIONS[kwargs["messages"][0]["content"]])
         else:
             text = "A fine run of form."
-        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)])
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], usage=SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0))
 
 
 @pytest.fixture(autouse=True)

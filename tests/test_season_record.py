@@ -25,6 +25,10 @@ QUESTIONS = {
 }
 
 
+def without_id(body):
+    return {k: v for k, v in body.items() if k != "question_id"}
+
+
 class StandInAI:
     def __init__(self):
         self.messages = self
@@ -34,7 +38,7 @@ class StandInAI:
             text = json.dumps(QUESTIONS[kwargs["messages"][0]["content"]])
         else:
             text = "A steady season."
-        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)])
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], usage=SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0))
 
 
 @pytest.fixture
@@ -44,7 +48,7 @@ def ask(conn, monkeypatch):
     app.dependency_overrides[get_conn] = lambda: conn
     app.dependency_overrides[get_client] = lambda: StandInAI()
     client = TestClient(app)
-    yield lambda q: client.post("/api/ask", json={"question": q}).json()
+    yield lambda q: without_id(client.post("/api/ask", json={"question": q}).json())
     app.dependency_overrides.clear()
     conn.execute("rollback to savepoint test_season_record")
 

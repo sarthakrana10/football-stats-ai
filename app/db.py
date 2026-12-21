@@ -29,7 +29,32 @@ create table if not exists sync_runs (
 );
 """
 
-TABLES = ASKS + EXAMPLES + SYNC_RUNS + """
+QUESTIONS = """
+create table if not exists questions (
+    id bigint generated always as identity primary key,
+    asked_at timestamptz not null,
+    question text not null,
+    follow_up_of bigint,
+    answer_status text not null check (answer_status in ('answered', 'declined', 'couldn''t verify', 'no data', 'errored')),
+    verdict text check (verdict in ('correct', 'wrong')),
+    answer_type text check (answer_type in ('verified', 'computed', 'declined')),
+    failed_step text,
+    verified_query text,
+    model text,
+    input_tokens int not null,
+    output_tokens int not null,
+    cached_tokens int not null,
+    cost_usd numeric(12, 6) not null,
+    time_taken_ms int not null,
+    prompt_version text not null,
+    flagged boolean not null default false,
+    from_preview boolean not null,
+    trace jsonb
+);
+create index if not exists questions_asked_at_idx on questions (asked_at);
+"""
+
+TABLES = ASKS + EXAMPLES + SYNC_RUNS + QUESTIONS + """
 create table if not exists teams (id text primary key, name text not null);
 create table if not exists players (id text primary key, name text not null);
 create table if not exists matches (
@@ -537,3 +562,18 @@ def record_sync_run(conn, kind, started, finished, message=None):
         (kind, started, finished, message is None, message),
     )
     conn.execute("delete from sync_runs where started < now() - interval '30 days'")
+
+
+def save_question(conn, row):
+    row = {**row, "trace": Jsonb(row["trace"])}
+    columns = ", ".join(row)
+    values = ", ".join(f"%({k})s" for k in row)
+    return conn.execute(f"insert into questions ({columns}) values ({values}) returning id", row).fetchone()["id"]
+
+
+def prune_questions(conn):
+    conn.execute("delete from questions where asked_at < now() - interval '90 days'")
+    conn.execute(
+        """update questions set trace = null
+           where asked_at < now() - interval '30 days' and trace is not null and not flagged and verdict is null"""
+    )

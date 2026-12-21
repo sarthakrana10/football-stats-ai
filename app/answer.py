@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 from datetime import date, timezone
@@ -9,6 +10,7 @@ from pydantic import BaseModel, ConfigDict
 from app import db
 
 MODEL = "claude-haiku-5-5"
+USD_PER_MILLION_TOKENS = {"input": 0.10, "output": 0.50, "cached": 0.01}
 
 COMPETITIONS = {
     "eng.1": "Premier League",
@@ -99,6 +101,8 @@ If the message is a JSON object with "previous_request" and "question", the ques
 
 SUMMARIZE = """Write one or two sentences for a football fan that put this result in context.
 Use only numbers that appear in the data, written as digits. Do not mention dates."""
+
+PROMPT_VERSION = hashlib.sha256((INTERPRET + SUMMARIZE).encode()).hexdigest()[:12]
 
 
 def example_requests():

@@ -4,7 +4,7 @@ import os
 import pathlib
 import urllib.error
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -442,3 +442,31 @@ def test_runs_older_than_30_days_are_deleted(conn, fake_espn):
     db.record_sync_run(conn, "sync", old, old)
     sync.job(conn, [], TODAY)
     assert [r["started"] > old for r in conn.execute("select * from sync_runs order by started desc").fetchall()] == [True]
+
+
+def ask_logged(conn, days_ago, **fields):
+    return db.save_question(conn, {
+        "asked_at": datetime.now(timezone.utc) - timedelta(days=days_ago), "question": f"{days_ago} {fields}",
+        "answer_status": "answered", "input_tokens": 0, "output_tokens": 0, "cached_tokens": 0, "cost_usd": 0,
+        "time_taken_ms": 0, "prompt_version": "v", "from_preview": False, "trace": {"calls": []}, **fields,
+    })
+
+
+def test_nightly_correction_deletes_old_questions_and_clears_old_traces(conn, fake_espn, monkeypatch):
+    monkeypatch.setattr(sync, "reconcile_all", lambda conn: None)
+    kept = ask_logged(conn, 29)
+    cleared = ask_logged(conn, 31)
+    flagged = ask_logged(conn, 31, flagged=True)
+    judged = ask_logged(conn, 31, verdict="wrong")
+    ask_logged(conn, 91)
+    ask_logged(conn, 91, flagged=True)
+    ask_logged(conn, 91, verdict="correct")
+    sync.job(conn, ["correct"], TODAY)
+    rows = {r["id"]: r["trace"] for r in conn.execute("select id, trace from questions")}
+    assert rows == {kept: {"calls": []}, cleared: None, flagged: {"calls": []}, judged: {"calls": []}}
+
+
+def test_hourly_sync_leaves_the_question_log_alone(conn, fake_espn):
+    old = ask_logged(conn, 91)
+    sync.job(conn, [], TODAY)
+    assert [r["id"] for r in conn.execute("select id from questions")] == [old]

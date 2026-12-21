@@ -36,6 +36,10 @@ QUESTIONS = {
 }
 
 
+def without_id(body):
+    return {k: v for k, v in body.items() if k != "question_id"}
+
+
 class StandInAI:
     def __init__(self):
         self.messages = self
@@ -45,7 +49,7 @@ class StandInAI:
             text = json.dumps(QUESTIONS[kwargs["messages"][0]["content"]])
         else:
             text = "A fine run."
-        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)])
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], usage=SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0))
 
 
 def play(conn, number, season, day, home, away, players):
@@ -69,7 +73,7 @@ def ask(conn):
     client = TestClient(app)
 
     def post(question, **extra):
-        return client.post("/api/ask", json={"question": question, **extra}).json()
+        return without_id(client.post("/api/ask", json={"question": question, **extra}).json())
 
     yield post
     app.dependency_overrides.clear()

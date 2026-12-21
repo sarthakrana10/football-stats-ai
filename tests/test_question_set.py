@@ -59,7 +59,7 @@ class StandInAI:
 
     def create(self, **kwargs):
         if kwargs["system"] != answer.INTERPRET:
-            return SimpleNamespace(content=[SimpleNamespace(type="text", text="A fine run of form.")])
+            return SimpleNamespace(content=[SimpleNamespace(type="text", text="A fine run of form.")], usage=SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0))
         content = kwargs["messages"][0]["content"]
         try:
             sent = json.loads(content)
@@ -68,7 +68,7 @@ class StandInAI:
         question = sent["question"] if isinstance(sent, dict) else content
         previous = sent["previous_request"] if isinstance(sent, dict) else None
         expected = next(e for q, p, e in CASES if q == question and p == previous)
-        return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps(expected))])
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps(expected))], usage=SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0))
 
 
 @pytest.fixture

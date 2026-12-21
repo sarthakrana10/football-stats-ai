@@ -110,6 +110,8 @@ def job(conn, args, today):
     kind = args[0] if args[:1] in (["load"], ["correct"]) else "sync"
     started = datetime.now(timezone.utc)
     try:
+        if kind == "correct":
+            db.prune_questions(conn)
         if kind == "load":
             load(conn, today, int(args[1]) if len(args) > 1 else None)
         else:

@@ -16,6 +16,7 @@ type Answer = {
   candidates?: Group[]
   request?: Record<string, unknown>
   picks?: Record<string, string>
+  question_id?: number
 }
 
 type Example = { question: string; answer: Answer }
@@ -35,6 +36,7 @@ export default function App() {
   const [examples, setExamples] = useState<Example[]>([])
   const [changing, setChanging] = useState(false)
   const [previous, setPrevious] = useState<Record<string, unknown>>()
+  const [followUpOf, setFollowUpOf] = useState<number>()
 
   useEffect(() => {
     fetch('/api/examples')
@@ -45,7 +47,7 @@ export default function App() {
 
   function ask(event: FormEvent) {
     event.preventDefault()
-    send({ question, previous })
+    send({ question, previous, follow_up_of: previous && followUpOf })
   }
 
   function choose(slot: string, id: string) {
@@ -62,7 +64,10 @@ export default function App() {
         body: JSON.stringify(body),
       })
       const next: Answer = response.ok ? await response.json() : { message: 'Something went wrong. Please try again.' }
-      if (next.request) setPrevious(next.request)
+      if (next.request) {
+        setPrevious(next.request)
+        setFollowUpOf(next.question_id)
+      }
       setAnswer(next)
     } catch {
       setAnswer({ message: 'Could not reach the server. Please try again.' })
@@ -102,6 +107,7 @@ export default function App() {
           />
           <button disabled={loading || !question.trim()}>{loading ? 'Working…' : 'Ask'}</button>
         </div>
+        <p className="source">Questions are saved for 90 days to improve answers.</p>
       </form>
 
       {examples.length > 0 && (
@@ -112,6 +118,7 @@ export default function App() {
               <li key={example.question}>
                 <button type="button" disabled={loading} onClick={() => {
                   setPrevious(example.answer.request)
+                  setFollowUpOf(undefined)
                   setAnswer(example.answer)
                 }}>{example.question}</button>
               </li>
