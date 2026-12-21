@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Literal
 
 import psycopg
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -104,8 +104,8 @@ def log_question(conn, body, ai, started, status, step=None, request=None, shown
             "follow_up_of": body.follow_up_of,
             "answer_status": status,
             "failed_step": step,
-            "answer_type": request and ("declined" if request.query == "none" else "verified"),
-            "verified_query": request.query if request and request.query != "none" else None,
+            "answer_type": {"answered": "verified", "declined": "declined"}.get(status),
+            "verified_query": request.query if status == "answered" else None,
             "model": MODEL if calls else None,
             "input_tokens": sum(c["input_tokens"] for c in calls),
             "output_tokens": sum(c["output_tokens"] for c in calls),
@@ -212,9 +212,12 @@ def unb64(text):
 
 
 def admin(authorization: str = Header("")):
+    secret = os.environ.get("SUPABASE_JWT_SECRET", "")
+    if not secret.strip():
+        raise HTTPException(401, "Sign in again")
     try:
         header, payload, signature = authorization.removeprefix("Bearer ").split(".")
-        signed = hmac.new(os.environ["SUPABASE_JWT_SECRET"].encode(), f"{header}.{payload}".encode(), hashlib.sha256).digest()
+        signed = hmac.new(secret.encode(), f"{header}.{payload}".encode(), hashlib.sha256).digest()
         claims = json.loads(unb64(payload))
         valid = (
             json.loads(unb64(header))["alg"] == "HS256"
@@ -234,11 +237,11 @@ class SignIn(BaseModel):
 
 
 @app.post("/api/admin/sign-in")
-def sign_in(body: SignIn, http: Request, send=Depends(get_send_link)):
+def sign_in(body: SignIn, send=Depends(get_send_link)):
     email = body.email.strip().lower()
     if email != owner_email() or not email:
         raise HTTPException(403, "This email can't sign in")
-    send(email, str(http.base_url).rstrip("/") + "/admin")
+    send(email, os.environ["SITE_URL"].rstrip("/") + "/admin")
     return {"status": "sent"}
 
 
@@ -249,12 +252,12 @@ admin_api = APIRouter(prefix="/api/admin", dependencies=[Depends(admin)])
 def admin_questions(
     conn=Depends(get_conn),
     status: Literal["needs review", "all", "answered", "declined", "couldn't verify", "no data", "errored"] = "needs review",
-    type: Literal["verified", "computed", "declined"] | None = None,
+    answer_type: Literal["verified", "computed", "declined"] | None = Query(None, alias="type"),
     verdict: Literal["correct", "wrong", "none"] | None = None,
     since: date | None = None,
     until: date | None = None,
 ):
-    return db.admin_questions(conn, status, type, verdict, since, until)
+    return db.admin_questions(conn, status, answer_type, verdict, since, until)
 
 
 @admin_api.get("/questions/{question_id}")

@@ -43,7 +43,7 @@ function api(path: string, token: string) {
   return fetch(path, { headers: { Authorization: `Bearer ${token}` } })
 }
 
-function json(value: unknown) {
+function jsonBlock(value: unknown) {
   return <pre className="table-scroll">{JSON.stringify(value, null, 2)}</pre>
 }
 
@@ -111,9 +111,9 @@ export default function Admin() {
           {!detail.trace && <p>The trace has been removed.</p>}
           {typeof answer?.read_as === 'string' && <p>Read as: {answer.read_as}</p>}
           <h3>Answer as shown</h3>
-          {answer ? json(answer) : <p>None</p>}
+          {answer ? jsonBlock(answer) : <p>None</p>}
           <h3>Structured request</h3>
-          {detail.trace?.request ? json(detail.trace.request) : <p>None</p>}
+          {detail.trace?.request ? jsonBlock(detail.trace.request) : <p>None</p>}
           <h3>SQL</h3>
           {detail.trace?.sql ? <pre className="table-scroll">{detail.trace.sql}</pre> : <p>None</p>}
           <h3>AI calls</h3>

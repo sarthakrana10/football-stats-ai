@@ -30,6 +30,7 @@ def token(email=OWNER, secret=SECRET, expires_in=3600, alg="HS256"):
 def client(conn, monkeypatch):
     monkeypatch.setenv("ADMIN_EMAIL", OWNER)
     monkeypatch.setenv("SUPABASE_JWT_SECRET", SECRET)
+    monkeypatch.setenv("SITE_URL", "https://stats.example.com")
     conn.execute("savepoint test_admin")
     sent = []
     app.dependency_overrides[get_conn] = lambda: conn
@@ -49,7 +50,7 @@ def get(client, path, auth=None, **params):
 def test_the_owner_is_sent_a_sign_in_link(client):
     response = client.post("/api/admin/sign-in", json={"email": " Owner@Example.com "})
     assert response.status_code == 200
-    assert client.sent == [(OWNER, "http://testserver/admin")]
+    assert client.sent == [(OWNER, "https://stats.example.com/admin")]
 
 
 def test_any_other_email_is_not_sent_a_link(client):
@@ -69,6 +70,18 @@ def test_admin_routes_refuse_a_missing_or_wrong_token(client, bad):
     for path in ("/api/admin/questions", "/api/admin/questions/1"):
         assert get(client, path, auth=bad).status_code == 401
     assert client.get("/api/admin/questions").status_code == 401
+
+
+@pytest.mark.parametrize("secret", ["", "  "])
+def test_admin_routes_refuse_everyone_when_the_secret_is_blank(client, monkeypatch, secret):
+    monkeypatch.setenv("SUPABASE_JWT_SECRET", secret)
+    assert get(client, "/api/admin/questions", auth=token(secret=secret)).status_code == 401
+
+
+def test_the_sign_in_link_goes_to_the_site_not_the_host_header(client, monkeypatch):
+    monkeypatch.setenv("SITE_URL", "https://stats.example.com/")
+    client.post("/api/admin/sign-in", json={"email": OWNER}, headers={"host": "evil.example.com"})
+    assert client.sent == [(OWNER, "https://stats.example.com/admin")]
 
 
 def test_admin_routes_refuse_everyone_when_no_owner_is_set(client, monkeypatch):
@@ -137,7 +150,7 @@ def test_each_filter_works(client, questions):
 def test_the_detail_view_shows_the_whole_trace(client, conn):
     trace = {
         "calls": [{"step": "interpret", "model": "m", "input_tokens": 10, "output_tokens": 2, "cost_usd": 0.0001}],
-        "request": {"question_type": "player_recent_form", "player": "Haaland"},
+        "request": {"query": "player_recent_form", "player": "Haaland"},
         "error": "RuntimeError('AI is down')",
         "answer": {"headline": "Haaland scored 4", "read_as": "Haaland's goals in his last 5 games"},
         "sql": "select 1",

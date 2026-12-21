@@ -72,7 +72,7 @@ A name that is not a player or a team is left out."""
 
 PICK = f"""You pick the Verified query that answers a football stats question and fill its blanks, as a JSON request.
 
-The message is a JSON object with "question", "found" and sometimes "previous_request". "found" lists the players and teams the question names, each with the records that match it. A player or opponent blank on a player query takes a name from found.players; a team or opponent blank on a team query takes a name from found.teams. Never put a player in a team blank or a team in a player blank.
+The message is a JSON object with "question", "found" and sometimes "previous_request". "found" lists the players and teams the question names, each with the records that match it. found.players and found.teams are keyed by the name as written in the question. A player or opponent blank on a player query takes one of the found.players keys; a team or opponent blank on a team query takes one of the found.teams keys. Never copy one of the matching records into a blank. Never put a player in a team blank or a team in a player blank.
 
 The Verified queries are:
 
@@ -122,7 +122,7 @@ player_comparison: two players' goals, assists, or goals and assists this season
 
 opponent is null for every other query.
 
-If no Verified query fits, or the question names more than two players, the query is "none" with every blank null.
+If no Verified query fits, the question asks for something a query's blanks can't express (such as "away games only", "against top 6 teams" or "since January"), or the question names more than two players, the query is "none" with every blank null.
 
 If the question asks for an opinion rather than a number, such as "Who is the most underrated player?" or "Who is the most important player at Arsenal?", the query is "none" and "rephrasings" lists exactly two questions that ask for a number one of the Verified queries can measure, such as "Top 10 players by assists in the Premier League". For every other question "rephrasings" is null.
 

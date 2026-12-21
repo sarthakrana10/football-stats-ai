@@ -37,7 +37,7 @@ QUESTIONS = {
     "Haaland v no one": {"query": "player_comparison", "player": "Haaland", "stat": "goals", "games": None, "team": None, "opponent": None, "competition": None, "limit": None},
     "Haaland as a team": {"query": "team_recent_form", "player": None, "stat": None, "games": 5, **{**NONE, "team": "Haaland"}},
     "Who is the most underrated player?": {"query": "none", "player": None, "stat": None, "games": None, **NONE,
-        "rephrasings": ["Top 10 players by chances created in the Premier League", "Top 10 players by assists in the Premier League", "Top 10 by xA"]},
+        "rephrasings": ["Top 10 scorers in the Premier League", "Top 10 players by assists in the Premier League", "Top 5 scorers in La Liga"]},
     "Haaland goals last 5, is he the best?": {"query": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5, **NONE,
         "rephrasings": ["Top 10 scorers", "Haaland v Foden"]},
     "James recent form": {"query": "player_recent_form", "player": "James", "stat": "goals", "games": 5, **NONE},
@@ -124,7 +124,7 @@ def test_a_question_no_verified_query_fits_is_declined(ask):
 def test_an_opinion_question_is_declined_with_two_measurable_rephrasings(ask):
     assert ask("Who is the most underrated player?") == {
         "message": answer.OPINION,
-        "rephrasings": ["Top 10 players by chances created in the Premier League", "Top 10 players by assists in the Premier League"],
+        "rephrasings": ["Top 10 scorers in the Premier League", "Top 10 players by assists in the Premier League"],
     }
 
 

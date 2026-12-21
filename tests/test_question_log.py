@@ -94,7 +94,7 @@ def test_an_opinion_question_is_logged_as_declined_with_its_rephrasings(ask, con
 
 def test_a_question_with_nothing_found_is_logged_as_no_data(ask, conn):
     ask("Nobody goals last 5")
-    assert [r["answer_status"] for r in logged(conn)] == ["no data"]
+    assert [(r["answer_status"], r["answer_type"], r["verified_query"]) for r in logged(conn)] == [("no data", None, None)]
 
 
 def test_a_crash_is_logged_as_errored_with_the_error(ask, conn, ai):
@@ -105,6 +105,7 @@ def test_a_crash_is_logged_as_errored_with_the_error(ask, conn, ai):
     assert row["failed_step"] == "pick"
     assert "AI is down" in row["trace"]["error"]
     assert row["input_tokens"] == 1000
+    assert row["answer_type"] is None
 
 
 def test_a_follow_up_points_at_the_question_it_follows(ask, conn):
