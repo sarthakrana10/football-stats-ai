@@ -1,10 +1,8 @@
-import base64
 import hashlib
-import hmac
 import json
 import math
 import os
-import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
@@ -225,28 +223,26 @@ def get_send_link():
     return send_link
 
 
-def unb64(text):
-    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
-
-
-def admin(authorization: str = Header("")):
-    secret = os.environ.get("SUPABASE_JWT_SECRET", "")
-    if not secret.strip():
-        raise HTTPException(401, "Sign in again")
+def user_email(token):
+    url = os.environ["SUPABASE_URL"].rstrip("/") + "/auth/v1/user"
+    headers = {"apikey": os.environ["SUPABASE_ANON_KEY"], "Authorization": f"Bearer {token}"}
     try:
-        header, payload, signature = authorization.removeprefix("Bearer ").split(".")
-        signed = hmac.new(secret.encode(), f"{header}.{payload}".encode(), hashlib.sha256).digest()
-        claims = json.loads(unb64(payload))
-        valid = (
-            json.loads(unb64(header))["alg"] == "HS256"
-            and hmac.compare_digest(signed, unb64(signature))
-            and claims["exp"] > time.time()
-            and claims["aud"] == "authenticated"
-            and claims["email"].lower() == owner_email() != ""
-        )
-    except (ValueError, KeyError, TypeError, AttributeError):
-        valid = False
-    if not valid:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=10) as response:
+            return json.load(response).get("email")
+    except urllib.error.HTTPError as e:
+        if e.code >= 500:
+            raise
+        return None
+
+
+def get_user_email():
+    return user_email
+
+
+def admin(authorization: str = Header(""), email_of=Depends(get_user_email)):
+    token = authorization.removeprefix("Bearer ").strip()
+    owner = owner_email()
+    if not token or not owner or (email_of(token) or "").lower() != owner:
         raise HTTPException(401, "Sign in again")
 
 

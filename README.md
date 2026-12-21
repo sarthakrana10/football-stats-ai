@@ -10,8 +10,7 @@ The owner reviews logged questions at `<site>/admin`, signing in with an email l
 
 - `ADMIN_EMAIL`: the owner's email, the only one that can sign in.
 - `SUPABASE_URL`: the Supabase project URL.
-- `SUPABASE_ANON_KEY`: the Supabase anon (public) key.
-- `SUPABASE_JWT_SECRET`: the Supabase JWT secret. The admin pages refuse everyone while it is blank.
+- `SUPABASE_ANON_KEY`: the Supabase publishable (or legacy anon) key.
 - `SITE_URL`: the site's address, such as `https://example.com`. Sign-in links go to `SITE_URL/admin`.
 - `AI_DATABASE_URL`: the database URL for the `stats_ai` role, which runs the SQL of Computed Answers and can read only the AI views.
 
@@ -20,7 +19,6 @@ The owner reviews logged questions at `<site>/admin`, signing in with an email l
 - Authentication: the Email provider is on and new sign-ups are off.
 - Add the owner as a user with the `ADMIN_EMAIL` address.
 - Add `<site>/admin` to the allowed redirect URLs.
-- Keep the legacy HS256 JWT secret: the app checks sign-in tokens with it.
 
 ### GitHub secrets for the weekly export
 

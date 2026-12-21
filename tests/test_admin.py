@@ -1,40 +1,34 @@
-import base64
-import hashlib
-import hmac
 import json
-import time
+import threading
 from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app import db
-from app.main import app, get_conn, get_send_link
+from app.main import app, get_conn, get_send_link, get_user_email, user_email
 
 OWNER = "owner@example.com"
-SECRET = "test-secret"
 
 
-def b64(data):
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+def token(email=OWNER):
+    return f"signed in as {email}"
 
 
-def token(email=OWNER, secret=SECRET, expires_in=3600, alg="HS256"):
-    header = b64(json.dumps({"alg": alg, "typ": "JWT"}).encode())
-    payload = b64(json.dumps({"email": email, "aud": "authenticated", "exp": int(time.time()) + expires_in}).encode())
-    signature = b64(hmac.new(secret.encode(), f"{header}.{payload}".encode(), hashlib.sha256).digest())
-    return f"{header}.{payload}.{signature}"
+def stand_in_user_email(token):
+    return token.removeprefix("signed in as ") if token.startswith("signed in as ") else None
 
 
 @pytest.fixture
 def client(conn, monkeypatch):
     monkeypatch.setenv("ADMIN_EMAIL", OWNER)
-    monkeypatch.setenv("SUPABASE_JWT_SECRET", SECRET)
     monkeypatch.setenv("SITE_URL", "https://stats.example.com")
     conn.execute("savepoint test_admin")
     sent = []
     app.dependency_overrides[get_conn] = lambda: conn
     app.dependency_overrides[get_send_link] = lambda: lambda email, redirect: sent.append((email, redirect))
+    app.dependency_overrides[get_user_email] = lambda: stand_in_user_email
     client = TestClient(app)
     client.sent = sent
     yield client
@@ -61,10 +55,7 @@ def test_any_other_email_is_not_sent_a_link(client):
 @pytest.mark.parametrize("bad", [
     "",
     "not-a-token",
-    token(secret="wrong-secret"),
     token(email="someone@example.com"),
-    token(expires_in=-10),
-    token(alg="none"),
 ])
 def test_admin_routes_refuse_a_missing_or_wrong_token(client, bad):
     for path in ("/api/admin/questions", "/api/admin/questions/1"):
@@ -72,10 +63,31 @@ def test_admin_routes_refuse_a_missing_or_wrong_token(client, bad):
     assert client.get("/api/admin/questions").status_code == 401
 
 
-@pytest.mark.parametrize("secret", ["", "  "])
-def test_admin_routes_refuse_everyone_when_the_secret_is_blank(client, monkeypatch, secret):
-    monkeypatch.setenv("SUPABASE_JWT_SECRET", secret)
-    assert get(client, "/api/admin/questions", auth=token(secret=secret)).status_code == 401
+@pytest.mark.parametrize("status, body, email", [
+    (200, {"email": OWNER}, OWNER),
+    (200, {"id": "no email"}, None),
+    (401, {"msg": "invalid JWT"}, None),
+    (403, {"msg": "session not found"}, None),
+])
+def test_supabase_says_whose_token_it_is(monkeypatch, status, body, email):
+    seen = []
+
+    class Supabase(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append((self.path, self.headers["Authorization"], self.headers["apikey"]))
+            self.send_response(status)
+            self.end_headers()
+            self.wfile.write(json.dumps(body).encode())
+
+        def log_message(self, *args):
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), Supabase) as server:
+        threading.Thread(target=server.handle_request).start()
+        monkeypatch.setenv("SUPABASE_URL", f"http://127.0.0.1:{server.server_port}/")
+        monkeypatch.setenv("SUPABASE_ANON_KEY", "public-key")
+        assert user_email("abc") == email
+    assert seen == [("/auth/v1/user", "Bearer abc", "public-key")]
 
 
 def test_the_sign_in_link_goes_to_the_site_not_the_host_header(client, monkeypatch):
