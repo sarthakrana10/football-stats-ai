@@ -1,7 +1,7 @@
 import sys
 import time
 import traceback
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from app import answer, db, espn, reconcile
 
@@ -106,14 +106,25 @@ def load(conn, today, max_months=None):
             db.mark_month_loaded(conn, competition, f"{year}{month:02d}")
 
 
+def job(conn, args, today):
+    kind = args[0] if args[:1] in (["load"], ["correct"]) else "sync"
+    started = datetime.now(timezone.utc)
+    try:
+        if kind == "load":
+            load(conn, today, int(args[1]) if len(args) > 1 else None)
+        else:
+            run_all(conn, today, nightly=kind == "correct")
+    except Exception as e:
+        db.record_sync_run(conn, kind, started, datetime.now(timezone.utc), str(e) or type(e).__name__)
+        raise
+    db.record_sync_run(conn, kind, started, datetime.now(timezone.utc))
+
+
 def main():
     with db.connect() as conn:
         conn.autocommit = True
         db.create_tables(conn)
-        if sys.argv[1:2] == ["load"]:
-            load(conn, date.today(), int(sys.argv[2]) if len(sys.argv) > 2 else None)
-        else:
-            run_all(conn, date.today(), nightly=sys.argv[1:2] == ["correct"])
+        job(conn, sys.argv[1:], date.today())
 
 
 if __name__ == "__main__":
