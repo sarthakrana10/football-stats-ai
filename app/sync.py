@@ -1,3 +1,7 @@
+import gzip
+import json
+import pathlib
+import subprocess
 import sys
 import time
 import traceback
@@ -116,13 +120,25 @@ def load(conn, today, max_months=None):
             db.mark_month_loaded(conn, competition, f"{year}{month:02d}")
 
 
+def export(conn, directory):
+    data = json.dumps(db.export_tables(conn), default=str).encode()
+    (pathlib.Path(directory) / "export.json.gz").write_bytes(gzip.compress(data, mtime=0))
+    for args in (["add", "export.json.gz"],
+                 ["-c", "user.name=Soccer Stats AI", "-c", "user.email=export@localhost",
+                  "commit", "--allow-empty", "-m", "Weekly export"],
+                 ["push", "origin", "HEAD"]):
+        subprocess.run(["git", *args], cwd=directory, check=True)
+
+
 def job(conn, args, today):
-    kind = args[0] if args[:1] in (["load"], ["correct"]) else "sync"
+    kind = args[0] if args[:1] in (["load"], ["correct"], ["export"]) else "sync"
     started = datetime.now(timezone.utc)
     try:
         if kind == "correct":
             db.prune_questions(conn)
-        if kind == "load":
+        if kind == "export":
+            export(conn, args[1])
+        elif kind == "load":
             load(conn, today, int(args[1]) if len(args) > 1 else None)
         else:
             run_all(conn, today, nightly=kind == "correct")

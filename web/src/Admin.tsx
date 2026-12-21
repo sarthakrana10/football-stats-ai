@@ -1,0 +1,188 @@
+import { useEffect, useState, type FormEvent } from 'react'
+
+type Question = {
+  id: number
+  asked_at: string
+  question: string
+  answer_status: string
+  answer_type: string | null
+  verdict: string | null
+  flagged: boolean
+  cost_usd: number
+}
+
+type Call = { step: string; model: string; input_tokens: number; output_tokens: number; cached_tokens?: number; cache_write_tokens?: number; cost_usd: number }
+
+type Detail = Question & {
+  failed_step: string | null
+  trace: {
+    calls: Call[]
+    request: Record<string, unknown> | null
+    error: string | null
+    answer: Record<string, unknown> | null
+    sql?: string
+  } | null
+}
+
+const FILTERS = {
+  status: ['needs review', 'all', 'answered', 'declined', "couldn't verify", 'no data', 'errored'],
+  type: ['', 'verified', 'computed', 'declined'],
+  verdict: ['', 'correct', 'wrong', 'none'],
+}
+
+function signedIn() {
+  const token = new URLSearchParams(location.hash.slice(1)).get('access_token')
+  if (token) {
+    sessionStorage.setItem('admin_token', token)
+    history.replaceState(null, '', location.pathname)
+  }
+  return sessionStorage.getItem('admin_token') ?? ''
+}
+
+function api(path: string, token: string) {
+  return fetch(path, { headers: { Authorization: `Bearer ${token}` } })
+}
+
+function jsonBlock(value: unknown) {
+  return <pre className="table-scroll">{JSON.stringify(value, null, 2)}</pre>
+}
+
+export default function Admin() {
+  const [token, setToken] = useState(signedIn)
+  const [email, setEmail] = useState('')
+  const [notice, setNotice] = useState('')
+  const [filters, setFilters] = useState<Record<string, string>>({ status: 'needs review', type: '', verdict: '', since: '', until: '' })
+  const [questions, setQuestions] = useState<Question[]>([])
+  const [detail, setDetail] = useState<Detail | null>(null)
+
+  function read(response: Response) {
+    if (response.status === 401) {
+      sessionStorage.removeItem('admin_token')
+      setToken('')
+      setNotice('Your sign-in has expired. Please sign in again.')
+    }
+    return response.ok ? response.json() : null
+  }
+
+  const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString()
+  useEffect(() => {
+    if (!token) return
+    api(`/api/admin/questions?${query}`, token).then(read).then((rows) => rows && setQuestions(rows)).catch(() => {})
+  }, [token, query])
+
+  async function signIn(event: FormEvent) {
+    event.preventDefault()
+    const response = await fetch('/api/admin/sign-in', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    }).catch(() => null)
+    setNotice(response?.ok ? 'Check your email for a sign-in link.' : "This email can't sign in.")
+  }
+
+  if (!token) {
+    return (
+      <main>
+        <h1>Admin sign-in</h1>
+        <form onSubmit={signIn}>
+          <label htmlFor="email">Email</label>
+          <div className="ask">
+            <input id="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+            <button disabled={!email.trim()}>Send link</button>
+          </div>
+        </form>
+        {notice && <p className="message" role="status">{notice}</p>}
+      </main>
+    )
+  }
+
+  if (detail) {
+    const answer = detail.trace?.answer
+    return (
+      <main>
+        <button type="button" className="link" onClick={() => setDetail(null)}>Back to questions</button>
+        <article>
+          <h2>{detail.question}</h2>
+          <p className="source">
+            {new Date(detail.asked_at).toLocaleString()} · {detail.answer_status}
+            {detail.failed_step && ` at ${detail.failed_step}`} · {detail.answer_type ?? 'no type'} · {detail.verdict ?? 'no verdict'}
+            {detail.flagged && ' · flagged'} · ${detail.cost_usd}
+          </p>
+          {!detail.trace && <p>The trace has been removed.</p>}
+          {typeof answer?.read_as === 'string' && <p>Read as: {answer.read_as}</p>}
+          <h3>Answer as shown</h3>
+          {answer ? jsonBlock(answer) : <p>None</p>}
+          <h3>Structured request</h3>
+          {detail.trace?.request ? jsonBlock(detail.trace.request) : <p>None</p>}
+          <h3>SQL</h3>
+          {detail.trace?.sql ? <pre className="table-scroll">{detail.trace.sql}</pre> : <p>None</p>}
+          <h3>AI calls</h3>
+          <div className="table-scroll" role="region" aria-label="AI calls" tabIndex={0}>
+            <table>
+              <thead>
+                <tr><th>Step</th><th>Model</th><th>Input</th><th>Output</th><th>Cached</th><th>Cache write</th><th>Cost</th></tr>
+              </thead>
+              <tbody>
+                {detail.trace?.calls.map((call, i) => (
+                  <tr key={i}>
+                    <td>{call.step}</td><td>{call.model}</td><td>{call.input_tokens}</td><td>{call.output_tokens}</td>
+                    <td>{call.cached_tokens ?? 0}</td><td>{call.cache_write_tokens ?? 0}</td><td>${call.cost_usd}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <h3>Error</h3>
+          {detail.trace?.error ? <pre className="table-scroll">{detail.trace.error}</pre> : <p>None</p>}
+        </article>
+      </main>
+    )
+  }
+
+  return (
+    <main>
+      <h1>Questions</h1>
+      <form className="examples">
+        {Object.entries(FILTERS).map(([name, options]) => (
+          <label key={name}>
+            {name[0].toUpperCase() + name.slice(1)}{' '}
+            <select value={filters[name]} onChange={(event) => setFilters({ ...filters, [name]: event.target.value })}>
+              {options.map((option) => <option key={option} value={option}>{option || 'any'}</option>)}
+            </select>
+          </label>
+        ))}
+        {['since', 'until'].map((name) => (
+          <label key={name}>
+            {name[0].toUpperCase() + name.slice(1)}{' '}
+            <input type="date" value={filters[name]} onChange={(event) => setFilters({ ...filters, [name]: event.target.value })} />
+          </label>
+        ))}
+      </form>
+      <div className="table-scroll" role="region" aria-label="Questions" tabIndex={0}>
+        <table>
+          <thead>
+            <tr><th>Asked</th><th>Question</th><th>Status</th><th>Type</th><th>Verdict</th><th>Flag</th><th>Cost</th></tr>
+          </thead>
+          <tbody>
+            {questions.map((q) => (
+              <tr key={q.id}>
+                <td>{new Date(q.asked_at).toLocaleString()}</td>
+                <td>
+                  <button type="button" className="link" onClick={() => api(`/api/admin/questions/${q.id}`, token).then(read).then((row) => row && setDetail(row)).catch(() => {})}>
+                    {q.question}
+                  </button>
+                </td>
+                <td>{q.answer_status}</td>
+                <td>{q.answer_type ?? ''}</td>
+                <td>{q.verdict ?? ''}</td>
+                <td>{q.flagged ? '👎' : ''}</td>
+                <td>${q.cost_usd}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {questions.length === 0 && <p className="source">No questions match.</p>}
+    </main>
+  )
+}

@@ -6,7 +6,7 @@ from datetime import date, timezone
 from typing import Literal
 
 import anthropic
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app import db
 
@@ -31,12 +31,31 @@ DETAILED_STATS = {
     "shots_on_target": ("shotsOnTarget", "shots on target", "shots on target"),
 }
 
+OPINION = "I can't measure that. Try one of these instead:"
 UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in his last 5 games\"."
+
+
+VERIFIED = {
+    "player_recent_form": ("Player recent form", ("player", "stat", "games")),
+    "player_season_stat": ("Player season stat", ("player", "stat", "competition")),
+    "team_recent_form": ("Team recent form", ("team", "games")),
+    "team_season_record": ("Team season record", ("team",)),
+    "top_players": ("Top players", ("stat", "competition", "limit")),
+    "competition_table": ("Competition table", ("competition",)),
+    "head_to_head": ("Head-to-head", ("team", "opponent", "games")),
+    "player_comparison": ("Player comparison", ("player", "opponent", "stat", "competition")),
+}
+
+
+class Names(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    players: list[str]
+    teams: list[str]
 
 
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    question_type: Literal["player_recent_form", "team_recent_form", "team_season_record", "top_players", "competition_table", "player_season_stat", "head_to_head", "player_comparison", "unsupported"]
+    query: Literal[tuple(VERIFIED) + ("none",)]
     player: str | None
     team: str | None
     opponent: str | None
@@ -44,11 +63,18 @@ class Request(BaseModel):
     games: int | None
     competition: Literal[tuple(COMPETITIONS)] | None
     limit: int | None
+    rephrasings: list[str] | None = Field(None, exclude=True)
 
 
-INTERPRET = f"""You turn a football stats question into a JSON request.
+FIND = """You list the players and teams a football stats question names, as JSON: "players" and "teams", each name exactly as written.
+If the message is a JSON object with "previous_request" and "question", the question may be a follow-up. When it refers back ("him", "them", "And assists?"), also list the previous request's player, team or opponent.
+A name that is not a player or a team is left out."""
 
-The supported question types are:
+PICK = f"""You pick the Verified query that answers a football stats question and fill its blanks, as a JSON request.
+
+The message is a JSON object with "question", "found" and sometimes "previous_request". "found" lists the players and teams the question names, each with the records that match it. found.players and found.teams are keyed by the name as written in the question. A player or opponent blank on a player query takes one of the found.players keys; a team or opponent blank on a team query takes one of the found.teams keys. Never copy one of the matching records into a blank. Never put a player in a team blank or a team in a player blank.
+
+The Verified queries are:
 
 player_recent_form: one player's goals, assists, or goals and assists over his last N games.
 - player: the player's name exactly as written in the question.
@@ -94,25 +120,24 @@ player_comparison: two players' goals, assists, or goals and assists this season
 - competition: one of the codes above, written as the code, if the question names one. Otherwise null.
 - team, games and limit: null.
 
-opponent is null for every other question type.
+opponent is null for every other query.
 
-Any other question, or a question naming more than two players, is "unsupported" with every other field null.
+If no Verified query fits, the question asks for something a query's blanks can't express (such as "away games only", "against top 6 teams" or "since January"), or the question names more than two players, the query is "none" with every blank null.
 
-If the message is a JSON object with "previous_request" and "question", the question may be a follow-up to the previous request, such as "And assists?" or "Compare him with Saka". Keep the previous request's player, team, competition and games unless the question changes them, and pick the question type that fits. "him" and "them" refer to the previous request's player or team. If the question stands on its own, ignore the previous request."""
+If the question asks for an opinion rather than a number, such as "Who is the most underrated player?" or "Who is the most important player at Arsenal?", the query is "none" and "rephrasings" lists exactly two questions that ask for a number one of the Verified queries can measure, such as "Top 10 players by assists in the Premier League". For every other question "rephrasings" is null.
 
-SUMMARIZE = """Write one or two sentences for a football fan that put this result in context.
-Use only numbers that appear in the data, written as digits. Do not mention dates."""
+If there is a "previous_request", the question may be a follow-up to it, such as "And assists?" or "Compare him with Saka". Keep the previous request's player, team, competition and games unless the question changes them, and pick the query that fits. "him" and "them" refer to the previous request's player or team. If the question stands on its own, ignore the previous request."""
 
-PROMPT_VERSION = hashlib.sha256((INTERPRET + SUMMARIZE).encode()).hexdigest()[:12]
+PROMPT_VERSION = hashlib.sha256((FIND + PICK).encode()).hexdigest()[:12]
 
 
 def example_requests():
     blank = {"player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None}
     return [
-        ("Haaland's goals in his last 5 games", {**blank, "question_type": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5}),
-        ("How has Arsenal performed in their last 5 games?", {**blank, "question_type": "team_recent_form", "team": "Arsenal", "games": 5}),
-        ("Top 5 scorers in the Premier League", {**blank, "question_type": "top_players", "stat": "goals", "competition": "eng.1", "limit": 5}),
-        ("Show me the Premier League table", {**blank, "question_type": "competition_table", "competition": "eng.1"}),
+        ("Haaland's goals in his last 5 games", {**blank, "query": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5}),
+        ("How has Arsenal performed in their last 5 games?", {**blank, "query": "team_recent_form", "team": "Arsenal", "games": 5}),
+        ("Top 5 scorers in the Premier League", {**blank, "query": "top_players", "stat": "goals", "competition": "eng.1", "limit": 5}),
+        ("Show me the Premier League table", {**blank, "query": "competition_table", "competition": "eng.1"}),
     ]
 
 
@@ -124,7 +149,6 @@ def compute_examples(conn):
         if "message" in result:
             continue
         result.pop("candidates", None)
-        result["summary"] = None
         result["request"] = fields
         result["source"] = "ESPN"
         result["data_as_of"] = synced and synced.astimezone(timezone.utc).isoformat()
@@ -150,23 +174,32 @@ def season_label(season, current):
     return f"{label} (finished)" if finished else label
 
 
-def interpret(question, client=None, previous=None):
-    client = client or ai_client()
-    content = question
-    if previous and previous.question_type != "unsupported":
-        content = json.dumps({"previous_request": previous.model_dump(), "question": question})
+def ask_ai(client, system, content, schema):
     response = client.messages.create(
         model=MODEL,
         max_tokens=4000,
-        system=INTERPRET,
+        system=system,
         messages=[{"role": "user", "content": content}],
         output_config={
             "effort": "low",
-            "format": {"type": "json_schema", "schema": Request.model_json_schema()},
+            "format": {"type": "json_schema", "schema": schema.model_json_schema()},
         },
     )
     text = next(b.text for b in response.content if b.type == "text")
-    return Request.model_validate_json(text)
+    return schema.model_validate_json(text)
+
+
+def interpret(conn, question, client=None, previous=None):
+    client = client or ai_client()
+    sent = {"question": question}
+    if previous and previous.query != "none":
+        sent["previous_request"] = previous.model_dump()
+    names = ask_ai(client, FIND, json.dumps(sent) if len(sent) > 1 else question, Names)
+    sent["found"] = {
+        "players": {n: [player_label(c) for c in db.find_players(conn, n)[:5]] for n in names.players[:4]},
+        "teams": {n: [c["name"] for c in db.find_teams(conn, n)[:5]] for n in names.teams[:4]},
+    }
+    return ask_ai(client, PICK, json.dumps(sent), Request)
 
 
 def choose(conn, kind, name, picks, slot):
@@ -194,25 +227,107 @@ def player_label(player):
     return f'{player["name"]} ({player["club"]})'
 
 
+DEFAULT_STAT = {"player_recent_form": "goals_and_assists", "player_comparison": "goals_and_assists"}
+STAT_WORDS = {"goals_and_assists": "goals and assists", "xg": "xG", "xa": "xA", "chances_created": "chances created", "shots_on_target": "shots on target"}
+TEAM_QUERIES = ("team_recent_form", "team_season_record", "head_to_head")
+
+
 def build_answer(conn, request, picks=None):
-    if request.question_type == "top_players":
+    request = request.model_copy(update={
+        "games": min(max(request.games or 5, 1), 50),
+        "limit": min(max(request.limit or 10, 1), 50),
+        "stat": request.stat or DEFAULT_STAT.get(request.query),
+    })
+    result = run_query(conn, request, picks)
+    if "headline" in result:
+        result["answer_type"] = "verified"
+        result["read_as"] = read_as(conn, request, picks)
+        result["summary"] = summary(request, result["proof"])
+    return result
+
+
+def read_as(conn, request, picks):
+    label, blanks = VERIFIED[request.query]
+    team = request.query in TEAM_QUERIES
+    parts = []
+    for blank in blanks:
+        value = getattr(request, blank)
+        if blank in ("player", "team", "opponent"):
+            chosen = choose(conn, "team" if team else "player", value, picks, blank)[0]
+            parts.append(chosen["name"] if team else player_label(chosen))
+        elif blank == "stat":
+            parts.append(STAT_WORDS.get(value, value))
+        elif blank == "competition":
+            parts.append(COMPETITIONS.get(value, "all competitions"))
+        elif blank == "games":
+            parts.append(f"last {plural(value, 'match' if team else 'game')}")
+        else:
+            parts.append(f"top {value}")
+    return f"{label}: {', '.join(parts)}"
+
+
+def summary(request, proof):
+    rows = [{k: v for k, v in r.items() if k != "url"} for r in proof]
+    text = summary_text(request, rows) if rows else None
+    return text if text and numbers_in(text) <= numbers_in(json.dumps(rows, ensure_ascii=False)) else None
+
+
+def names_list(names):
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def summary_text(request, rows):
+    first = rows[0]
+    if request.query in ("player_recent_form", "player_season_stat"):
+        column = DETAILED_STATS[request.stat][2] if request.stat in DETAILED_STATS else request.stat.replace("_and_assists", "")
+        known = [r for r in rows if r[column] != "n/a"]
+        if not known:
+            return None
+        best = max(known, key=lambda r: r[column])
+        if not best[column]:
+            return f"No {column} in these games."
+        return f"Most {column} in a game: {best[column]}, against {best['opponent']} on {best['date']}."
+    if request.query == "team_recent_form":
+        return f"Latest: {first['result']} against {first['opponent']} ({first['venue']}), {first['score']}, on {first['date']}."
+    if request.query == "head_to_head":
+        return f"Latest meeting: {first['home']} {first['score']} {first['away']} on {first['date']}."
+    if request.query == "top_players":
+        leaders = [r["player"] for r in rows if r["rank"] == 1]
+        return f"{names_list(leaders)} {'leads' if len(leaders) == 1 else 'lead'} with {first['total']}."
+    if request.query == "competition_table":
+        return f"{first['team']} top {first.get('group', 'the table')} on {first['points']} points."
+    if request.query == "team_season_record":
+        return f"Played in the {names_list([r['competition'] for r in rows if r['competition'] != 'All competitions'])}."
+    totals = {r["player"]: r for r in rows}
+    if len(totals) != 2:
+        return None
+    one, two = totals.values()
+    parts = [f"level on {s}" if one[s] == two[s] else f"{max(one, two, key=lambda r: r[s])['player']} has more {s}" for s in ("goals", "assists") if s in first]
+    text = "; ".join(parts) + "."
+    return text[0].upper() + text[1:]
+
+
+def run_query(conn, request, picks):
+    if request.query == "top_players":
         return top_players(conn, request)
-    if request.question_type == "team_recent_form" and request.team:
+    if request.query == "team_recent_form" and request.team:
         return team_recent_form(conn, request, picks)
-    if request.question_type == "team_season_record" and request.team:
+    if request.query == "team_season_record" and request.team:
         return team_season_record(conn, request, picks)
-    if request.question_type == "competition_table":
+    if request.query == "competition_table":
         return competition_table(conn, request)
-    if request.question_type == "player_season_stat" and request.player:
+    if request.query == "player_season_stat" and request.player:
         return player_season_stat(conn, request, picks)
-    if request.question_type == "head_to_head":
+    if request.query == "head_to_head":
         return head_to_head(conn, request, picks)
-    if request.question_type == "player_comparison":
+    if request.query == "player_comparison":
         return player_comparison(conn, request, picks)
-    if request.question_type != "player_recent_form" or not request.player:
+    if request.query == "none" and len(request.rephrasings or []) >= 2:
+        return {"message": OPINION, "rephrasings": request.rephrasings[:2]}
+    if request.query != "player_recent_form" or not request.player:
         return {"message": UNSUPPORTED}
-    games = min(max(request.games or 5, 1), 50)
-    stat = request.stat or "goals_and_assists"
+    games = request.games
+    stat = request.stat
     player, alternatives, failure = choose(conn, "player", request.player, picks, "player")
     if failure:
         return failure
@@ -341,7 +456,7 @@ def player_comparison(conn, request, picks):
         alternatives += others
     if pair[0]["id"] == pair[1]["id"]:
         return {"message": "Please name two different players."}
-    stat = request.stat or "goals_and_assists"
+    stat = request.stat
     stats = ("goals", "assists") if stat == "goals_and_assists" else (stat,)
     keys = {"goals": "totalGoals", "assists": "goalAssists"}
     current = db.current_season(conn)
@@ -370,7 +485,7 @@ def player_comparison(conn, request, picks):
 
 
 def team_recent_form(conn, request, picks):
-    games = min(max(request.games or 5, 1), 50)
+    games = request.games
     team, alternatives, failure = choose(conn, "team", request.team, picks, "team")
     if failure:
         return failure
@@ -439,7 +554,7 @@ def team_season_record(conn, request, picks):
 def head_to_head(conn, request, picks):
     if not request.team or not request.opponent:
         return {"message": 'Please name two teams, for example "Show the last 5 Liverpool vs Manchester City results".'}
-    games = min(max(request.games or 5, 1), 50)
+    games = request.games
     pair = []
     alternatives = []
     for slot, name in (("team", request.team), ("opponent", request.opponent)):
@@ -518,7 +633,7 @@ def top_players(conn, request):
         return {"message": "Top players works for goals or assists. Try \"Top 5 scorers in the Premier League\"."}
     if request.competition not in COMPETITIONS:
         return {"message": "Please name a competition, for example \"Top 5 scorers in the Premier League\"."}
-    limit = min(max(request.limit or 10, 1), 50)
+    limit = request.limit
     key = {"goals": "totalGoals", "assists": "goalAssists"}[request.stat]
     rows = db.top_players(conn, request.competition, key, limit)
     name = COMPETITIONS[request.competition]
@@ -604,18 +719,3 @@ def numbers_in(text):
         found.add(str(int(NUMBER_WORDS[tens.lower()]) + int(NUMBER_WORDS[unit.lower()])))
     found |= {NUMBER_WORDS[w.lower()] for w in WORD.findall(COMPOUND.sub(" ", text))}
     return found
-
-
-def summarize(request, answer, client=None):
-    client = client or ai_client()
-    proof = [{k: v for k, v in r.items() if k != "url"} for r in answer["proof"]]
-    data = json.dumps({"request": request.model_dump(exclude={"player", "team", "opponent"}), "headline": answer["headline"], "proof": proof})
-    response = client.messages.create(
-        model=MODEL,
-        max_tokens=4000,
-        system=SUMMARIZE,
-        messages=[{"role": "user", "content": data}],
-        output_config={"effort": "low"},
-    )
-    text = next((b.text for b in response.content if b.type == "text"), "").strip()
-    return text if numbers_in(text) <= numbers_in(data) else None

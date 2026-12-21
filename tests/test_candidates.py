@@ -1,21 +1,19 @@
-import json
-from types import SimpleNamespace
-
 import pytest
 from fastapi.testclient import TestClient
 
-from app import answer, db
+from app import db
 from app.main import app, get_client, get_conn
+from tests.stand_in import StandInAI
 
 BLANK = {"player": None, "team": None, "opponent": None, "stat": None, "games": 1, "competition": None, "limit": None}
 
 
 def form(player, kind="player_recent_form", stat="goals"):
-    return {**BLANK, "question_type": kind, "player": player, "stat": stat}
+    return {**BLANK, "query": kind, "player": player, "stat": stat}
 
 
 def team(name, kind="team_recent_form"):
-    return {**BLANK, "question_type": kind, "team": name}
+    return {**BLANK, "query": kind, "team": name}
 
 
 QUESTIONS = {
@@ -40,18 +38,6 @@ def without_id(body):
     return {k: v for k, v in body.items() if k != "question_id"}
 
 
-class StandInAI:
-    def __init__(self):
-        self.messages = self
-
-    def create(self, **kwargs):
-        if kwargs["system"] == answer.INTERPRET:
-            text = json.dumps(QUESTIONS[kwargs["messages"][0]["content"]])
-        else:
-            text = "A fine run."
-        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], usage=SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0))
-
-
 def play(conn, number, season, day, home, away, players):
     match = {
         "id": f"9{number}", "competition": "eng.1", "season": season, "kickoff": f"{season}-10-{day}T15:00Z",
@@ -69,7 +55,7 @@ def play(conn, number, season, day, home, away, players):
 def ask(conn):
     conn.execute("savepoint test_candidates")
     app.dependency_overrides[get_conn] = lambda: conn
-    app.dependency_overrides[get_client] = lambda: StandInAI()
+    app.dependency_overrides[get_client] = lambda: StandInAI(lambda question, previous: QUESTIONS[question])
     client = TestClient(app)
 
     def post(question, **extra):

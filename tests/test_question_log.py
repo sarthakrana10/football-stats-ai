@@ -8,35 +8,37 @@ from fastapi.testclient import TestClient
 
 from app import answer
 from app.main import app, get_client, get_conn
+from tests.stand_in import StandInAI
 
 BLANK = {"player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None}
 QUESTIONS = {
-    "Haaland goals last 5": {**BLANK, "question_type": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5},
-    "Who will win the league?": {**BLANK, "question_type": "unsupported"},
-    "Nobody goals last 5": {**BLANK, "question_type": "player_recent_form", "player": "Nobodyatall", "stat": "goals", "games": 5},
+    "Haaland goals last 5": {**BLANK, "query": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5},
+    "Who will win the league?": {**BLANK, "query": "none"},
+    "Most underrated player?": {**BLANK, "query": "none", "rephrasings": ["Top 10 assists", "Top 10 xA"]},
+    "Nobody goals last 5": {**BLANK, "query": "player_recent_form", "player": "Nobodyatall", "stat": "goals", "games": 5},
 }
 
 
-class StandInAI:
+class PricedAI(StandInAI):
     def __init__(self):
-        self.messages = self
-        self.fail_summary = False
+        super().__init__(lambda question, previous: QUESTIONS[question])
+        self.fail_pick = False
 
     def create(self, **kwargs):
-        if kwargs["system"] == answer.INTERPRET:
-            text = json.dumps(QUESTIONS[kwargs["messages"][0]["content"]])
-            usage = SimpleNamespace(input_tokens=1000, output_tokens=100, cache_read_input_tokens=2000, cache_creation_input_tokens=4000)
-        else:
-            if self.fail_summary:
-                raise RuntimeError("AI is down")
-            text = "A fine run of form."
-            usage = SimpleNamespace(input_tokens=500, output_tokens=40, cache_read_input_tokens=0)
-        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], usage=usage)
+        if kwargs["system"] == answer.FIND:
+            response = super().create(**kwargs)
+            response.usage = SimpleNamespace(input_tokens=1000, output_tokens=100, cache_read_input_tokens=2000, cache_creation_input_tokens=4000)
+            return response
+        if self.fail_pick:
+            raise RuntimeError("AI is down")
+        response = super().create(**kwargs)
+        response.usage = SimpleNamespace(input_tokens=500, output_tokens=40, cache_read_input_tokens=0)
+        return response
 
 
 @pytest.fixture
 def ai():
-    return StandInAI()
+    return PricedAI()
 
 
 @pytest.fixture
@@ -70,30 +72,40 @@ def test_an_answered_question_is_logged_with_its_tokens_and_cost(ask, conn):
     assert row["cost_usd"] == Decimal("0.000740")
     assert row["time_taken_ms"] >= 0
     assert row["prompt_version"]
-    assert [c["step"] for c in row["trace"]["calls"]] == ["interpret", "summarize"]
+    assert [c["step"] for c in row["trace"]["calls"]] == ["find", "pick"]
     assert row["trace"]["calls"][0]["cost_usd"] == 0.00067
     assert row["trace"]["request"]["player"] == "Haaland"
     assert row["trace"]["answer"]["headline"] == body["headline"]
+    assert row["trace"]["answer"]["read_as"] == body["read_as"]
+    assert (row["answer_type"], row["verified_query"]) == ("verified", "player_recent_form")
 
 
 def test_an_unsupported_question_is_logged_as_declined(ask, conn):
     ask("Who will win the league?")
-    assert [r["answer_status"] for r in logged(conn)] == ["declined"]
+    assert [(r["answer_status"], r["answer_type"], r["verified_query"]) for r in logged(conn)] == [("declined", "declined", None)]
+
+
+def test_an_opinion_question_is_logged_as_declined_with_its_rephrasings(ask, conn):
+    ask("Most underrated player?")
+    [row] = logged(conn)
+    assert (row["answer_status"], row["answer_type"]) == ("declined", "declined")
+    assert row["trace"]["answer"]["rephrasings"] == ["Top 10 assists", "Top 10 xA"]
 
 
 def test_a_question_with_nothing_found_is_logged_as_no_data(ask, conn):
     ask("Nobody goals last 5")
-    assert [r["answer_status"] for r in logged(conn)] == ["no data"]
+    assert [(r["answer_status"], r["answer_type"], r["verified_query"]) for r in logged(conn)] == [("no data", None, None)]
 
 
 def test_a_crash_is_logged_as_errored_with_the_error(ask, conn, ai):
-    ai.fail_summary = True
+    ai.fail_pick = True
     assert ask("Haaland goals last 5").status_code == 500
     [row] = logged(conn)
     assert row["answer_status"] == "errored"
-    assert row["failed_step"] == "summarize"
+    assert row["failed_step"] == "pick"
     assert "AI is down" in row["trace"]["error"]
     assert row["input_tokens"] == 1000
+    assert row["answer_type"] is None
 
 
 def test_a_follow_up_points_at_the_question_it_follows(ask, conn):

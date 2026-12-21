@@ -1,0 +1,20 @@
+name: Weekly export
+
+on:
+  workflow_dispatch:
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ secrets.EXPORT_REPO }}
+          token: ${{ secrets.EXPORT_TOKEN }}
+          path: export
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --no-dev python -m app.sync export export
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

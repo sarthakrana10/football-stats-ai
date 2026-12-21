@@ -32,13 +32,13 @@ _Avoid_: Last updated, freshness
 
 ### Questions
 
-**Question type**:
-One of the common kinds of question the app started with, such as a player's stat over a window or a competition's table. Each is answered by a Verified query. A factual question that fits no Question type still gets an Answer, as a Computed Answer. Only a question that asks for an opinion rather than a number ("most underrated") is declined, with two rephrasings that can be measured.
-_Avoid_: Intent, query, command
-
 **Verified query**:
-A hand-checked query with blanks (player, stat, competition, season) that answers a whole family of questions however they are worded. The library starts with today's Question types and grows when a Computed Answer is checked and promoted.
-_Avoid_: Template, saved query, trusted asset
+A hand-checked query with typed blanks (player, team, stat, competition, season, window, limit) that answers a whole family of questions however they are worded. Every blank is resolved before the query runs, a player blank only against players and a team blank only against teams. The library starts with the eight common kinds of question below and grows when a Computed Answer is checked and promoted. A factual question that no Verified query fits gets a Computed Answer; only a question that asks for an opinion rather than a number ("most underrated") is declined, with two rephrasings that can be measured.
+_Avoid_: Template, saved query, trusted asset, question type
+
+**Read as line**:
+The line under an Answer that says how the app read the question, built by code from the Verified query and its filled blanks (or from the SQL that ran), never from the AI's wording.
+_Avoid_: Interpretation, understood as
 
 **Verified Answer**:
 An Answer produced by a Verified query with only its blanks filled in.
@@ -144,7 +144,7 @@ _Avoid_: All-competitions total, season tally
 The matches between two teams in Tracked competitions within the Covered seasons. Never all-time.
 _Avoid_: H2H record, rivalry history
 
-### Question types
+### Verified queries
 
 **Player season stat**:
 One player's Season total for one stat, for example "How many goals has Haaland scored this season?"
@@ -169,5 +169,5 @@ _Avoid_: Leaderboard, top scorers (the stat may be assists)
 **Player comparison**:
 Two players' Season totals for the same stats, side by side.
 
-**Head-to-head** (Question type):
+**Head-to-head** (Verified query):
 The Head-to-head matches between two teams and their Results.

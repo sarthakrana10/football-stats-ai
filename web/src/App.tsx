@@ -10,10 +10,13 @@ type Answer = {
   headline?: string
   proof?: Row[]
   summary?: string | null
+  answer_type?: string
+  read_as?: string
   season?: string
   source?: string
   data_as_of?: string | null
   candidates?: Group[]
+  rephrasings?: string[]
   request?: Record<string, unknown>
   picks?: Record<string, string>
   question_id?: number
@@ -139,9 +142,23 @@ export default function App() {
       <p className="visually-hidden" aria-live="polite">{answer?.message ?? answer?.headline ?? ''}</p>
       {answer?.message && <p className="message">{answer.message}</p>}
       {answer?.message && answer.candidates && candidateLists(answer.candidates)}
+      {answer?.rephrasings && (
+        <ul className="examples">
+          {answer.rephrasings.map((rephrasing) => (
+            <li key={rephrasing}>
+              <button type="button" disabled={loading} onClick={() => {
+                setQuestion(rephrasing)
+                setPrevious(undefined)
+                send({ question: rephrasing })
+              }}>{rephrasing}</button>
+            </li>
+          ))}
+        </ul>
+      )}
       {answer?.headline && (
         <article>
           <h2>{answer.headline}</h2>
+          {answer.read_as && <p className="source">{answer.answer_type === 'verified' && <strong>Verified. </strong>}Read as: {answer.read_as}</p>}
           <div className="table-scroll" role="region" aria-label="Proof table" tabIndex={0}>
             <table>
               <thead>

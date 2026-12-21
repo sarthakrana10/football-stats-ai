@@ -2,7 +2,6 @@ import copy
 import json
 import pathlib
 from datetime import date
-from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,6 +9,7 @@ from fastapi.testclient import TestClient
 from app import answer, db, espn
 from app.check_ai import CASES, interpret_case
 from app.main import app, get_client, get_conn
+from tests.stand_in import StandInAI
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 CHAMPIONS = json.loads((FIXTURES / "champions" / "401915285.json").read_text())
@@ -53,22 +53,8 @@ EXPECTED = {
 }
 
 
-class StandInAI:
-    def __init__(self):
-        self.messages = self
-
-    def create(self, **kwargs):
-        if kwargs["system"] != answer.INTERPRET:
-            return SimpleNamespace(content=[SimpleNamespace(type="text", text="A fine run of form.")], usage=SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0))
-        content = kwargs["messages"][0]["content"]
-        try:
-            sent = json.loads(content)
-        except ValueError:
-            sent = None
-        question = sent["question"] if isinstance(sent, dict) else content
-        previous = sent["previous_request"] if isinstance(sent, dict) else None
-        expected = next(e for q, p, e in CASES if q == question and p == previous)
-        return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps(expected))], usage=SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0))
+def expected_request(question, previous):
+    return next(e for q, p, e in CASES if q == question and p == previous)
 
 
 @pytest.fixture
@@ -84,7 +70,7 @@ def ask(conn, monkeypatch):
     today = {"value": date(2026, 12, 12)}
     monkeypatch.setattr(answer, "today", lambda: today["value"])
     app.dependency_overrides[get_conn] = lambda: conn
-    app.dependency_overrides[get_client] = lambda: StandInAI()
+    app.dependency_overrides[get_client] = lambda: StandInAI(expected_request)
     client = TestClient(app)
 
     def post(question, previous=None, on=None):
@@ -105,15 +91,19 @@ def test_question_is_answered_from_the_data(ask, question, previous, expected):
     body = ask(question, previous)
     shown = body.get("headline") or body["message"]
     assert shown == EXPECTED[question]
-    if expected["question_type"] != "unsupported" and ("message" not in body or "candidates" in body):
+    if expected["query"] != "none" and ("message" not in body or "candidates" in body):
         assert body["request"] == expected
+    if "headline" in body:
+        assert body["answer_type"] == "verified" and body["read_as"]
+        rows = json.dumps([{k: v for k, v in r.items() if k != "url"} for r in body["proof"]], ensure_ascii=False)
+        assert body["summary"], body
+        assert answer.numbers_in(body["summary"]) <= answer.numbers_in(rows)
 
 
 def test_there_are_about_thirty_questions_covering_every_type():
     assert 30 <= len(CASES) <= 40
-    assert {e["question_type"] for _, _, e in CASES} == {
-        "player_recent_form", "player_season_stat", "team_recent_form", "team_season_record",
-        "top_players", "competition_table", "head_to_head", "player_comparison", "unsupported",
+    assert {e["query"] for _, _, e in CASES} == {
+        *answer.VERIFIED, "none",
     }
     assert any(p for _, p, _ in CASES)
 
@@ -129,6 +119,6 @@ def test_the_season_switches_over_with_the_first_match_of_the_new_season(ask, co
     assert ask("Haaland's goals in his last 5 games", on=on)["season"] == "2026/27 to 2027/28"
 
 
-def test_the_live_check_sends_each_question_the_way_the_page_does():
+def test_the_live_check_sends_each_question_the_way_the_page_does(conn):
     for question, previous, expected in CASES:
-        assert interpret_case(StandInAI(), question, previous).model_dump() == expected
+        assert interpret_case(conn, StandInAI(expected_request), question, previous).model_dump() == expected

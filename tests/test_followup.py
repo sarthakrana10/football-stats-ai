@@ -1,47 +1,33 @@
 import json
-from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app import answer
 from app.main import app, get_client, get_conn
+from tests.stand_in import StandInAI
 
 BLANK = {"player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None}
-GOALS = {**BLANK, "question_type": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5}
+GOALS = {**BLANK, "query": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5}
 
 FOLLOW_UPS = {
     "And assists?": lambda previous: {**previous, "stat": "assists"},
-    "Compare him with Foden": lambda previous: {**BLANK, "question_type": "player_comparison", "player": previous["player"], "opponent": "Foden", "stat": previous["stat"]},
+    "Compare him with Foden": lambda previous: {**BLANK, "query": "player_comparison", "player": previous["player"], "opponent": "Foden", "stat": previous["stat"]},
 }
 FRESH = {"Haaland goals last 5": GOALS}
 
 
-class StandInAI:
-    def __init__(self):
-        self.messages = self
-        self.interpreted = []
+def scripted(question, previous):
+    return FOLLOW_UPS[question](previous) if previous else FRESH[question]
 
-    def create(self, **kwargs):
-        if kwargs["system"] == answer.INTERPRET:
-            content = kwargs["messages"][0]["content"]
-            self.interpreted.append(content)
-            try:
-                sent = json.loads(content)
-            except ValueError:
-                sent = None
-            if isinstance(sent, dict):
-                text = json.dumps(FOLLOW_UPS[sent["question"]](sent["previous_request"]))
-            else:
-                text = json.dumps(FRESH[content])
-        else:
-            text = "A fine run."
-        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], usage=SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0))
+
+def picks_sent(ai):
+    return [json.loads(content) for system, content in ai.sent if system == answer.PICK]
 
 
 @pytest.fixture
 def ai():
-    return StandInAI()
+    return StandInAI(scripted)
 
 
 @pytest.fixture
@@ -68,33 +54,34 @@ def test_a_stat_follow_up_changes_only_the_stat(ask, ai):
     second = ask("And assists?", previous=first["request"])
     assert second["request"] == {**GOALS, "stat": "assists"}
     assert "assist" in second["headline"]
-    assert json.loads(ai.interpreted[-1]) == {"previous_request": GOALS, "question": "And assists?"}
+    sent = picks_sent(ai)[-1]
+    assert (sent["previous_request"], sent["question"]) == (GOALS, "And assists?")
 
 
 def test_a_comparison_follow_up_keeps_the_player(ask):
     first = ask("Haaland goals last 5")
     second = ask("Compare him with Foden", previous=first["request"])
-    assert second["request"]["question_type"] == "player_comparison"
+    assert second["request"]["query"] == "player_comparison"
     assert second["headline"].startswith("Erling Haaland (Manchester City): ")
     assert "Phil Foden" in second["headline"]
 
 
 def test_a_question_without_a_previous_request_is_interpreted_alone(ask, ai):
     ask("Haaland goals last 5")
-    assert ai.interpreted == ["Haaland goals last 5"]
+    assert [(p["question"], "previous_request" in p) for p in picks_sent(ai)] == [("Haaland goals last 5", False)]
 
 
 def test_an_unsupported_previous_request_is_not_sent(ask, ai):
-    previous = {**BLANK, "question_type": "unsupported"}
+    previous = {**BLANK, "query": "none"}
     ask("Haaland goals last 5", previous=previous)
-    assert ai.interpreted == ["Haaland goals last 5"]
+    assert [(p["question"], "previous_request" in p) for p in picks_sent(ai)] == [("Haaland goals last 5", False)]
 
 
 def test_a_candidates_pick_skips_interpretation(ask, ai):
     ask("Haaland goals last 5", request=GOALS, picks={"player": "nobody"})
-    assert ai.interpreted == []
+    assert ai.sent == []
 
 
 def test_an_oversized_previous_request_is_not_sent_to_the_ai(ask, ai):
     ask("Haaland goals last 5", previous={**GOALS, "player": "x" * 1000})
-    assert ai.interpreted == ["Haaland goals last 5"]
+    assert [(p["question"], "previous_request" in p) for p in picks_sent(ai)] == [("Haaland goals last 5", False)]

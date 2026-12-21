@@ -1,0 +1,42 @@
+import json
+from types import SimpleNamespace
+
+from app import answer
+
+NO_USAGE = SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0)
+
+
+def reply(text, usage=NO_USAGE):
+    return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], usage=usage)
+
+
+def asked(kwargs):
+    content = kwargs["messages"][0]["content"]
+    try:
+        sent = json.loads(content)
+    except ValueError:
+        sent = None
+    if isinstance(sent, dict):
+        return sent["question"], sent.get("previous_request")
+    return content, None
+
+
+def names(request):
+    players = [request.get("player")]
+    teams = [request.get("team")]
+    (players if request.get("query") == "player_comparison" else teams).append(request.get("opponent"))
+    return {"players": [p for p in players if p], "teams": [t for t in teams if t]}
+
+
+class StandInAI:
+    def __init__(self, requests):
+        self.requests = requests
+        self.messages = self
+        self.sent = []
+
+    def create(self, **kwargs):
+        self.sent.append((kwargs["system"], kwargs["messages"][0]["content"]))
+        request = self.requests(*asked(kwargs))
+        if kwargs["system"] == answer.FIND:
+            return reply(json.dumps(names(request)))
+        return reply(json.dumps(request))
