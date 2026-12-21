@@ -24,7 +24,11 @@ def run(conn, query, schema="public", timeout_ms=TIMEOUT_MS, row_limit=ROW_LIMIT
 
 
 def query(text):
-    with psycopg.connect(os.environ["AI_DATABASE_URL"], prepare_threshold=None, row_factory=dict_row) as conn:
+    try:
+        conn = psycopg.connect(os.environ["AI_DATABASE_URL"], prepare_threshold=None, row_factory=dict_row)
+    except psycopg.Error:
+        raise ConnectionError("Could not connect to the AI database") from None
+    with conn:
         return run(conn, text)
 
 

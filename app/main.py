@@ -24,6 +24,7 @@ from app.answer import (
 )
 
 MAX_QUESTION = 300
+MAX_PREVIOUS_SQL = 2000
 SYNC_MAX_AGE = timedelta(hours=3)
 DATABASE_LIMIT_BYTES = 500 * 1024 * 1024
 
@@ -36,6 +37,8 @@ class Ask(BaseModel):
     picks: dict[str, str] | None = None
     previous: AnswerRequest | None = None
     follow_up_of: int | None = None
+    previous_question: str | None = None
+    previous_sql: str | None = None
 
 
 class Feedback(BaseModel):
@@ -335,7 +338,12 @@ def respond(body, conn, ai, state, run_sql):
     state["step"] = "answer"
     if request.query == "none" and len(request.rephrasings or []) < 2:
         state["step"] = "compute"
-        answer = computed_answer(conn, body.question, ai, run_sql)
+        follow_up = None
+        if body.previous_question and len(body.previous_question) <= MAX_QUESTION:
+            follow_up = {"question": body.previous_question}
+            if body.previous_sql and len(body.previous_sql) <= MAX_PREVIOUS_SQL:
+                follow_up["sql"] = body.previous_sql
+        answer = computed_answer(conn, body.question, ai, run_sql, follow_up)
     else:
         answer = build_answer(conn, request, body.picks)
     if "message" not in answer or "candidates" in answer:

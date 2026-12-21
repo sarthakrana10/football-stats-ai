@@ -238,3 +238,17 @@ def test_only_the_owner_can_act(client, conn):
 def test_a_verdict_must_be_correct_or_wrong(client, conn):
     asked = save(conn, "q")
     assert post(client, f"/api/admin/questions/{asked}/verdict", {"verdict": "maybe"}).status_code == 422
+
+
+def test_a_question_with_a_verdict_no_longer_needs_review(client, conn):
+    flagged = save(conn, "flagged one", flagged=True)
+    unsure = save(conn, "unsure", "couldn't verify")
+    crash = save(conn, "crash", "errored")
+    assert get(client, "/api/admin/overview").json()["needs_review"] == 3
+    post(client, f"/api/admin/questions/{flagged}/verdict", {"verdict": "correct"})
+    post(client, f"/api/admin/questions/{unsure}/clear-flag")
+    post(client, f"/api/admin/questions/{unsure}/verdict", {"verdict": "wrong"})
+    assert listed(client) == ["crash"]
+    assert get(client, "/api/admin/overview").json()["needs_review"] == 1
+    post(client, f"/api/admin/questions/{crash}/verdict", {"verdict": "wrong"})
+    assert listed(client) == []

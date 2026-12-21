@@ -29,6 +29,8 @@ QUESTIONS = {
     "Most xG, all null": [{"sql": "select player, xg from player_seasons_ai where player = 'Phil Foden'", "headline": "{1.player}: {1.xg}"}, GOOD],
     "Most goals, number typed": [{"sql": TOP_SCORER, "headline": "{1.player} has 4 goals"}, GOOD],
     "Most goals, missing column": [{"sql": TOP_SCORER, "headline": "{1.player} has {1.assists}"}, GOOD],
+    "Top 1 scorer in 2026/27": [{"sql": TOP_SCORER, "headline": "Top 1 scorer in 2026/27: {1.player}"}],
+    "Top scorer by season": [{"sql": TOP_SCORER.replace("player, goals", "player, season"), "headline": "{1.player} leads in {1.season}"}],
 }
 
 
@@ -81,6 +83,7 @@ def ask(conn, schema, ai):
         def post(question):
             return client.post("/api/ask", json={"question": question}, headers={"x-forwarded-for": "203.0.113.20"}).json()
 
+        post.client = client
         yield post
         app.dependency_overrides.clear()
 
@@ -151,3 +154,65 @@ def test_a_second_failure_gives_couldnt_verify_without_a_third_try(ask, ai, conn
     assert len(computes(ai)) == 2
     assert len(ai.sent) == 4 <= 6
     assert logged(conn, body["question_id"])["answer_status"] == "couldn't verify"
+
+
+@pytest.mark.parametrize("url", [None, "postgresql://nobody:secret@127.0.0.1:1/none", "not a url"])
+def test_a_failed_connection_to_the_ai_database_is_logged_as_errored_without_a_retry(conn, ai, monkeypatch, url):
+    if url:
+        monkeypatch.setenv("AI_DATABASE_URL", url)
+    else:
+        monkeypatch.delenv("AI_DATABASE_URL", raising=False)
+    app.dependency_overrides[get_conn] = lambda: conn
+    app.dependency_overrides[get_client] = lambda: ai
+    app.dependency_overrides[get_run_sql] = lambda: ai_db.query
+    try:
+        response = TestClient(app, raise_server_exceptions=False).post(
+            "/api/ask", json={"question": "Most Premier League goals this season"}, headers={"x-forwarded-for": "203.0.113.21"})
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 500
+    assert computes(ai) == [{"question": "Most Premier League goals this season"}]
+    row = conn.execute("select * from questions order by id desc limit 1").fetchone()
+    assert (row["answer_status"], row["failed_step"]) == ("errored", "compute")
+    assert "secret" not in json.dumps(row["trace"])
+
+
+def test_a_follow_up_reaching_computed_gets_the_previous_question_and_its_sql(ask, ai):
+    ask.client.post("/api/ask", json={
+        "question": "Most Premier League goals this season",
+        "previous": NONE,
+        "previous_question": "Most Premier League assists this season",
+        "previous_sql": "select player, assists from player_seasons_ai",
+    }, headers={"x-forwarded-for": "203.0.113.20"})
+    assert computes(ai)[0] == {
+        "question": "Most Premier League goals this season",
+        "follow_up_of": {"question": "Most Premier League assists this season", "sql": "select player, assists from player_seasons_ai"},
+    }
+
+
+def test_the_follow_up_context_is_kept_on_the_retry(ask, ai):
+    ask.client.post("/api/ask", json={"question": "Most La Liga goals", "previous_question": "Top scorers"}, headers={"x-forwarded-for": "203.0.113.20"})
+    assert [c.get("follow_up_of") for c in computes(ai)] == [{"question": "Top scorers"}] * 2
+
+
+def test_an_oversized_previous_question_or_sql_is_not_sent(ask, ai):
+    ask.client.post("/api/ask", json={
+        "question": "Most Premier League goals this season", "previous_question": "x" * 1000, "previous_sql": "y" * 5000,
+    }, headers={"x-forwarded-for": "203.0.113.20"})
+    assert computes(ai)[0] == {"question": "Most Premier League goals this season"}
+
+
+def test_a_retry_that_switches_to_a_covered_season_says_which_season_it_used(ask):
+    body = ask("Most xG last season")
+    assert body["coverage_note"] == "2019/20 is outside the data, which covers 2022/23 to 2026/27, so this uses 2026/27 instead."
+    assert "coverage_note" not in ask("Most Premier League goals this season")
+
+
+def test_the_headline_may_repeat_numbers_from_the_question(ask, ai):
+    body = ask("Top 1 scorer in 2026/27")
+    assert body["headline"] == "Top 1 scorer in 2026/27: Erling Haaland"
+    assert len(computes(ai)) == 1
+
+
+def test_a_season_in_the_headline_is_shown_as_a_season(ask):
+    assert ask("Top scorer by season")["headline"] == "Erling Haaland leads in 2026/27"

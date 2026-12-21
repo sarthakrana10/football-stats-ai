@@ -650,10 +650,13 @@ def create_login_role(conn, role, password):
         conn.execute(sql.SQL("alter role {} with login password {}").format(name, sql.Literal(password)))
 
 
+NEEDS_REVIEW = "((flagged or answer_status in ('couldn''t verify', 'errored')) and verdict is null)"
+
+
 def admin_questions(conn, status, answer_type, verdict, since, until):
     where, params = [], []
     if status == "needs review":
-        where.append("(flagged or answer_status in ('couldn''t verify', 'errored'))")
+        where.append(NEEDS_REVIEW)
     elif status != "all":
         where.append("answer_status = %s")
         params.append(status)
@@ -684,12 +687,12 @@ def admin_question(conn, question_id):
 
 def admin_overview(conn):
     tiles = conn.execute(
-        """with q as (select *, (now() at time zone 'utc')::date - (asked_at at time zone 'utc')::date as age
+        f"""with q as (select *, (now() at time zone 'utc')::date - (asked_at at time zone 'utc')::date as age
                       from questions where not from_preview)
            select count(*) filter (where age < 7) as questions_7d,
                   round(100.0 * count(*) filter (where age < 7 and answer_status = 'answered')
                         / nullif(count(*) filter (where age < 7), 0)) as answered_pct,
-                  count(*) filter (where flagged or answer_status in ('couldn''t verify', 'errored')) as needs_review,
+                  count(*) filter (where {NEEDS_REVIEW}) as needs_review,
                   coalesce(sum(cost_usd) filter (where age = 0), 0) as today,
                   coalesce(sum(cost_usd) filter (where age < 7), 0) as week,
                   coalesce(sum(cost_usd), 0) as total

@@ -139,6 +139,8 @@ competition is one of {json.dumps(COMPETITIONS)} (code to name), written as the 
 
 "headline" is one sentence that answers the question. Never type a number in it: quote every value from the rows as {{row.column}}, such as {{1.goals}} for the goals column of the first row.
 
+If the message has "follow_up_of", the question may be a follow-up to that earlier question, such as "And assists?", and "sql" is the query that answered it. Keep what the earlier question asked unless the question changes it. If the question stands on its own, ignore it.
+
 If the message has a "problem", your query in "previous_sql" failed a check. Write a new query that fixes the problem."""
 
 COULDNT_VERIFY = "I couldn't verify an answer to that. Try asking it another way."
@@ -155,8 +157,10 @@ class Computed(BaseModel):
 PLACEHOLDER = re.compile(r"\{(\d+)\.(\w+)\}")
 
 
-def computed_answer(conn, question, client, run_sql):
-    sent = {"question": question}
+def computed_answer(conn, question, client, run_sql, follow_up=None):
+    context = {"follow_up_of": follow_up} if follow_up else {}
+    sent = {"question": question, **context}
+    outside = []
     for _ in range(2):
         reply = ask_ai(client, COMPUTE, json.dumps(sent), Computed)
         try:
@@ -164,15 +168,19 @@ def computed_answer(conn, question, client, run_sql):
         except psycopg.Error as e:
             problem = f"The query failed: {str(e).splitlines()[0]}. Write one SELECT that reads only player_matches_ai and player_seasons_ai."
         else:
-            problem = check_computed(conn, reply, rows)
+            problem = check_computed(conn, reply, rows, question)
             if not problem:
-                headline = PLACEHOLDER.sub(lambda m: quoted(rows[int(m[1]) - 1][m[2]]), reply.headline)
-                return {"headline": headline, "proof": rows[:20], "answer_type": "computed", "read_as": sql_read_as(reply.sql), "sql": reply.sql}
-        sent = {"question": question, "previous_sql": reply.sql, "problem": problem}
+                headline = PLACEHOLDER.sub(lambda m: quoted(rows[int(m[1]) - 1][m[2]], m[2]), reply.headline)
+                result = {"headline": headline, "proof": rows[:20], "answer_type": "computed", "read_as": sql_read_as(reply.sql), "sql": reply.sql}
+                return with_coverage_note(conn, result, outside, seasons_in(reply, rows))
+            outside = sorted(s for s in seasons_in(reply, rows) if not in_coverage(conn, s))
+        sent = {"question": question, **context, "previous_sql": reply.sql, "problem": problem}
     return {"message": COULDNT_VERIFY, "answer_type": "computed"}
 
 
-def quoted(value):
+def quoted(value, column):
+    if column == "season" and isinstance(value, int):
+        return season_name(value)
     return "n/a" if value is None else str(value)
 
 
@@ -182,18 +190,36 @@ def shown(value):
     return value.isoformat() if isinstance(value, date) else value
 
 
-def check_computed(conn, reply, rows):
-    current = db.current_season(conn)
+def seasons_in(reply, rows):
     seasons = {r["season"] for r in rows if r.get("season") is not None}
-    seasons |= {int(s) for s in re.findall(r"\bseason\s*=\s*(\d{4})\b", reply.sql, re.I)}
-    if current and any(not current - 4 <= s <= current for s in seasons):
+    return seasons | {int(s) for s in re.findall(r"\bseason\s*=\s*(\d{4})\b", reply.sql, re.I)}
+
+
+def in_coverage(conn, season):
+    current = db.current_season(conn)
+    return not current or current - 4 <= season <= current
+
+
+def with_coverage_note(conn, result, outside, used):
+    if outside and used:
+        current = db.current_season(conn)
+        result["coverage_note"] = (
+            f"{', '.join(season_name(s) for s in outside)} is outside the data, which covers {season_name(current - 4)} to "
+            f"{season_name(current)}, so this uses {', '.join(season_name(s) for s in sorted(used))} instead."
+        )
+    return result
+
+
+def check_computed(conn, reply, rows, question):
+    current = db.current_season(conn)
+    if any(not in_coverage(conn, s) for s in seasons_in(reply, rows)):
         return f"The data covers the seasons {current - 4} to {current} only. Use a season in that range."
     if not rows:
         return "The query returned no rows. Check the names, competition codes and seasons it filters on, and return the rows the question asks for."
     empty = [c for c in rows[0] if sum(r[c] is None for r in rows) * 2 > len(rows)]
     if empty:
         return f"These columns are mostly null, as the stat was not recorded: {', '.join(empty)}. Answer from columns that have values, or leave out rows where they are null."
-    if re.search(r"\d", PLACEHOLDER.sub("", reply.headline)):
+    if set(re.findall(r"\d+", PLACEHOLDER.sub("", reply.headline))) - set(re.findall(r"\d+", question)):
         return "The headline has a number typed in. Write every number as a {row.column} placeholder."
     missing = [m[0] for m in PLACEHOLDER.finditer(reply.headline) if not 0 < int(m[1]) <= len(rows) or m[2] not in rows[0]]
     if missing:

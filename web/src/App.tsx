@@ -13,6 +13,7 @@ type Answer = {
   answer_type?: string
   read_as?: string
   sql?: string
+  coverage_note?: string
   season?: string
   source?: string
   data_as_of?: string | null
@@ -39,7 +40,7 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [examples, setExamples] = useState<Example[]>([])
   const [changing, setChanging] = useState(false)
-  const [previous, setPrevious] = useState<Record<string, unknown>>()
+  const [previous, setPrevious] = useState<object>()
   const [followUpOf, setFollowUpOf] = useState<number>()
   const [flagged, setFlagged] = useState<number>()
 
@@ -52,7 +53,7 @@ export default function App() {
 
   function ask(event: FormEvent) {
     event.preventDefault()
-    send({ question, previous, follow_up_of: previous && followUpOf })
+    send({ question, ...previous, follow_up_of: previous && followUpOf })
   }
 
   function flag(id: number) {
@@ -67,7 +68,7 @@ export default function App() {
     send({ question, request: answer?.request, picks: { ...answer?.picks, [slot]: id } })
   }
 
-  async function send(body: object) {
+  async function send(body: { question: string; [key: string]: unknown }) {
     setLoading(true)
     setChanging(false)
     try {
@@ -78,7 +79,7 @@ export default function App() {
       })
       const next: Answer = response.ok ? await response.json() : { message: 'Something went wrong. Please try again.' }
       if (next.request) {
-        setPrevious(next.request)
+        setPrevious({ previous: next.request, previous_question: body.question, previous_sql: next.sql })
         setFollowUpOf(next.question_id)
       }
       setAnswer(next)
@@ -130,7 +131,7 @@ export default function App() {
             {examples.map((example) => (
               <li key={example.question}>
                 <button type="button" disabled={loading} onClick={() => {
-                  setPrevious(example.answer.request)
+                  setPrevious({ previous: example.answer.request, previous_question: example.question, previous_sql: example.answer.sql })
                   setFollowUpOf(undefined)
                   setAnswer(example.answer)
                 }}>{example.question}</button>
@@ -159,6 +160,7 @@ export default function App() {
       {answer?.headline && (
         <article>
           <h2>{answer.headline}</h2>
+          {answer.coverage_note && <p className="source">{answer.coverage_note}</p>}
           {answer.read_as && <p className="source">{answer.answer_type === 'verified' && <strong>Verified. </strong>}{answer.answer_type === 'computed' && <strong>Computed. </strong>}Read as: {answer.read_as}</p>}
           {answer.sql && <details><summary>Query</summary><pre className="table-scroll"><code>{answer.sql}</code></pre></details>}
           <div className="table-scroll" role="region" aria-label="Proof table" tabIndex={0}>
