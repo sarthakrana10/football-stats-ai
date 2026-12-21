@@ -142,6 +142,7 @@ export default function Admin() {
   return (
     <main>
       <h1>Questions</h1>
+      <p><a href="/admin/data-health">Data health</a></p>
       <form className="examples">
         {Object.entries(FILTERS).map(([name, options]) => (
           <label key={name}>

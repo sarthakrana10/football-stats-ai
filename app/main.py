@@ -17,12 +17,14 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app import db
+from app.sync import COMPETITIONS, DETAILED_FROM_SEASON
 from app.answer import (
     FIND, MODEL, PROMPT_VERSION, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, build_answer, interpret,
 )
 
 MAX_QUESTION = 300
 SYNC_MAX_AGE = timedelta(hours=3)
+DATABASE_LIMIT_BYTES = 500 * 1024 * 1024
 
 app = FastAPI()
 
@@ -142,18 +144,23 @@ def unhealthy(reason):
     return JSONResponse({"status": "error", "reason": reason}, status_code=503)
 
 
-@app.get("/api/health")
-def health(connect=Depends(get_connect)):
+def health_problem(connect):
     try:
         with connect() as conn:
             synced = db.data_as_of(conn)
     except psycopg.Error:
-        return unhealthy("Database error")
+        return "Database error"
     if synced is None:
-        return unhealthy("No sync has run yet")
+        return "No sync has run yet"
     if datetime.now(timezone.utc) - synced >= SYNC_MAX_AGE:
-        return unhealthy(f"Last sync was at {synced.astimezone(timezone.utc).isoformat()}, over 3 hours ago")
-    return {"status": "ok"}
+        return f"Last sync was at {synced.astimezone(timezone.utc).isoformat()}, over 3 hours ago"
+    return None
+
+
+@app.get("/api/health")
+def health(connect=Depends(get_connect)):
+    problem = health_problem(connect)
+    return unhealthy(problem) if problem else {"status": "ok"}
 
 
 @app.get("/api/examples")
@@ -266,6 +273,21 @@ def admin_question(question_id: int, conn=Depends(get_conn)):
     if not row:
         raise HTTPException(404, "Unknown question")
     return row
+
+
+@admin_api.get("/data-health")
+def admin_data_health(conn=Depends(get_conn), connect=Depends(get_connect)):
+    runs = db.last_sync_runs(conn)
+    problem = health_problem(connect)
+    return {
+        "competitions": db.competition_health(conn, COMPETITIONS, DETAILED_FROM_SEASON),
+        "last_sync": runs.get("sync"),
+        "last_correction": runs.get("correct"),
+        "last_export": runs.get("export"),
+        "database_bytes": db.database_bytes(conn),
+        "database_limit_bytes": DATABASE_LIMIT_BYTES,
+        "health": {"status": "error", "reason": problem} if problem else {"status": "ok"},
+    }
 
 
 app.include_router(admin_api)

@@ -565,6 +565,32 @@ def record_sync_run(conn, kind, started, finished, message=None):
     conn.execute("delete from sync_runs where started < now() - interval '30 days'")
 
 
+def last_sync_runs(conn):
+    rows = conn.execute("select distinct on (kind) * from sync_runs order by kind, finished desc").fetchall()
+    return {r["kind"]: r for r in rows}
+
+
+def competition_health(conn, competitions, since_season):
+    return conn.execute(
+        """select c as competition,
+                  (select max(finished) from sync_runs
+                   where kind in ('sync', 'correct')
+                     and not (coalesce(message, '') like 'Sync failed for %%'
+                              and c = any(string_to_array(split_part(substr(message, 17), E'\n', 1), ', ')))
+                  ) as last_synced,
+                  (select count(*) from matches m
+                   where m.competition = c and m.season >= %s
+                     and exists (select 1 from appearances a where a.match_id = m.id)
+                     and not exists (select 1 from detailed_stats d where d.match_id = m.id))::int as backlog
+           from unnest(%s::text[]) with ordinality as t(c, n) order by n""",
+        (since_season, competitions),
+    ).fetchall()
+
+
+def database_bytes(conn):
+    return conn.execute("select pg_database_size(current_database()) as n").fetchone()["n"]
+
+
 def save_question(conn, row):
     row = {**row, "trace": Jsonb(row["trace"])}
     columns = ", ".join(row)
