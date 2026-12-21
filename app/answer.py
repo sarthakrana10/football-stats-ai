@@ -6,7 +6,7 @@ from datetime import date, timezone
 from typing import Literal
 
 import anthropic
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app import db
 
@@ -31,6 +31,7 @@ DETAILED_STATS = {
     "shots_on_target": ("shotsOnTarget", "shots on target", "shots on target"),
 }
 
+OPINION = "That asks for an opinion, which can't be measured. Try one of these instead:"
 UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in his last 5 games\"."
 
 
@@ -62,6 +63,7 @@ class Request(BaseModel):
     games: int | None
     competition: Literal[tuple(COMPETITIONS)] | None
     limit: int | None
+    rephrasings: list[str] | None = Field(None, exclude=True)
 
 
 FIND = """You list the players and teams a football stats question names, as JSON: "players" and "teams", each name exactly as written.
@@ -121,6 +123,8 @@ player_comparison: two players' goals, assists, or goals and assists this season
 opponent is null for every other query.
 
 If no Verified query fits, or the question names more than two players, the query is "none" with every blank null.
+
+If the question asks for an opinion rather than a number, such as "Who is the most underrated player?" or "Who is the most important player at Arsenal?", the query is "none" and "rephrasings" lists exactly two questions that ask for a number one of the Verified queries can measure, such as "Top 10 players by assists in the Premier League". For every other question "rephrasings" is null.
 
 If there is a "previous_request", the question may be a follow-up to it, such as "And assists?" or "Compare him with Saka". Keep the previous request's player, team, competition and games unless the question changes them, and pick the query that fits. "him" and "them" refer to the previous request's player or team. If the question stands on its own, ignore the previous request."""
 
@@ -318,6 +322,8 @@ def run_query(conn, request, picks):
         return head_to_head(conn, request, picks)
     if request.query == "player_comparison":
         return player_comparison(conn, request, picks)
+    if request.query == "none" and len(request.rephrasings or []) >= 2:
+        return {"message": OPINION, "rephrasings": request.rephrasings[:2]}
     if request.query != "player_recent_form" or not request.player:
         return {"message": UNSUPPORTED}
     games = request.games

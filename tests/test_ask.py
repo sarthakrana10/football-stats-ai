@@ -36,6 +36,10 @@ QUESTIONS = {
     "Haaland v nobody": {"query": "player_comparison", "player": "Haaland", "stat": "goals", "games": None, "team": None, "opponent": "Nobodyatall", "competition": None, "limit": None},
     "Haaland v no one": {"query": "player_comparison", "player": "Haaland", "stat": "goals", "games": None, "team": None, "opponent": None, "competition": None, "limit": None},
     "Haaland as a team": {"query": "team_recent_form", "player": None, "stat": None, "games": 5, **{**NONE, "team": "Haaland"}},
+    "Who is the most underrated player?": {"query": "none", "player": None, "stat": None, "games": None, **NONE,
+        "rephrasings": ["Top 10 players by chances created in the Premier League", "Top 10 players by assists in the Premier League", "Top 10 by xA"]},
+    "Haaland goals last 5, is he the best?": {"query": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5, **NONE,
+        "rephrasings": ["Top 10 scorers", "Haaland v Foden"]},
     "James recent form": {"query": "player_recent_form", "player": "James", "stat": "goals", "games": 5, **NONE},
 }
 
@@ -115,6 +119,19 @@ def test_a_player_never_fills_a_team_blank(ask):
 
 def test_a_question_no_verified_query_fits_is_declined(ask):
     assert ask("Who will win the league?") == {"message": answer.UNSUPPORTED}
+
+
+def test_an_opinion_question_is_declined_with_two_measurable_rephrasings(ask):
+    assert ask("Who is the most underrated player?") == {
+        "message": answer.OPINION,
+        "rephrasings": ["Top 10 players by chances created in the Premier League", "Top 10 players by assists in the Premier League"],
+    }
+
+
+def test_a_factual_question_is_never_declined_as_an_opinion(ask):
+    body = ask("Haaland goals last 5, is he the best?")
+    assert body["headline"] == "Erling Haaland (Manchester City): 4 goals in his last 5 games"
+    assert "rephrasings" not in body
 
 
 def test_player_not_found(ask):

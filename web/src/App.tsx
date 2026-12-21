@@ -16,6 +16,7 @@ type Answer = {
   source?: string
   data_as_of?: string | null
   candidates?: Group[]
+  rephrasings?: string[]
   request?: Record<string, unknown>
   picks?: Record<string, string>
   question_id?: number
@@ -141,6 +142,19 @@ export default function App() {
       <p className="visually-hidden" aria-live="polite">{answer?.message ?? answer?.headline ?? ''}</p>
       {answer?.message && <p className="message">{answer.message}</p>}
       {answer?.message && answer.candidates && candidateLists(answer.candidates)}
+      {answer?.rephrasings && (
+        <ul className="examples">
+          {answer.rephrasings.map((rephrasing) => (
+            <li key={rephrasing}>
+              <button type="button" disabled={loading} onClick={() => {
+                setQuestion(rephrasing)
+                setPrevious(undefined)
+                send({ question: rephrasing })
+              }}>{rephrasing}</button>
+            </li>
+          ))}
+        </ul>
+      )}
       {answer?.headline && (
         <article>
           <h2>{answer.headline}</h2>

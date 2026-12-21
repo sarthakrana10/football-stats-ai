@@ -14,6 +14,7 @@ BLANK = {"player": None, "team": None, "opponent": None, "stat": None, "games": 
 QUESTIONS = {
     "Haaland goals last 5": {**BLANK, "query": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5},
     "Who will win the league?": {**BLANK, "query": "none"},
+    "Most underrated player?": {**BLANK, "query": "none", "rephrasings": ["Top 10 assists", "Top 10 xA"]},
     "Nobody goals last 5": {**BLANK, "query": "player_recent_form", "player": "Nobodyatall", "stat": "goals", "games": 5},
 }
 
@@ -82,6 +83,13 @@ def test_an_answered_question_is_logged_with_its_tokens_and_cost(ask, conn):
 def test_an_unsupported_question_is_logged_as_declined(ask, conn):
     ask("Who will win the league?")
     assert [(r["answer_status"], r["answer_type"], r["verified_query"]) for r in logged(conn)] == [("declined", "declined", None)]
+
+
+def test_an_opinion_question_is_logged_as_declined_with_its_rephrasings(ask, conn):
+    ask("Most underrated player?")
+    [row] = logged(conn)
+    assert (row["answer_status"], row["answer_type"]) == ("declined", "declined")
+    assert row["trace"]["answer"]["rephrasings"] == ["Top 10 assists", "Top 10 xA"]
 
 
 def test_a_question_with_nothing_found_is_logged_as_no_data(ask, conn):
