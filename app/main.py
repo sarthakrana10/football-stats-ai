@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import psycopg
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -27,6 +27,10 @@ class Ask(BaseModel):
     picks: dict[str, str] | None = None
     previous: AnswerRequest | None = None
     follow_up_of: int | None = None
+
+
+class Feedback(BaseModel):
+    question_id: int
 
 
 def get_conn():
@@ -166,6 +170,14 @@ def ask(body: Ask, http: Request, conn=Depends(get_conn), client=Depends(get_cli
     status = answer_status(state["request"], answer)
     answer["question_id"] = log_question(conn, body, ai, started, status, request=state["request"], shown=answer)
     return answer
+
+
+@app.post("/api/feedback")
+def feedback(body: Feedback, conn=Depends(get_conn)):
+    with conn.transaction():
+        if not db.flag_question(conn, body.question_id):
+            raise HTTPException(404, "Unknown question")
+    return {"status": "ok"}
 
 
 def respond(body, conn, ai, state):

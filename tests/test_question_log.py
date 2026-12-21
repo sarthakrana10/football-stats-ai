@@ -109,3 +109,22 @@ def test_the_log_holds_nothing_that_identifies_the_visitor(ask, conn):
     assert "203.0.113.9" not in text
     assert hashlib.sha256(b"203.0.113.9").hexdigest() not in text
     assert not {"visitor", "ip"} & set(row)
+
+
+def test_thumbs_down_flags_the_question_without_setting_a_verdict(ask, conn):
+    ask("Who will win the league?")
+    asked = ask("Haaland goals last 5").json()["question_id"]
+    response = TestClient(app).post("/api/feedback", json={"question_id": asked})
+    assert response.status_code == 200
+    assert [(r["flagged"], r["verdict"]) for r in logged(conn)] == [(False, None), (True, None)]
+
+
+def test_thumbs_down_on_an_unknown_question_is_refused(ask, conn):
+    assert TestClient(app).post("/api/feedback", json={"question_id": 999999}).status_code == 404
+
+
+def test_a_second_thumbs_down_does_not_error(ask, conn):
+    asked = ask("Haaland goals last 5").json()["question_id"]
+    client = TestClient(app)
+    assert [client.post("/api/feedback", json={"question_id": asked}).status_code for _ in range(2)] == [200, 200]
+    assert [r["flagged"] for r in logged(conn)] == [True]

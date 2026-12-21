@@ -37,6 +37,7 @@ export default function App() {
   const [changing, setChanging] = useState(false)
   const [previous, setPrevious] = useState<Record<string, unknown>>()
   const [followUpOf, setFollowUpOf] = useState<number>()
+  const [flagged, setFlagged] = useState<number>()
 
   useEffect(() => {
     fetch('/api/examples')
@@ -48,6 +49,15 @@ export default function App() {
   function ask(event: FormEvent) {
     event.preventDefault()
     send({ question, previous, follow_up_of: previous && followUpOf })
+  }
+
+  function flag(id: number) {
+    setFlagged(id)
+    fetch('/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question_id: id }),
+    }).catch(() => {})
   }
 
   function choose(slot: string, id: string) {
@@ -166,6 +176,11 @@ export default function App() {
               {changing && candidateLists(answer.candidates)}
             </>
           )}
+          {answer.question_id && (flagged === answer.question_id ? (
+            <p className="source">Thanks, this answer is flagged for review.</p>
+          ) : (
+            <button type="button" className="link" onClick={() => flag(answer.question_id!)}>👎 Wrong answer?</button>
+          ))}
           <p className="source">{answer.season && `Season ${answer.season}. `}Source: {answer.source}. {answer.data_as_of && `Data as of ${new Date(answer.data_as_of).toLocaleString()}. `}Links open the page on ESPN.</p>
         </article>
       )}

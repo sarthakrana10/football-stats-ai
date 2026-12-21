@@ -577,3 +577,7 @@ def prune_questions(conn):
         """update questions set trace = null
            where asked_at < now() - interval '30 days' and trace is not null and not flagged and verdict is null"""
     )
+
+
+def flag_question(conn, question_id):
+    return conn.execute("update questions set flagged = true where id = %s", (question_id,)).rowcount == 1
