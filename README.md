@@ -13,6 +13,7 @@ The owner reviews logged questions at `<site>/admin`, signing in with an email l
 - `SUPABASE_ANON_KEY`: the Supabase anon (public) key.
 - `SUPABASE_JWT_SECRET`: the Supabase JWT secret. The admin pages refuse everyone while it is blank.
 - `SITE_URL`: the site's address, such as `https://example.com`. Sign-in links go to `SITE_URL/admin`.
+- `AI_DATABASE_URL`: the database URL for the `stats_ai` role, which runs the SQL of Computed Answers and can read only the AI views.
 
 ### Supabase settings
 

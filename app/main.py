@@ -16,13 +16,17 @@ from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, R
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from app import db
+from app import ai_db, db
+from app.sync import COMPETITIONS, DETAILED_FROM_SEASON
 from app.answer import (
-    FIND, MODEL, PROMPT_VERSION, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, build_answer, interpret,
+    COMPUTE, FIND, MODEL, PROMPT_VERSION, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, build_answer,
+    computed_answer, interpret,
 )
 
 MAX_QUESTION = 300
+MAX_PREVIOUS_SQL = 2000
 SYNC_MAX_AGE = timedelta(hours=3)
+DATABASE_LIMIT_BYTES = 500 * 1024 * 1024
 
 app = FastAPI()
 
@@ -33,6 +37,8 @@ class Ask(BaseModel):
     picks: dict[str, str] | None = None
     previous: AnswerRequest | None = None
     follow_up_of: int | None = None
+    previous_question: str | None = None
+    previous_sql: str | None = None
 
 
 class Feedback(BaseModel):
@@ -52,6 +58,10 @@ def get_client():
     return ai_client()
 
 
+def get_run_sql():
+    return ai_db.query
+
+
 class RecordingAI:
     def __init__(self, client):
         self.client = client
@@ -60,7 +70,7 @@ class RecordingAI:
         self.step = None
 
     def create(self, **kwargs):
-        self.step = "find" if kwargs["system"] == FIND else "pick"
+        self.step = {FIND: "find", COMPUTE: "compute"}.get(kwargs["system"], "pick")
         started = datetime.now(timezone.utc)
         response = self.client.messages.create(**kwargs)
         usage = response.usage
@@ -85,6 +95,8 @@ class RecordingAI:
 def answer_status(request, answer):
     if "headline" in answer:
         return "answered"
+    if answer.get("answer_type") == "computed":
+        return "couldn't verify"
     return "declined" if request.query == "none" else "no data"
 
 
@@ -92,7 +104,7 @@ def ms_since(started):
     return round((datetime.now(timezone.utc) - started).total_seconds() * 1000)
 
 
-def log_question(conn, body, ai, started, status, step=None, request=None, shown=None, error=None):
+def log_question(conn, body, ai, started, status, step=None, request=None, shown=None, error=None, sql=()):
     calls = ai.calls
     shown = shown and {k: v for k, v in shown.items() if k not in ("request", "question_id")}
     if shown and "proof" in shown:
@@ -104,8 +116,8 @@ def log_question(conn, body, ai, started, status, step=None, request=None, shown
             "follow_up_of": body.follow_up_of,
             "answer_status": status,
             "failed_step": step,
-            "answer_type": {"answered": "verified", "declined": "declined"}.get(status),
-            "verified_query": request.query if status == "answered" else None,
+            "answer_type": (shown or {}).get("answer_type") or {"declined": "declined"}.get(status),
+            "verified_query": request.query if (shown or {}).get("answer_type") == "verified" else None,
             "model": MODEL if calls else None,
             "input_tokens": sum(c["input_tokens"] for c in calls),
             "output_tokens": sum(c["output_tokens"] for c in calls),
@@ -114,7 +126,7 @@ def log_question(conn, body, ai, started, status, step=None, request=None, shown
             "time_taken_ms": ms_since(started),
             "prompt_version": PROMPT_VERSION,
             "from_preview": os.environ.get("VERCEL_ENV") == "preview",
-            "trace": {"calls": calls, "request": request and request.model_dump(), "error": error, "answer": shown},
+            "trace": {"calls": calls, "request": request and request.model_dump(), "sql": ";\n\n".join(sql) or None, "error": error, "answer": shown},
         })
 
 
@@ -142,18 +154,23 @@ def unhealthy(reason):
     return JSONResponse({"status": "error", "reason": reason}, status_code=503)
 
 
-@app.get("/api/health")
-def health(connect=Depends(get_connect)):
+def health_problem(connect):
     try:
         with connect() as conn:
             synced = db.data_as_of(conn)
     except psycopg.Error:
-        return unhealthy("Database error")
+        return "Database error"
     if synced is None:
-        return unhealthy("No sync has run yet")
+        return "No sync has run yet"
     if datetime.now(timezone.utc) - synced >= SYNC_MAX_AGE:
-        return unhealthy(f"Last sync was at {synced.astimezone(timezone.utc).isoformat()}, over 3 hours ago")
-    return {"status": "ok"}
+        return f"Last sync was at {synced.astimezone(timezone.utc).isoformat()}, over 3 hours ago"
+    return None
+
+
+@app.get("/api/health")
+def health(connect=Depends(get_connect)):
+    problem = health_problem(connect)
+    return unhealthy(problem) if problem else {"status": "ok"}
 
 
 @app.get("/api/examples")
@@ -162,7 +179,7 @@ def examples(conn=Depends(get_conn)):
 
 
 @app.post("/api/ask")
-def ask(body: Ask, http: Request, conn=Depends(get_conn), client=Depends(get_client)):
+def ask(body: Ask, http: Request, conn=Depends(get_conn), client=Depends(get_client), run_sql=Depends(get_run_sql)):
     if len(body.question) > MAX_QUESTION:
         return {"message": f"That question is too long. Please keep it to {MAX_QUESTION} characters or fewer."}
     with conn.transaction():
@@ -171,15 +188,16 @@ def ask(body: Ask, http: Request, conn=Depends(get_conn), client=Depends(get_cli
         return {"message": limit_message(*limited)}
     started = datetime.now(timezone.utc)
     ai = RecordingAI(client)
-    state = {"step": None, "request": None}
+    state = {"step": None, "request": None, "sql": []}
     try:
         with conn.transaction():
-            answer = respond(body, conn, ai, state)
+            answer = respond(body, conn, ai, state, run_sql)
     except Exception as e:
-        log_question(conn, body, ai, started, "errored", state["step"] or ai.step, state["request"], error=repr(e))
+        log_question(conn, body, ai, started, "errored", state["step"] or ai.step, state["request"], error=repr(e), sql=state["sql"])
         raise
     status = answer_status(state["request"], answer)
-    answer["question_id"] = log_question(conn, body, ai, started, status, request=state["request"], shown=answer)
+    step = "compute" if status == "couldn't verify" else None
+    answer["question_id"] = log_question(conn, body, ai, started, status, step, state["request"], answer, sql=state["sql"])
     return answer
 
 
@@ -251,7 +269,7 @@ admin_api = APIRouter(prefix="/api/admin", dependencies=[Depends(admin)])
 @admin_api.get("/questions")
 def admin_questions(
     conn=Depends(get_conn),
-    status: Literal["needs review", "all", "answered", "declined", "couldn't verify", "no data", "errored"] = "needs review",
+    status: Literal[("needs review", "all") + db.ANSWER_STATUSES] = "needs review",
     answer_type: Literal["verified", "computed", "declined"] | None = Query(None, alias="type"),
     verdict: Literal["correct", "wrong", "none"] | None = None,
     since: date | None = None,
@@ -268,16 +286,75 @@ def admin_question(question_id: int, conn=Depends(get_conn)):
     return row
 
 
+@admin_api.get("/data-health")
+def admin_data_health(connect=Depends(get_connect)):
+    problem = health_problem(connect)
+    health = {"status": "error", "reason": problem} if problem else {"status": "ok"}
+    if problem == "Database error":
+        return {"health": health}
+    with connect() as conn:
+        return {**data_health_figures(conn), "health": health}
+
+
+def data_health_figures(conn):
+    runs = db.last_sync_runs(conn)
+    return {
+        "competitions": db.competition_health(conn, COMPETITIONS, DETAILED_FROM_SEASON),
+        "last_sync": runs.get("sync"),
+        "last_correction": runs.get("correct"),
+        "last_export": runs.get("export"),
+        "database_bytes": db.database_bytes(conn),
+        "database_limit_bytes": DATABASE_LIMIT_BYTES,
+    }
+
+
+@admin_api.get("/overview")
+def admin_overview(conn=Depends(get_conn)):
+    return db.admin_overview(conn)
+
+
+class VerdictBody(BaseModel):
+    verdict: Literal["correct", "wrong"]
+    note: str | None = None
+
+
+@admin_api.post("/questions/{question_id}/verdict")
+def set_verdict(question_id: int, body: VerdictBody, conn=Depends(get_conn)):
+    with conn.transaction():
+        if not db.set_verdict(conn, question_id, body.verdict, (body.note or "").strip() or None):
+            raise HTTPException(404, "Unknown question")
+    return {"status": "ok"}
+
+
+@admin_api.post("/questions/{question_id}/clear-flag")
+def clear_flag(question_id: int, conn=Depends(get_conn)):
+    with conn.transaction():
+        if not db.clear_flag(conn, question_id):
+            raise HTTPException(404, "Unknown question")
+    return {"status": "ok"}
+
+
 app.include_router(admin_api)
 
 
-def respond(body, conn, ai, state):
+def respond(body, conn, ai, state, run_sql):
     previous = body.previous
     if previous and len(previous.model_dump_json()) > MAX_QUESTION:
         previous = None
     request = state["request"] = body.request or interpret(conn, body.question, ai, previous)
     state["step"] = "answer"
-    answer = build_answer(conn, request, body.picks)
+    if request.query == "none" and len(request.rephrasings or []) < 2:
+        state["step"] = "compute"
+        follow_up = {}
+        if previous and previous.query != "none":
+            follow_up["request"] = previous.model_dump()
+        if body.previous_question and len(body.previous_question) <= MAX_QUESTION:
+            follow_up["question"] = body.previous_question
+            if body.previous_sql and len(body.previous_sql) <= MAX_PREVIOUS_SQL:
+                follow_up["sql"] = body.previous_sql
+        answer = computed_answer(conn, body.question, ai, lambda sql: state["sql"].append(sql) or run_sql(sql), follow_up, request._found)
+    else:
+        answer = build_answer(conn, request, body.picks)
     if "message" not in answer or "candidates" in answer:
         answer["request"] = request.model_dump()
     if "candidates" in answer:

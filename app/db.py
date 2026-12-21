@@ -53,6 +53,7 @@ create table if not exists questions (
     trace jsonb
 );
 create index if not exists questions_asked_at_idx on questions (asked_at);
+alter table questions add column if not exists verdict_note text;
 """
 
 TABLES = ASKS + EXAMPLES + SYNC_RUNS + QUESTIONS + """
@@ -159,7 +160,13 @@ join teams t on t.id = a.team_id
 join teams opp on opp.id = case when m.home_team_id = a.team_id then m.away_team_id else m.home_team_id end
 left join detailed_stats d on d.match_id = a.match_id and d.player_id = a.player_id;
 
-create or replace view player_seasons_ai as
+do $$ begin
+    if exists (select from pg_views where schemaname = current_schema() and viewname = 'player_seasons_ai') then
+        drop view player_seasons_ai;
+    end if;
+end $$;
+
+create materialized view if not exists player_seasons_ai as
 with team_games as (
     select team_id, competition, season, count(*)::int as team_matches
     from (select home_team_id as team_id, competition, season from matches
@@ -187,6 +194,14 @@ from s
 join players p on p.id = s.player_id
 join teams t on t.id = s.team_id
 join team_games tg on tg.team_id = s.team_id and tg.competition = s.competition and tg.season = s.season;
+
+create unique index if not exists player_seasons_ai_key on player_seasons_ai (player_id, competition, season);
+
+do $$ begin
+    if exists (select from pg_roles where rolname = 'stats_ai') then
+        grant select on player_seasons_ai to stats_ai;
+    end if;
+end $$;
 """
 
 
@@ -197,6 +212,10 @@ def connect():
 def create_tables(conn):
     conn.execute(TABLES)
     conn.execute(AI_VIEWS)
+
+
+def refresh_ai_views(conn):
+    conn.execute("refresh materialized view concurrently player_seasons_ai")
 
 
 def known_match_ids(conn):
@@ -565,6 +584,35 @@ def record_sync_run(conn, kind, started, finished, message=None):
     conn.execute("delete from sync_runs where started < now() - interval '30 days'")
 
 
+def last_sync_runs(conn):
+    rows = conn.execute("select distinct on (kind) * from sync_runs order by kind, finished desc").fetchall()
+    return {r["kind"]: r for r in rows}
+
+
+SYNC_FAILED = "Sync failed for "
+
+
+def competition_health(conn, competitions, since_season):
+    return conn.execute(
+        """select c as competition,
+                  (select max(finished) from sync_runs
+                   where kind in ('sync', 'correct')
+                     and not (starts_with(coalesce(message, ''), %(prefix)s)
+                              and c = any(string_to_array(split_part(substr(message, length(%(prefix)s) + 1), E'\n', 1), ', ')))
+                  ) as last_synced,
+                  (select count(*) from matches m
+                   where m.competition = c and m.season >= %(since)s
+                     and exists (select 1 from appearances a where a.match_id = m.id)
+                     and not exists (select 1 from detailed_stats d where d.match_id = m.id))::int as backlog
+           from unnest(%(competitions)s::text[]) with ordinality as t(c, n) order by n""",
+        {"prefix": SYNC_FAILED, "since": since_season, "competitions": competitions},
+    ).fetchall()
+
+
+def database_bytes(conn):
+    return conn.execute("select pg_database_size(current_database()) as n").fetchone()["n"]
+
+
 def save_question(conn, row):
     row = {**row, "trace": Jsonb(row["trace"])}
     columns = ", ".join(row)
@@ -605,10 +653,14 @@ def create_login_role(conn, role, password):
         conn.execute(sql.SQL("alter role {} with login password {}").format(name, sql.Literal(password)))
 
 
+ANSWER_STATUSES = ("answered", "declined", "couldn't verify", "no data", "errored")
+NEEDS_REVIEW = "(flagged or (answer_status in ('couldn''t verify', 'errored') and verdict is null))"
+
+
 def admin_questions(conn, status, answer_type, verdict, since, until):
     where, params = [], []
     if status == "needs review":
-        where.append("(flagged or answer_status in ('couldn''t verify', 'errored'))")
+        where.append(NEEDS_REVIEW)
     elif status != "all":
         where.append("answer_status = %s")
         params.append(status)
@@ -635,3 +687,42 @@ def admin_questions(conn, status, answer_type, verdict, since, until):
 
 def admin_question(conn, question_id):
     return conn.execute("select * from questions where id = %s", (question_id,)).fetchone()
+
+
+def admin_overview(conn):
+    tiles = conn.execute(
+        f"""with q as (select *, (now() at time zone 'utc')::date - (asked_at at time zone 'utc')::date as age
+                      from questions where not from_preview)
+           select count(*) filter (where age < 7) as questions_7d,
+                  round(100.0 * count(*) filter (where age < 7 and answer_status = 'answered')
+                        / nullif(count(*) filter (where age < 7), 0)) as answered_pct,
+                  count(*) filter (where {NEEDS_REVIEW}) as needs_review,
+                  coalesce(sum(cost_usd) filter (where age = 0), 0) as today,
+                  coalesce(sum(cost_usd) filter (where age < 7), 0) as week,
+                  coalesce(sum(cost_usd), 0) as total
+           from q"""
+    ).fetchone()
+    counts = sql.SQL(", ").join(
+        sql.SQL("count(q.id) filter (where answer_status = {}) as {}").format(s, sql.Identifier(s)) for s in ANSWER_STATUSES)
+    days = conn.execute(
+        sql.SQL("""select d::date::text as day, {}
+           from generate_series((now() at time zone 'utc')::date - 29, (now() at time zone 'utc')::date, interval '1 day') d
+           left join questions q on not q.from_preview and (q.asked_at at time zone 'utc')::date = d::date
+           group by d order by d""").format(counts)
+    ).fetchall()
+    return {
+        "questions_7d": tiles["questions_7d"],
+        "answered_pct": tiles["answered_pct"],
+        "needs_review": tiles["needs_review"],
+        "spend": {k: tiles[k] for k in ("today", "week", "total")},
+        "last_sync": data_as_of(conn),
+        "days": days,
+    }
+
+
+def set_verdict(conn, question_id, verdict, note):
+    return conn.execute("update questions set verdict = %s, verdict_note = %s, flagged = false where id = %s", (verdict, note, question_id)).rowcount == 1
+
+
+def clear_flag(conn, question_id):
+    return conn.execute("update questions set flagged = false where id = %s", (question_id,)).rowcount == 1

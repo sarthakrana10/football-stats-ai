@@ -13,7 +13,6 @@ from tests.stand_in import StandInAI
 BLANK = {"player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None}
 QUESTIONS = {
     "Haaland goals last 5": {**BLANK, "query": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5},
-    "Who will win the league?": {**BLANK, "query": "none"},
     "Most underrated player?": {**BLANK, "query": "none", "rephrasings": ["Top 10 assists", "Top 10 xA"]},
     "Nobody goals last 5": {**BLANK, "query": "player_recent_form", "player": "Nobodyatall", "stat": "goals", "games": 5},
 }
@@ -80,11 +79,6 @@ def test_an_answered_question_is_logged_with_its_tokens_and_cost(ask, conn):
     assert (row["answer_type"], row["verified_query"]) == ("verified", "player_recent_form")
 
 
-def test_an_unsupported_question_is_logged_as_declined(ask, conn):
-    ask("Who will win the league?")
-    assert [(r["answer_status"], r["answer_type"], r["verified_query"]) for r in logged(conn)] == [("declined", "declined", None)]
-
-
 def test_an_opinion_question_is_logged_as_declined_with_its_rephrasings(ask, conn):
     ask("Most underrated player?")
     [row] = logged(conn)
@@ -110,7 +104,7 @@ def test_a_crash_is_logged_as_errored_with_the_error(ask, conn, ai):
 
 def test_a_follow_up_points_at_the_question_it_follows(ask, conn):
     first = ask("Haaland goals last 5").json()
-    ask("Who will win the league?", previous=first["request"], follow_up_of=first["question_id"])
+    ask("Most underrated player?", previous=first["request"], follow_up_of=first["question_id"])
     assert [r["follow_up_of"] for r in logged(conn)] == [None, first["question_id"]]
 
 
@@ -124,7 +118,7 @@ def test_the_log_holds_nothing_that_identifies_the_visitor(ask, conn):
 
 
 def test_thumbs_down_flags_the_question_without_setting_a_verdict(ask, conn):
-    ask("Who will win the league?")
+    ask("Most underrated player?")
     asked = ask("Haaland goals last 5").json()["question_id"]
     response = TestClient(app).post("/api/feedback", json={"question_id": asked})
     assert response.status_code == 200

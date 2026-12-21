@@ -511,3 +511,26 @@ def test_preview_questions_do_not_count_towards_spend(conn, fake_espn, monkeypat
     ask_logged(conn, 1, cost_usd=0.9)
     ask_logged(conn, 1, cost_usd=5, from_preview=True)
     sync.job(conn, ["correct"], TODAY)
+
+
+def season_goals(conn, player_name):
+    row = conn.execute("select goals from player_seasons_ai where player = %s", (player_name,)).fetchone()
+    return row and row["goals"]
+
+
+def test_a_sync_refreshes_the_ai_season_totals(conn, fake_espn):
+    assert season_goals(conn, "Erling Haaland") is None
+    sync.run_all(conn, TODAY)
+    assert season_goals(conn, "Erling Haaland") == 4
+
+
+def test_a_load_refreshes_the_ai_season_totals(conn, fake_espn):
+    sync.job(conn, ["load"], TODAY)
+    assert season_goals(conn, "Erling Haaland") == 4
+
+
+def test_a_sync_with_a_failed_competition_still_refreshes_the_ai_season_totals(conn, fake_espn, monkeypatch):
+    monkeypatch.setattr(espn, "get", lambda url: (_ for _ in ()).throw(OSError("ESPN down")) if "/ger.1/" in url else fake_espn(url))
+    with pytest.raises(RuntimeError, match="ger.1"):
+        sync.run_all(conn, TODAY)
+    assert season_goals(conn, "Erling Haaland") == 4
