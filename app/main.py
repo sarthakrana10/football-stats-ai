@@ -1,11 +1,18 @@
+import base64
 import hashlib
+import hmac
+import json
 import math
 import os
-from datetime import datetime, timedelta, timezone
+import time
+import urllib.parse
+import urllib.request
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from typing import Literal
 
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -179,6 +186,83 @@ def feedback(body: Feedback, conn=Depends(get_conn)):
         if not db.flag_question(conn, body.question_id):
             raise HTTPException(404, "Unknown question")
     return {"status": "ok"}
+
+
+def owner_email():
+    return os.environ.get("ADMIN_EMAIL", "").strip().lower()
+
+
+def send_link(email, redirect):
+    url = os.environ["SUPABASE_URL"].rstrip("/") + "/auth/v1/otp?" + urllib.parse.urlencode({"redirect_to": redirect})
+    key = os.environ["SUPABASE_ANON_KEY"]
+    data = json.dumps({"email": email, "create_user": False}).encode()
+    headers = {"apikey": key, "Content-Type": "application/json"}
+    urllib.request.urlopen(urllib.request.Request(url, data, headers), timeout=10).close()
+
+
+def get_send_link():
+    return send_link
+
+
+def unb64(text):
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def admin(authorization: str = Header("")):
+    try:
+        header, payload, signature = authorization.removeprefix("Bearer ").split(".")
+        signed = hmac.new(os.environ["SUPABASE_JWT_SECRET"].encode(), f"{header}.{payload}".encode(), hashlib.sha256).digest()
+        claims = json.loads(unb64(payload))
+        valid = (
+            json.loads(unb64(header))["alg"] == "HS256"
+            and hmac.compare_digest(signed, unb64(signature))
+            and claims["exp"] > time.time()
+            and claims["aud"] == "authenticated"
+            and claims["email"].lower() == owner_email() != ""
+        )
+    except (ValueError, KeyError, TypeError, AttributeError):
+        valid = False
+    if not valid:
+        raise HTTPException(401, "Sign in again")
+
+
+class SignIn(BaseModel):
+    email: str
+
+
+@app.post("/api/admin/sign-in")
+def sign_in(body: SignIn, http: Request, send=Depends(get_send_link)):
+    email = body.email.strip().lower()
+    if email != owner_email() or not email:
+        raise HTTPException(403, "This email can't sign in")
+    send(email, str(http.base_url).rstrip("/") + "/admin")
+    return {"status": "sent"}
+
+
+admin_api = APIRouter(prefix="/api/admin", dependencies=[Depends(admin)])
+
+
+@admin_api.get("/questions")
+def admin_questions(
+    conn=Depends(get_conn),
+    status: Literal["needs review", "all", "answered", "declined", "couldn't verify", "no data", "errored"] = "needs review",
+    type: Literal["verified", "computed", "declined"] | None = None,
+    verdict: Literal["correct", "wrong", "none"] | None = None,
+    since: date | None = None,
+    until: date | None = None,
+):
+    return db.admin_questions(conn, status, type, verdict, since, until)
+
+
+@admin_api.get("/questions/{question_id}")
+def admin_question(question_id: int, conn=Depends(get_conn)):
+    row = db.admin_question(conn, question_id)
+    if not row:
+        raise HTTPException(404, "Unknown question")
+    return row
+
+
+app.include_router(admin_api)
 
 
 def respond(body, conn, ai, state):

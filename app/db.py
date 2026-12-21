@@ -598,3 +598,35 @@ def create_login_role(conn, role, password):
         if not conn.execute("select 1 from pg_roles where rolname = %s", (role,)).fetchone():
             conn.execute(sql.SQL("create role {} nosuperuser nocreatedb nocreaterole noinherit").format(name))
         conn.execute(sql.SQL("alter role {} with login password {}").format(name, sql.Literal(password)))
+
+
+def admin_questions(conn, status, answer_type, verdict, since, until):
+    where, params = [], []
+    if status == "needs review":
+        where.append("(flagged or answer_status in ('couldn''t verify', 'errored'))")
+    elif status != "all":
+        where.append("answer_status = %s")
+        params.append(status)
+    if answer_type:
+        where.append("answer_type = %s")
+        params.append(answer_type)
+    if verdict == "none":
+        where.append("verdict is null")
+    elif verdict:
+        where.append("verdict = %s")
+        params.append(verdict)
+    if since:
+        where.append("(asked_at at time zone 'utc')::date >= %s")
+        params.append(since)
+    if until:
+        where.append("(asked_at at time zone 'utc')::date <= %s")
+        params.append(until)
+    return conn.execute(
+        f"""select id, asked_at, question, answer_status, answer_type, verdict, flagged, cost_usd from questions
+            where {" and ".join(where) or "true"} order by asked_at desc, id desc limit 200""",
+        params,
+    ).fetchall()
+
+
+def admin_question(conn, question_id):
+    return conn.execute("select * from questions where id = %s", (question_id,)).fetchone()
