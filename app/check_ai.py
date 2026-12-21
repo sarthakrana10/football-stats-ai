@@ -55,9 +55,7 @@ def interpret_case(client, question, previous):
 
 
 def main():
-    import anthropic
-
-    client = anthropic.Anthropic()
+    client = answer.ai_client()
     misread = 0
     for question, previous, expected in CASES:
         got = interpret_case(client, question, previous).model_dump()

@@ -3,14 +3,13 @@ import math
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import anthropic
 import psycopg
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app import db
-from app.answer import Request as AnswerRequest, build_answer, interpret, summarize
+from app.answer import Request as AnswerRequest, ai_client, build_answer, interpret, summarize
 
 MAX_QUESTION = 300
 SYNC_MAX_AGE = timedelta(hours=3)
@@ -35,7 +34,7 @@ def get_connect():
 
 
 def get_client():
-    return anthropic.Anthropic()
+    return ai_client()
 
 
 def visitor_id(http):

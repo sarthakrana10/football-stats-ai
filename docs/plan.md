@@ -8,7 +8,7 @@ Premier League, Current season, basic stats only.
 
 - Sync script (Python): fetch the season's match reports from ESPN month by month (`scoreboard?dates=YYYYMM&limit=1000`; date ranges return 400) and store matches, teams, players and per-player match stats in Postgres (Supabase, transaction pooler, prepared statements off). Take goals and assists from each player's match stats (`totalGoals`, `goalAssists`): they exclude own goals, and penalties count. Never parse the event text.
 - One Question type: **Player recent form** ("Haaland's goals in his last 5 games"). Exact name match only for now.
-- Haiku 5.5 turns the question into the structured request; SQL computes the numbers and the Proof; Haiku writes the Summary from the result only.
+- Haiku 5.5 (through Runware's Anthropic-format API) turns the question into the structured request; SQL computes the numbers and the Proof; Haiku writes the Summary from the result only.
 - Page (React + TypeScript): one input box, one Answer card with headline, Proof table and Summary.
 - Deploy page and FastAPI backend to Vercel.
 - Tests: 3 fixed test questions on saved data from finished matches.
@@ -62,7 +62,7 @@ Premier League, Current season, basic stats only.
 
 ## Accounts needed (set up by you)
 
-- Anthropic Console: API key, monthly spend limit of $5.
+- Runware: API key in `RUNWARE_API_KEY` (paid from the Runware credit). Replaced Anthropic Console on 21 Dec 2026.
 - Supabase: one free project (500 MB; paused after 7 quiet days, which the hourly sync prevents).
 - Vercel: free Hobby account, linked to the GitHub repository.
 - GitHub: a public repository.
