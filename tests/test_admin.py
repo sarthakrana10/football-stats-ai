@@ -167,6 +167,33 @@ def test_the_detail_view_of_an_unknown_question_is_not_found(client):
     assert get(client, "/api/admin/questions/999999").status_code == 404
 
 
+def test_the_overview_shows_the_tiles_and_chart_without_preview_rows(client, conn):
+    save(conn, "today ok")
+    save(conn, "today flagged", flagged=True, cost_usd=0.01)
+    save(conn, "crash", "errored", days_ago=2)
+    save(conn, "opinion", "declined", days_ago=6)
+    save(conn, "last week", days_ago=10, cost_usd=0.1)
+    save(conn, "preview", "errored", from_preview=True, cost_usd=5)
+    db.mark_synced(conn, datetime(2026, 1, 2, 3, 4, tzinfo=timezone.utc))
+    body = get(client, "/api/admin/overview").json()
+    assert body["questions_7d"] == 4
+    assert body["answered_pct"] == 50
+    assert body["needs_review"] == 2
+    assert body["spend"] == {"today": 0.011, "week": 0.013, "total": 0.113}
+    assert body["last_sync"].startswith("2026-01-02T03:04")
+    days = body["days"]
+    assert len(days) == 30
+    today = str(datetime.now(timezone.utc).date())
+    assert days[-1] == {"day": today, "answered": 2, "declined": 0, "couldn't verify": 0, "no data": 0, "errored": 0}
+    assert days[-3]["errored"] == 1
+    assert days[-11]["answered"] == 1
+    assert sum(sum(v for k, v in d.items() if k != "day") for d in days) == 5
+
+
+def test_the_overview_needs_sign_in(client):
+    assert get(client, "/api/admin/overview", auth="").status_code == 401
+
+
 def post(client, path, json=None, auth=None):
     return client.post(path, json=json, headers={"authorization": f"Bearer {auth if auth is not None else token()}"})
 

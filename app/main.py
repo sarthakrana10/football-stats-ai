@@ -290,6 +290,11 @@ def admin_data_health(conn=Depends(get_conn), connect=Depends(get_connect)):
     }
 
 
+@admin_api.get("/overview")
+def admin_overview(conn=Depends(get_conn)):
+    return db.admin_overview(conn)
+
+
 class VerdictBody(BaseModel):
     verdict: Literal["correct", "wrong"]
     note: str | None = None

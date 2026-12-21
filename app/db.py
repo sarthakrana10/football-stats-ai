@@ -664,6 +664,40 @@ def admin_question(conn, question_id):
     return conn.execute("select * from questions where id = %s", (question_id,)).fetchone()
 
 
+def admin_overview(conn):
+    tiles = conn.execute(
+        """with q as (select *, (now() at time zone 'utc')::date - (asked_at at time zone 'utc')::date as age
+                      from questions where not from_preview)
+           select count(*) filter (where age < 7) as questions_7d,
+                  round(100.0 * count(*) filter (where age < 7 and answer_status = 'answered')
+                        / nullif(count(*) filter (where age < 7), 0)) as answered_pct,
+                  count(*) filter (where flagged or answer_status in ('couldn''t verify', 'errored')) as needs_review,
+                  coalesce(sum(cost_usd) filter (where age = 0), 0) as today,
+                  coalesce(sum(cost_usd) filter (where age < 7), 0) as week,
+                  coalesce(sum(cost_usd), 0) as total
+           from q"""
+    ).fetchone()
+    days = conn.execute(
+        """select d::date::text as day,
+                  count(q.id) filter (where answer_status = 'answered') as answered,
+                  count(q.id) filter (where answer_status = 'declined') as declined,
+                  count(q.id) filter (where answer_status = 'couldn''t verify') as "couldn't verify",
+                  count(q.id) filter (where answer_status = 'no data') as "no data",
+                  count(q.id) filter (where answer_status = 'errored') as errored
+           from generate_series((now() at time zone 'utc')::date - 29, (now() at time zone 'utc')::date, interval '1 day') d
+           left join questions q on not q.from_preview and (q.asked_at at time zone 'utc')::date = d::date
+           group by d order by d"""
+    ).fetchall()
+    return {
+        "questions_7d": tiles["questions_7d"],
+        "answered_pct": tiles["answered_pct"],
+        "needs_review": tiles["needs_review"],
+        "spend": {k: tiles[k] for k in ("today", "week", "total")},
+        "last_sync": data_as_of(conn),
+        "days": days,
+    }
+
+
 def set_verdict(conn, question_id, verdict, note):
     return conn.execute("update questions set verdict = %s, verdict_note = %s where id = %s", (verdict, note, question_id)).rowcount == 1
 
