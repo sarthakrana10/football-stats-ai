@@ -159,7 +159,13 @@ join teams t on t.id = a.team_id
 join teams opp on opp.id = case when m.home_team_id = a.team_id then m.away_team_id else m.home_team_id end
 left join detailed_stats d on d.match_id = a.match_id and d.player_id = a.player_id;
 
-create or replace view player_seasons_ai as
+do $$ begin
+    if exists (select from pg_views where schemaname = current_schema() and viewname = 'player_seasons_ai') then
+        drop view player_seasons_ai;
+    end if;
+end $$;
+
+create materialized view if not exists player_seasons_ai as
 with team_games as (
     select team_id, competition, season, count(*)::int as team_matches
     from (select home_team_id as team_id, competition, season from matches
@@ -187,6 +193,14 @@ from s
 join players p on p.id = s.player_id
 join teams t on t.id = s.team_id
 join team_games tg on tg.team_id = s.team_id and tg.competition = s.competition and tg.season = s.season;
+
+create unique index if not exists player_seasons_ai_key on player_seasons_ai (player_id, competition, season);
+
+do $$ begin
+    if exists (select from pg_roles where rolname = 'stats_ai') then
+        grant select on player_seasons_ai to stats_ai;
+    end if;
+end $$;
 """
 
 
@@ -197,6 +211,10 @@ def connect():
 def create_tables(conn):
     conn.execute(TABLES)
     conn.execute(AI_VIEWS)
+
+
+def refresh_ai_views(conn):
+    conn.execute("refresh materialized view concurrently player_seasons_ai")
 
 
 def known_match_ids(conn):

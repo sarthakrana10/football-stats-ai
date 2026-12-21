@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app import answer, db, espn
 from app.check_ai import CASES, interpret_case
-from app.main import app, get_client, get_conn
+from app.main import app, get_client, get_conn, get_run_sql
 from tests.stand_in import StandInAI
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
@@ -46,7 +46,7 @@ EXPECTED = {
     "Show the last 5 Manchester City vs Barcelona results": "Manchester City 0 wins, Barcelona 1 win and 0 draws in their last 1 meeting (only 1 in the last five seasons)",
     "Arsenal vs Leeds United head to head": "Arsenal and Leeds United have not met in the covered competitions over the last five seasons.",
     "Compare Haaland and Foden in goals and assists": "Erling Haaland (Manchester City): 5 goals and 0 assists; Phil Foden (Manchester City): 0 goals and 0 assists this season",
-    "Who will win the league?": "I can't answer that yet. Try a question like \"Haaland's goals in his last 5 games\".",
+    "Who will win the league?": answer.COULDNT_VERIFY,
     "And assists?": "Erling Haaland (Manchester City): 0 assists in his last 5 games",
     "Compare him with Foden": "Erling Haaland (Manchester City): 5 goals; Phil Foden (Manchester City): 0 goals this season",
     "And his assists?": "Erling Haaland (Manchester City): 0 assists this season (0 Premier League, 0 Champions League)",
@@ -71,6 +71,7 @@ def ask(conn, monkeypatch):
     monkeypatch.setattr(answer, "today", lambda: today["value"])
     app.dependency_overrides[get_conn] = lambda: conn
     app.dependency_overrides[get_client] = lambda: StandInAI(expected_request)
+    app.dependency_overrides[get_run_sql] = lambda: lambda sql: []
     client = TestClient(app)
 
     def post(question, previous=None, on=None):

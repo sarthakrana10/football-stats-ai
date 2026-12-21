@@ -15,7 +15,6 @@ QUESTIONS = {
     "Neto assists last game": {"query": "player_recent_form", "player": "Pedro Neto", "stat": "assists", "games": 1, **NONE},
     "Haaland goals last 5".ljust(300): {"query": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5, **NONE},
     "Foden last 3": {"query": "player_recent_form", "player": "Foden", "stat": "goals_and_assists", "games": 3, **NONE},
-    "Who will win the league?": {"query": "none", "player": None, "stat": None, "games": None, **NONE},
     "Nobody recent form": {"query": "player_recent_form", "player": "Nobodyatall", "stat": "goals", "games": 5, **NONE},
     "Colwill season goals": {"query": "player_season_stat", "player": "Levi Colwill", "stat": "goals", "games": None, **NONE},
     "Neto season assists": {"query": "player_season_stat", "player": "Pedro Neto", "stat": "assists", "games": None, **NONE},
@@ -115,10 +114,6 @@ def test_a_player_never_fills_a_team_blank(ask):
     assert ask("Haaland as a team") == {
         "message": 'No team called "Haaland" has played in the covered competitions over the last five seasons.'
     }
-
-
-def test_a_question_no_verified_query_fits_is_declined(ask):
-    assert ask("Who will win the league?") == {"message": answer.UNSUPPORTED}
 
 
 def test_an_opinion_question_is_declined_with_two_measurable_rephrasings(ask):

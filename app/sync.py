@@ -74,6 +74,7 @@ def run_all(conn, today, nightly=False):
             failed.append(competition)
     if failed:
         raise RuntimeError(f"Sync failed for {', '.join(failed)}")
+    db.refresh_ai_views(conn)
     db.mark_synced(conn)
     answer.compute_examples(conn)
     if nightly:
@@ -118,6 +119,7 @@ def load(conn, today, max_months=None):
         save_new(conn, competition, espn.finished_match_ids(competition, first, first))
         if (year, month) < (today.year, today.month):
             db.mark_month_loaded(conn, competition, f"{year}{month:02d}")
+    db.refresh_ai_views(conn)
 
 
 def export(conn, directory):

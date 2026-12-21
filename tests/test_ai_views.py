@@ -33,6 +33,7 @@ def schema():
             stats = espn.parse_detailed(json.loads((FIXTURES / "detailed" / source).read_text()))
             db.save_detailed(conn, match_id, {HAALAND: stats})
         add_boundary_players(conn)
+        db.refresh_ai_views(conn)
         conn.commit()
         ai_db.create_role(conn, "test")
         ai_db.grant_views(conn, name)

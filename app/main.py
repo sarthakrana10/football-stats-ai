@@ -16,9 +16,10 @@ from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, R
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from app import db
+from app import ai_db, db
 from app.answer import (
-    FIND, MODEL, PROMPT_VERSION, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, build_answer, interpret,
+    COMPUTE, FIND, MODEL, PROMPT_VERSION, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, build_answer,
+    computed_answer, interpret,
 )
 
 MAX_QUESTION = 300
@@ -52,6 +53,10 @@ def get_client():
     return ai_client()
 
 
+def get_run_sql():
+    return ai_db.query
+
+
 class RecordingAI:
     def __init__(self, client):
         self.client = client
@@ -60,7 +65,7 @@ class RecordingAI:
         self.step = None
 
     def create(self, **kwargs):
-        self.step = "find" if kwargs["system"] == FIND else "pick"
+        self.step = {FIND: "find", COMPUTE: "compute"}.get(kwargs["system"], "pick")
         started = datetime.now(timezone.utc)
         response = self.client.messages.create(**kwargs)
         usage = response.usage
@@ -85,6 +90,8 @@ class RecordingAI:
 def answer_status(request, answer):
     if "headline" in answer:
         return "answered"
+    if answer.get("answer_type") == "computed":
+        return "couldn't verify"
     return "declined" if request.query == "none" else "no data"
 
 
@@ -104,8 +111,8 @@ def log_question(conn, body, ai, started, status, step=None, request=None, shown
             "follow_up_of": body.follow_up_of,
             "answer_status": status,
             "failed_step": step,
-            "answer_type": {"answered": "verified", "declined": "declined"}.get(status),
-            "verified_query": request.query if status == "answered" else None,
+            "answer_type": (shown or {}).get("answer_type") or {"declined": "declined"}.get(status),
+            "verified_query": request.query if (shown or {}).get("answer_type") == "verified" else None,
             "model": MODEL if calls else None,
             "input_tokens": sum(c["input_tokens"] for c in calls),
             "output_tokens": sum(c["output_tokens"] for c in calls),
@@ -162,7 +169,7 @@ def examples(conn=Depends(get_conn)):
 
 
 @app.post("/api/ask")
-def ask(body: Ask, http: Request, conn=Depends(get_conn), client=Depends(get_client)):
+def ask(body: Ask, http: Request, conn=Depends(get_conn), client=Depends(get_client), run_sql=Depends(get_run_sql)):
     if len(body.question) > MAX_QUESTION:
         return {"message": f"That question is too long. Please keep it to {MAX_QUESTION} characters or fewer."}
     with conn.transaction():
@@ -174,12 +181,13 @@ def ask(body: Ask, http: Request, conn=Depends(get_conn), client=Depends(get_cli
     state = {"step": None, "request": None}
     try:
         with conn.transaction():
-            answer = respond(body, conn, ai, state)
+            answer = respond(body, conn, ai, state, run_sql)
     except Exception as e:
         log_question(conn, body, ai, started, "errored", state["step"] or ai.step, state["request"], error=repr(e))
         raise
     status = answer_status(state["request"], answer)
-    answer["question_id"] = log_question(conn, body, ai, started, status, request=state["request"], shown=answer)
+    step = "compute" if status == "couldn't verify" else None
+    answer["question_id"] = log_question(conn, body, ai, started, status, step, state["request"], answer)
     return answer
 
 
@@ -271,13 +279,17 @@ def admin_question(question_id: int, conn=Depends(get_conn)):
 app.include_router(admin_api)
 
 
-def respond(body, conn, ai, state):
+def respond(body, conn, ai, state, run_sql):
     previous = body.previous
     if previous and len(previous.model_dump_json()) > MAX_QUESTION:
         previous = None
     request = state["request"] = body.request or interpret(conn, body.question, ai, previous)
     state["step"] = "answer"
-    answer = build_answer(conn, request, body.picks)
+    if request.query == "none" and len(request.rephrasings or []) < 2:
+        state["step"] = "compute"
+        answer = computed_answer(conn, body.question, ai, run_sql)
+    else:
+        answer = build_answer(conn, request, body.picks)
     if "message" not in answer or "candidates" in answer:
         answer["request"] = request.model_dump()
     if "candidates" in answer:
