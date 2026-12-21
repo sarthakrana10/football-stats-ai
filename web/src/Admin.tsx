@@ -34,15 +34,6 @@ const FILTERS = {
   verdict: ['', 'correct', 'wrong', 'none'],
 }
 
-function signedIn() {
-  const token = new URLSearchParams(location.hash.slice(1)).get('access_token')
-  if (token) {
-    sessionStorage.setItem('admin_token', token)
-    history.replaceState(null, '', location.pathname)
-  }
-  return sessionStorage.getItem('admin_token') ?? ''
-}
-
 function api(path: string, token: string, body?: unknown) {
   const auth = { Authorization: `Bearer ${token}` }
   if (body === undefined) return fetch(path, { headers: auth })
@@ -56,8 +47,9 @@ function jsonBlock(value: unknown) {
 }
 
 export default function Admin() {
-  const [token, setToken] = useState(signedIn)
+  const [token, setToken] = useState(() => sessionStorage.getItem('admin_token') ?? '')
   const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [notice, setNotice] = useState('')
   const [filters, setFilters] = useState<Record<string, string>>({ status: 'needs review', type: '', verdict: '', since: '', until: '' })
   const [questions, setQuestions] = useState<Question[]>([])
@@ -126,9 +118,17 @@ export default function Admin() {
     const response = await fetch('/api/admin/sign-in', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ email, password }),
     }).catch(() => null)
-    setNotice(response?.ok ? 'Check your email for a sign-in link.' : "This email can't sign in.")
+    if (!response?.ok) {
+      setNotice(response?.status === 403 ? 'Wrong email or password.' : 'Something went wrong. Please try again.')
+      return
+    }
+    const { token } = await response.json()
+    sessionStorage.setItem('admin_token', token)
+    setPassword('')
+    setNotice('')
+    setToken(token)
   }
 
   if (!token) {
@@ -138,8 +138,12 @@ export default function Admin() {
         <form onSubmit={signIn}>
           <label htmlFor="email">Email</label>
           <div className="ask">
-            <input id="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
-            <button disabled={!email.trim()}>Send link</button>
+            <input id="email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} />
+          </div>
+          <label htmlFor="password">Password</label>
+          <div className="ask">
+            <input id="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+            <button disabled={!email.trim() || !password}>Sign in</button>
           </div>
         </form>
         {notice && <p className="message" role="status">{notice}</p>}

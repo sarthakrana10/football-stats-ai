@@ -7,9 +7,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import db
-from app.main import app, get_conn, get_send_link, get_user_email, user_email
+from app.main import app, get_conn, get_password_token, get_user_email, password_token, user_email
 
 OWNER = "owner@example.com"
+PASSWORD = "right-password"
 
 
 def token(email=OWNER):
@@ -23,14 +24,11 @@ def stand_in_user_email(token):
 @pytest.fixture
 def client(conn, monkeypatch):
     monkeypatch.setenv("ADMIN_EMAIL", OWNER)
-    monkeypatch.setenv("SITE_URL", "https://stats.example.com")
     conn.execute("savepoint test_admin")
-    sent = []
     app.dependency_overrides[get_conn] = lambda: conn
-    app.dependency_overrides[get_send_link] = lambda: lambda email, redirect: sent.append((email, redirect))
+    app.dependency_overrides[get_password_token] = lambda: lambda email, password: token(email) if password == PASSWORD else None
     app.dependency_overrides[get_user_email] = lambda: stand_in_user_email
     client = TestClient(app)
-    client.sent = sent
     yield client
     app.dependency_overrides.clear()
     conn.execute("rollback to savepoint test_admin")
@@ -41,15 +39,16 @@ def get(client, path, auth=None, **params):
     return client.get(path, params=params, headers=headers)
 
 
-def test_the_owner_is_sent_a_sign_in_link(client):
-    response = client.post("/api/admin/sign-in", json={"email": " Owner@Example.com "})
+def test_the_owner_signs_in_with_the_right_password(client):
+    response = client.post("/api/admin/sign-in", json={"email": " Owner@Example.com ", "password": PASSWORD})
     assert response.status_code == 200
-    assert client.sent == [(OWNER, "https://stats.example.com/admin")]
+    assert get(client, "/api/admin/questions", auth=response.json()["token"]).status_code == 200
 
 
-def test_any_other_email_is_not_sent_a_link(client):
-    assert client.post("/api/admin/sign-in", json={"email": "someone@example.com"}).status_code == 403
-    assert client.sent == []
+@pytest.mark.parametrize("email, password", [(OWNER, "wrong"), (OWNER, ""), ("someone@example.com", PASSWORD), ("", PASSWORD)])
+def test_a_wrong_email_or_password_is_refused_the_same_way(client, email, password):
+    response = client.post("/api/admin/sign-in", json={"email": email, "password": password})
+    assert (response.status_code, response.json()) == (403, {"detail": "Wrong email or password"})
 
 
 @pytest.mark.parametrize("bad", [
@@ -63,43 +62,61 @@ def test_admin_routes_refuse_a_missing_or_wrong_token(client, bad):
     assert client.get("/api/admin/questions").status_code == 401
 
 
+@pytest.fixture
+def supabase(monkeypatch):
+    seen, reply = [], {}
+
+    class Supabase(BaseHTTPRequestHandler):
+        def do_GET(self):
+            sent = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            seen.append((self.command, self.path, self.headers["apikey"], self.headers["Authorization"], json.loads(sent or "null")))
+            self.send_response(reply["status"])
+            self.end_headers()
+            self.wfile.write(json.dumps(reply["body"]).encode())
+
+        do_POST = do_GET
+
+        def log_message(self, *args):
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), Supabase) as server:
+        monkeypatch.setenv("SUPABASE_URL", f"http://127.0.0.1:{server.server_port}/")
+        monkeypatch.setenv("SUPABASE_ANON_KEY", "public-key")
+
+        def answers(status, body):
+            reply.update(status=status, body=body)
+            threading.Thread(target=server.handle_request).start()
+            return seen
+
+        yield answers
+
+
 @pytest.mark.parametrize("status, body, email", [
     (200, {"email": OWNER}, OWNER),
     (200, {"id": "no email"}, None),
     (401, {"msg": "invalid JWT"}, None),
     (403, {"msg": "session not found"}, None),
 ])
-def test_supabase_says_whose_token_it_is(monkeypatch, status, body, email):
-    seen = []
-
-    class Supabase(BaseHTTPRequestHandler):
-        def do_GET(self):
-            seen.append((self.path, self.headers["Authorization"], self.headers["apikey"]))
-            self.send_response(status)
-            self.end_headers()
-            self.wfile.write(json.dumps(body).encode())
-
-        def log_message(self, *args):
-            pass
-
-    with HTTPServer(("127.0.0.1", 0), Supabase) as server:
-        threading.Thread(target=server.handle_request).start()
-        monkeypatch.setenv("SUPABASE_URL", f"http://127.0.0.1:{server.server_port}/")
-        monkeypatch.setenv("SUPABASE_ANON_KEY", "public-key")
-        assert user_email("abc") == email
-    assert seen == [("/auth/v1/user", "Bearer abc", "public-key")]
+def test_supabase_says_whose_token_it_is(supabase, status, body, email):
+    seen = supabase(status, body)
+    assert user_email("abc") == email
+    assert seen == [("GET", "/auth/v1/user", "public-key", "Bearer abc", None)]
 
 
-def test_the_sign_in_link_goes_to_the_site_not_the_host_header(client, monkeypatch):
-    monkeypatch.setenv("SITE_URL", "https://stats.example.com/")
-    client.post("/api/admin/sign-in", json={"email": OWNER}, headers={"host": "evil.example.com"})
-    assert client.sent == [(OWNER, "https://stats.example.com/admin")]
+@pytest.mark.parametrize("status, body, token", [
+    (200, {"access_token": "abc"}, "abc"),
+    (400, {"error_code": "invalid_credentials"}, None),
+])
+def test_supabase_checks_the_password(supabase, status, body, token):
+    seen = supabase(status, body)
+    assert password_token(OWNER, PASSWORD) == token
+    assert seen == [("POST", "/auth/v1/token?grant_type=password", "public-key", None, {"email": OWNER, "password": PASSWORD})]
 
 
 def test_admin_routes_refuse_everyone_when_no_owner_is_set(client, monkeypatch):
     monkeypatch.delenv("ADMIN_EMAIL")
     assert get(client, "/api/admin/questions", auth=token(email="")).status_code == 401
-    assert client.post("/api/admin/sign-in", json={"email": ""}).status_code == 403
+    assert client.post("/api/admin/sign-in", json={"email": "", "password": PASSWORD}).status_code == 403
 
 
 def save(conn, question, status="answered", days_ago=0, **extra):
