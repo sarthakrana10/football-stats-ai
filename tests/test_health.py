@@ -57,4 +57,4 @@ def test_database_error_is_unhealthy(health):
     app.dependency_overrides[get_connect] = lambda: broken
     response = health.get("/api/health")
     assert response.status_code == 503
-    assert response.json()["reason"] == "Database error: connection refused"
+    assert response.json()["reason"] == "Database error"

@@ -68,8 +68,8 @@ def health(connect=Depends(get_connect)):
         with connect() as conn:
             conn.execute("select 1")
             synced = db.data_as_of(conn)
-    except psycopg.Error as e:
-        return unhealthy(f"Database error: {e}")
+    except psycopg.Error:
+        return unhealthy("Database error")
     if synced is None:
         return unhealthy("No sync has run yet")
     if datetime.now(timezone.utc) - synced > SYNC_MAX_AGE:
