@@ -3,9 +3,11 @@ import json
 import os
 import re
 from datetime import date, timezone
+from decimal import Decimal
 from typing import Literal
 
 import anthropic
+import psycopg
 from pydantic import BaseModel, ConfigDict, Field
 
 from app import db
@@ -128,7 +130,81 @@ If the question asks for an opinion rather than a number, such as "Who is the mo
 
 If there is a "previous_request", the question may be a follow-up to it, such as "And assists?" or "Compare him with Saka". Keep the previous request's player, team, competition and games unless the question changes them, and pick the query that fits. "him" and "them" refer to the previous request's player or team. If the question stands on its own, ignore the previous request."""
 
-PROMPT_VERSION = hashlib.sha256((FIND + PICK).encode()).hexdigest()[:12]
+COMPUTE = f"""You answer a football stats question that no Verified query fits by writing one PostgreSQL SELECT, as JSON: "sql" and "headline".
+
+The query may read only these two views:
+player_matches_ai: one row per player per match. Columns: player_id, player, team_id, team, match_id, competition, season, match_date, at_home, opponent, goals_for, goals_against, started, {", ".join(db.MATCH_STATS)}.
+player_seasons_ai: one row per player per competition per season. Columns: player_id, player, team_id, team, competition, season, apps, starts, detailed_apps, team_matches, {", ".join(db.MATCH_STATS)}, {", ".join(f"{c}_per90" for c in db.PER90)}, {", ".join(db.RATIOS)}, {", ".join(db.QUALIFIED)}.
+competition is one of {json.dumps(COMPETITIONS)} (code to name), written as the code. season is the year a season starts: 2026 is 2026/27. If the question names no season, use the latest one in the data. Players are stored by full name, such as "Erling Haaland", so match a name with ilike. Detailed stats such as minutes, xg and shots are null where they were not recorded; never count null as zero.
+
+"headline" is one sentence that answers the question. Never type a number in it: quote every value from the rows as {{row.column}}, such as {{1.goals}} for the goals column of the first row.
+
+If the message has a "problem", your query in "previous_sql" failed a check. Write a new query that fixes the problem."""
+
+COULDNT_VERIFY = "I couldn't verify an answer to that. Try asking it another way."
+
+PROMPT_VERSION = hashlib.sha256((FIND + PICK + COMPUTE).encode()).hexdigest()[:12]
+
+
+class Computed(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sql: str
+    headline: str
+
+
+PLACEHOLDER = re.compile(r"\{(\d+)\.(\w+)\}")
+
+
+def computed_answer(conn, question, client, run_sql):
+    sent = {"question": question}
+    for _ in range(2):
+        reply = ask_ai(client, COMPUTE, json.dumps(sent), Computed)
+        try:
+            rows = [{k: shown(v) for k, v in r.items()} for r in run_sql(reply.sql)]
+        except psycopg.Error as e:
+            problem = f"The query failed: {str(e).splitlines()[0]}. Write one SELECT that reads only player_matches_ai and player_seasons_ai."
+        else:
+            problem = check_computed(conn, reply, rows)
+            if not problem:
+                headline = PLACEHOLDER.sub(lambda m: quoted(rows[int(m[1]) - 1][m[2]]), reply.headline)
+                return {"headline": headline, "proof": rows[:20], "answer_type": "computed", "read_as": sql_read_as(reply.sql), "sql": reply.sql}
+        sent = {"question": question, "previous_sql": reply.sql, "problem": problem}
+    return {"message": COULDNT_VERIFY, "answer_type": "computed"}
+
+
+def quoted(value):
+    return "n/a" if value is None else str(value)
+
+
+def shown(value):
+    if isinstance(value, (int, float, Decimal)) and not isinstance(value, bool):
+        return number(float(value))
+    return value.isoformat() if isinstance(value, date) else value
+
+
+def check_computed(conn, reply, rows):
+    current = db.current_season(conn)
+    seasons = {r["season"] for r in rows if r.get("season") is not None}
+    seasons |= {int(s) for s in re.findall(r"\bseason\s*=\s*(\d{4})\b", reply.sql, re.I)}
+    if current and any(not current - 4 <= s <= current for s in seasons):
+        return f"The data covers the seasons {current - 4} to {current} only. Use a season in that range."
+    if not rows:
+        return "The query returned no rows. Check the names, competition codes and seasons it filters on, and return the rows the question asks for."
+    empty = [c for c in rows[0] if sum(r[c] is None for r in rows) * 2 > len(rows)]
+    if empty:
+        return f"These columns are mostly null, as the stat was not recorded: {', '.join(empty)}. Answer from columns that have values, or leave out rows where they are null."
+    if re.search(r"\d", PLACEHOLDER.sub("", reply.headline)):
+        return "The headline has a number typed in. Write every number as a {row.column} placeholder."
+    missing = [m[0] for m in PLACEHOLDER.finditer(reply.headline) if not 0 < int(m[1]) <= len(rows) or m[2] not in rows[0]]
+    if missing:
+        return f"The headline quotes {', '.join(missing)}, which the rows do not have. Quote only rows and columns the query returns."
+    return None
+
+
+def sql_read_as(query):
+    flat = " ".join(query.split()).rstrip(";")
+    found = re.search(r"\bfrom\b", flat, re.I)
+    return flat[found.start():] if found else flat
 
 
 def example_requests():

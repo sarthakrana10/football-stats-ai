@@ -12,6 +12,7 @@ type Answer = {
   summary?: string | null
   answer_type?: string
   read_as?: string
+  sql?: string
   season?: string
   source?: string
   data_as_of?: string | null
@@ -158,7 +159,8 @@ export default function App() {
       {answer?.headline && (
         <article>
           <h2>{answer.headline}</h2>
-          {answer.read_as && <p className="source">{answer.answer_type === 'verified' && <strong>Verified. </strong>}Read as: {answer.read_as}</p>}
+          {answer.read_as && <p className="source">{answer.answer_type === 'verified' && <strong>Verified. </strong>}{answer.answer_type === 'computed' && <strong>Computed. </strong>}Read as: {answer.read_as}</p>}
+          {answer.sql && <details><summary>Query</summary><pre className="table-scroll"><code>{answer.sql}</code></pre></details>}
           <div className="table-scroll" role="region" aria-label="Proof table" tabIndex={0}>
             <table>
               <thead>

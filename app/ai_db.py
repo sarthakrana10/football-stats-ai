@@ -1,6 +1,8 @@
 import os
 
+import psycopg
 from psycopg import sql
+from psycopg.rows import dict_row
 
 from app import db
 
@@ -19,6 +21,11 @@ def run(conn, query, schema="public", timeout_ms=TIMEOUT_MS, row_limit=ROW_LIMIT
         )
         wrapped = "select * from (" + query.strip().rstrip(";").replace("%", "%%") + ") as ai_query limit %s"
         return conn.execute(wrapped, (row_limit,)).fetchall()
+
+
+def query(text):
+    with psycopg.connect(os.environ["AI_DATABASE_URL"], prepare_threshold=None, row_factory=dict_row) as conn:
+        return run(conn, text)
 
 
 def create_role(conn, password):
