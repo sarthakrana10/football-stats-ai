@@ -72,7 +72,7 @@ def health(connect=Depends(get_connect)):
         return unhealthy("Database error")
     if synced is None:
         return unhealthy("No sync has run yet")
-    if datetime.now(timezone.utc) - synced > SYNC_MAX_AGE:
+    if datetime.now(timezone.utc) - synced >= SYNC_MAX_AGE:
         return unhealthy(f"Last sync was at {synced.astimezone(timezone.utc).isoformat()}, over 3 hours ago")
     return {"status": "ok"}
 

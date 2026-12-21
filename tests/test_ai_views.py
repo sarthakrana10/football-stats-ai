@@ -5,7 +5,7 @@ import uuid
 
 import psycopg
 import pytest
-from psycopg.conninfo import make_conninfo
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 
 from app import ai_db, db, espn
@@ -19,6 +19,8 @@ FODEN = "250787"
 def schema():
     if not os.environ.get("DATABASE_URL"):
         pytest.skip("DATABASE_URL is not set")
+    if conninfo_to_dict(os.environ["DATABASE_URL"]).get("host") not in ("localhost", "127.0.0.1"):
+        pytest.skip("AI role tests change a cluster-wide role, so they run only against a local database")
     name = f"test_ai_{uuid.uuid4().hex[:8]}"
     with db.connect() as conn:
         conn.execute(f"create schema {name}")
@@ -137,7 +139,7 @@ def test_ai_role_cannot_read_base_tables(ai, schema):
     "create table public.sneaky (id int)",
 ])
 def test_ai_role_cannot_write_or_create(ai, schema, statement):
-    with pytest.raises((psycopg.errors.ReadOnlySqlTransaction, psycopg.errors.ObjectNotInPrerequisiteState)):
+    with pytest.raises(psycopg.errors.SyntaxError):
         run(ai, schema, statement)
     with ai.transaction():
         ai.execute("set transaction read write")
@@ -155,6 +157,22 @@ def test_slow_query_is_stopped_by_the_time_limit(ai, schema):
     with pytest.raises(psycopg.errors.QueryCanceled):
         run(ai, schema, "select pg_sleep(2)", timeout_ms=100)
     assert run(ai, schema, "select 1 as ok") == [{"ok": 1}]
+
+
+@pytest.mark.parametrize("statement", [
+    "select 1; set statement_timeout = 0",
+    "commit; set statement_timeout = 0; select pg_sleep(1)",
+    "set statement_timeout = 0",
+])
+def test_ai_query_cannot_escape_its_limits(ai, schema, statement):
+    with pytest.raises(psycopg.errors.SyntaxError):
+        run(ai, schema, statement)
+    with pytest.raises(psycopg.errors.QueryCanceled):
+        run(ai, schema, "select pg_sleep(2)", timeout_ms=100)
+
+
+def test_ai_query_may_use_percent_signs_and_a_trailing_semicolon(ai, schema):
+    assert run(ai, schema, "select 'a%b' as text, 7 % 3 as rest;") == [{"text": "a%b", "rest": 1}]
 
 
 def test_results_are_capped_by_the_row_limit(ai, schema):

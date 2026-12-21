@@ -23,7 +23,8 @@ def run(conn, query, schema="public", timeout_ms=TIMEOUT_MS, row_limit=ROW_LIMIT
             "select set_config('statement_timeout', %s, true), set_config('search_path', %s, true)",
             (str(timeout_ms), schema),
         )
-        return conn.execute(query).fetchmany(row_limit)
+        wrapped = "select * from (" + query.strip().rstrip(";").replace("%", "%%") + ") as ai_query limit %s"
+        return conn.execute(wrapped, (row_limit,)).fetchall()
 
 
 def create_role(conn, password):
