@@ -1,16 +1,19 @@
 import hashlib
 import math
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import anthropic
 import psycopg
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app import db
-from app.answer import Request as AnswerRequest, build_answer, interpret, summarize
+from app.answer import (
+    INTERPRET, MODEL, PROMPT_VERSION, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, build_answer, interpret,
+    summarize,
+)
 
 MAX_QUESTION = 300
 SYNC_MAX_AGE = timedelta(hours=3)
@@ -23,6 +26,11 @@ class Ask(BaseModel):
     request: AnswerRequest | None = None
     picks: dict[str, str] | None = None
     previous: AnswerRequest | None = None
+    follow_up_of: int | None = None
+
+
+class Feedback(BaseModel):
+    question_id: int
 
 
 def get_conn():
@@ -35,7 +43,69 @@ def get_connect():
 
 
 def get_client():
-    return anthropic.Anthropic()
+    return ai_client()
+
+
+class RecordingAI:
+    def __init__(self, client):
+        self.client = client
+        self.messages = self
+        self.calls = []
+
+    def create(self, **kwargs):
+        started = datetime.now(timezone.utc)
+        response = self.client.messages.create(**kwargs)
+        usage = response.usage
+        tokens = {
+            "input": usage.input_tokens,
+            "output": usage.output_tokens,
+            "cached": getattr(usage, "cache_read_input_tokens", 0) or 0,
+            "cache_write": getattr(usage, "cache_creation_input_tokens", 0) or 0,
+        }
+        self.calls.append({
+            "step": "interpret" if kwargs["system"] == INTERPRET else "summarize",
+            "model": kwargs["model"],
+            "input": kwargs["messages"][0]["content"],
+            "output": next((b.text for b in response.content if b.type == "text"), None),
+            **{f"{k}_tokens": v for k, v in tokens.items()},
+            "cost_usd": round(sum(v * USD_PER_MILLION_TOKENS[k] for k, v in tokens.items()) / 1e6, 6),
+            "ms": ms_since(started),
+        })
+        return response
+
+
+def answer_status(request, answer):
+    if "headline" in answer:
+        return "answered"
+    return "declined" if request.question_type == "unsupported" else "no data"
+
+
+def ms_since(started):
+    return round((datetime.now(timezone.utc) - started).total_seconds() * 1000)
+
+
+def log_question(conn, body, ai, started, status, step=None, request=None, shown=None, error=None):
+    calls = ai.calls
+    shown = shown and {k: v for k, v in shown.items() if k not in ("request", "question_id")}
+    if shown and "proof" in shown:
+        shown["proof"] = shown["proof"][:20]
+    with conn.transaction():
+        return db.save_question(conn, {
+            "asked_at": started,
+            "question": body.question,
+            "follow_up_of": body.follow_up_of,
+            "answer_status": status,
+            "failed_step": step,
+            "model": MODEL if calls else None,
+            "input_tokens": sum(c["input_tokens"] for c in calls),
+            "output_tokens": sum(c["output_tokens"] for c in calls),
+            "cached_tokens": sum(c["cached_tokens"] for c in calls),
+            "cost_usd": sum(c["cost_usd"] for c in calls),
+            "time_taken_ms": ms_since(started),
+            "prompt_version": PROMPT_VERSION,
+            "from_preview": os.environ.get("VERCEL_ENV") == "preview",
+            "trace": {"calls": calls, "request": request and request.model_dump(), "error": error, "answer": shown},
+        })
 
 
 def visitor_id(http):
@@ -66,7 +136,6 @@ def unhealthy(reason):
 def health(connect=Depends(get_connect)):
     try:
         with connect() as conn:
-            conn.execute("select 1")
             synced = db.data_as_of(conn)
     except psycopg.Error:
         return unhealthy("Database error")
@@ -90,10 +159,34 @@ def ask(body: Ask, http: Request, conn=Depends(get_conn), client=Depends(get_cli
         limited = db.record_question(conn, visitor_id(http))
     if limited:
         return {"message": limit_message(*limited)}
+    started = datetime.now(timezone.utc)
+    ai = RecordingAI(client)
+    state = {"step": "interpret", "request": None}
+    try:
+        with conn.transaction():
+            answer = respond(body, conn, ai, state)
+    except Exception as e:
+        log_question(conn, body, ai, started, "errored", state["step"], state["request"], error=repr(e))
+        raise
+    status = answer_status(state["request"], answer)
+    answer["question_id"] = log_question(conn, body, ai, started, status, request=state["request"], shown=answer)
+    return answer
+
+
+@app.post("/api/feedback")
+def feedback(body: Feedback, conn=Depends(get_conn)):
+    with conn.transaction():
+        if not db.flag_question(conn, body.question_id):
+            raise HTTPException(404, "Unknown question")
+    return {"status": "ok"}
+
+
+def respond(body, conn, ai, state):
     previous = body.previous
     if previous and len(previous.model_dump_json()) > MAX_QUESTION:
         previous = None
-    request = body.request or interpret(body.question, client, previous)
+    request = state["request"] = body.request or interpret(body.question, ai, previous)
+    state["step"] = "answer"
     answer = build_answer(conn, request, body.picks)
     if "message" not in answer or "candidates" in answer:
         answer["request"] = request.model_dump()
@@ -101,7 +194,8 @@ def ask(body: Ask, http: Request, conn=Depends(get_conn), client=Depends(get_cli
         answer["picks"] = body.picks or {}
     if "message" in answer:
         return answer
-    answer["summary"] = summarize(request, answer, client)
+    state["step"] = "summarize"
+    answer["summary"] = summarize(request, answer, ai)
     answer["source"] = "ESPN"
     synced = db.data_as_of(conn)
     answer["data_as_of"] = synced and synced.astimezone(timezone.utc).isoformat()

@@ -4,7 +4,7 @@ import os
 import pathlib
 import urllib.error
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -410,7 +410,7 @@ def test_a_match_that_keeps_failing_does_not_block_the_ones_behind_it(conn, fake
 
 def test_a_passing_sync_records_a_passed_run(conn, fake_espn):
     sync.job(conn, [], TODAY)
-    [run] = db.sync_runs(conn)
+    [run] = conn.execute("select * from sync_runs order by started desc").fetchall()
     assert run["kind"] == "sync"
     assert run["passed"] is True
     assert run["message"] is None
@@ -426,7 +426,7 @@ def test_a_failing_nightly_correction_records_a_failed_run_and_still_fails(conn,
     monkeypatch.setattr(espn, "get", failing)
     with pytest.raises(RuntimeError, match="ger.1"):
         sync.job(conn, ["correct"], TODAY)
-    [run] = db.sync_runs(conn)
+    [run] = conn.execute("select * from sync_runs order by started desc").fetchall()
     assert run["kind"] == "correct"
     assert run["passed"] is False
     assert run["message"] == "Sync failed for ger.1"
@@ -434,11 +434,80 @@ def test_a_failing_nightly_correction_records_a_failed_run_and_still_fails(conn,
 
 def test_a_load_records_a_load_run(conn, fake_espn):
     sync.job(conn, ["load", "2"], LATER)
-    assert [r["kind"] for r in db.sync_runs(conn)] == ["load"]
+    assert [r["kind"] for r in conn.execute("select * from sync_runs order by started desc").fetchall()] == ["load"]
 
 
 def test_runs_older_than_30_days_are_deleted(conn, fake_espn):
     old = datetime(2020, 1, 1, tzinfo=timezone.utc)
     db.record_sync_run(conn, "sync", old, old)
     sync.job(conn, [], TODAY)
-    assert [r["started"] > old for r in db.sync_runs(conn)] == [True]
+    assert [r["started"] > old for r in conn.execute("select * from sync_runs order by started desc").fetchall()] == [True]
+
+
+def ask_logged(conn, days_ago, **fields):
+    return db.save_question(conn, {
+        "asked_at": datetime.now(timezone.utc) - timedelta(days=days_ago), "question": f"{days_ago} {fields}",
+        "answer_status": "answered", "input_tokens": 0, "output_tokens": 0, "cached_tokens": 0, "cost_usd": 0,
+        "time_taken_ms": 0, "prompt_version": "v", "from_preview": False, "trace": {"calls": []}, **fields,
+    })
+
+
+def test_nightly_correction_deletes_old_questions_and_clears_old_traces(conn, fake_espn, monkeypatch):
+    monkeypatch.setattr(sync, "reconcile_all", lambda conn: None)
+    kept = ask_logged(conn, 29)
+    cleared = ask_logged(conn, 31)
+    flagged = ask_logged(conn, 31, flagged=True)
+    judged = ask_logged(conn, 31, verdict="wrong")
+    ask_logged(conn, 91)
+    ask_logged(conn, 91, flagged=True)
+    ask_logged(conn, 91, verdict="correct")
+    sync.job(conn, ["correct"], TODAY)
+    rows = {r["id"]: r["trace"] for r in conn.execute("select id, trace from questions")}
+    assert rows == {kept: {"calls": []}, cleared: None, flagged: {"calls": []}, judged: {"calls": []}}
+
+
+def test_hourly_sync_leaves_the_question_log_alone(conn, fake_espn):
+    old = ask_logged(conn, 91)
+    sync.job(conn, [], TODAY)
+    assert [r["id"] for r in conn.execute("select id from questions")] == [old]
+
+
+def test_nightly_correction_passes_when_yesterdays_spend_is_a_dollar_or_less(conn, fake_espn, monkeypatch):
+    monkeypatch.setattr(sync, "reconcile_all", lambda conn: None)
+    ask_logged(conn, 1, cost_usd=0.6)
+    ask_logged(conn, 1, cost_usd=0.4)
+    ask_logged(conn, 0, cost_usd=5)
+    ask_logged(conn, 2, cost_usd=5)
+    sync.job(conn, ["correct"], TODAY)
+    [run] = conn.execute("select * from sync_runs").fetchall()
+    assert run["passed"] is True
+
+
+def test_nightly_correction_fails_with_the_amount_after_the_rest_of_its_work(conn, fake_espn, monkeypatch):
+    reconciled = []
+    monkeypatch.setattr(sync, "reconcile_all", reconciled.append)
+    ask_logged(conn, 1, cost_usd=0.9)
+    ask_logged(conn, 1, cost_usd=0.5)
+    old = ask_logged(conn, 91)
+    with pytest.raises(RuntimeError, match=r"^Spend yesterday: \$1\.40$"):
+        sync.job(conn, ["correct"], TODAY)
+    assert reconciled == [conn]
+    assert old not in [r["id"] for r in conn.execute("select id from questions")]
+    [run] = conn.execute("select * from sync_runs").fetchall()
+    assert run["passed"] is False and run["message"] == "Spend yesterday: $1.40"
+
+
+def test_spend_is_reported_even_when_reconciliation_fails(conn, fake_espn, monkeypatch):
+    def differences(conn):
+        raise RuntimeError("Reconciliation found differences:\neng.1: Arsenal 30 v 31")
+    monkeypatch.setattr(sync, "reconcile_all", differences)
+    ask_logged(conn, 1, cost_usd=1.4)
+    with pytest.raises(RuntimeError, match=r"Arsenal 30 v 31\nSpend yesterday: \$1\.40$"):
+        sync.job(conn, ["correct"], TODAY)
+
+
+def test_preview_questions_do_not_count_towards_spend(conn, fake_espn, monkeypatch):
+    monkeypatch.setattr(sync, "reconcile_all", lambda conn: None)
+    ask_logged(conn, 1, cost_usd=0.9)
+    ask_logged(conn, 1, cost_usd=5, from_preview=True)
+    sync.job(conn, ["correct"], TODAY)

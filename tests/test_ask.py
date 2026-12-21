@@ -40,6 +40,10 @@ QUESTIONS = {
 }
 
 
+def without_id(body):
+    return {k: v for k, v in body.items() if k != "question_id"}
+
+
 class StandInAI:
     def __init__(self, summary):
         self.summary = summary
@@ -50,7 +54,7 @@ class StandInAI:
             text = json.dumps(QUESTIONS[kwargs["messages"][0]["content"]])
         else:
             text = self.summary
-        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)])
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], usage=SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0))
 
 
 @pytest.fixture
@@ -64,7 +68,7 @@ def ask(conn):
     def post(question, summary_text=None, ip="203.0.113.7"):
         if summary_text is not None:
             summary["text"] = summary_text
-        return client.post("/api/ask", json={"question": question}, headers={"x-forwarded-for": ip}).json()
+        return without_id(client.post("/api/ask", json={"question": question}, headers={"x-forwarded-for": ip}).json())
 
     yield post
     app.dependency_overrides.clear()
@@ -196,7 +200,7 @@ def test_the_player_text_from_the_question_is_not_sent_to_the_summary():
 
         def create(self, **kwargs):
             sent.append(kwargs["messages"][0]["content"])
-            return SimpleNamespace(content=[SimpleNamespace(type="text", text="Fine.")])
+            return SimpleNamespace(content=[SimpleNamespace(type="text", text="Fine.")], usage=SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0))
 
     client = Capture()
     client.messages = client
@@ -216,7 +220,7 @@ def test_the_team_text_from_the_question_is_not_sent_to_the_summary():
 
         def create(self, **kwargs):
             sent.append(kwargs["messages"][0]["content"])
-            return SimpleNamespace(content=[SimpleNamespace(type="text", text="Fine.")])
+            return SimpleNamespace(content=[SimpleNamespace(type="text", text="Fine.")], usage=SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0))
 
     client = Capture()
     client.messages = client
@@ -366,3 +370,30 @@ def test_comparison_needs_two_different_players(ask):
 
 def test_comparison_player_not_found(ask):
     assert "No player called" in ask("Haaland v nobody")["message"]
+
+
+def test_ai_client_goes_to_runware_with_the_runware_key(monkeypatch):
+    monkeypatch.setenv("RUNWARE_API_KEY", "rw-test-key")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    client = get_client()
+    assert str(client.base_url).rstrip("/") == "https://api.runware.ai"
+    assert client.auth_headers == {"Authorization": "Bearer rw-test-key"}
+
+
+def test_both_ai_calls_use_the_runware_haiku_model(conn):
+    models = []
+
+    class RecordingAI(StandInAI):
+        def create(self, **kwargs):
+            models.append(kwargs["model"])
+            return super().create(**kwargs)
+
+    conn.execute("savepoint models")
+    app.dependency_overrides[get_conn] = lambda: conn
+    app.dependency_overrides[get_client] = lambda: RecordingAI("A fine run of form.")
+    try:
+        TestClient(app).post("/api/ask", json={"question": "Haaland goals last 5"}, headers={"x-forwarded-for": "203.0.113.9"})
+    finally:
+        app.dependency_overrides.clear()
+        conn.execute("rollback to savepoint models")
+    assert models == ["anthropic:claude@haiku-5.5", "anthropic:claude@haiku-5.5"]

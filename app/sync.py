@@ -9,6 +9,7 @@ RECENT_DAYS = 45
 CORRECTION_DAYS = 7
 DETAILED_FROM_SEASON = 2026
 DETAILED_MATCHES_PER_RUN = 3
+MAX_DAILY_SPEND_USD = 1
 COMPETITIONS = ["eng.1", "esp.1", "ger.1", "ita.1", "fra.1", "uefa.champions"]
 
 
@@ -72,7 +73,16 @@ def run_all(conn, today, nightly=False):
     db.mark_synced(conn)
     answer.compute_examples(conn)
     if nightly:
-        reconcile_all(conn)
+        problems = []
+        try:
+            reconcile_all(conn)
+        except RuntimeError as e:
+            problems.append(str(e))
+        spend = db.spend_yesterday(conn)
+        if spend > MAX_DAILY_SPEND_USD:
+            problems.append(f"Spend yesterday: ${spend:.2f}")
+        if problems:
+            raise RuntimeError("\n".join(problems))
 
 
 def reconcile_all(conn):
@@ -110,6 +120,8 @@ def job(conn, args, today):
     kind = args[0] if args[:1] in (["load"], ["correct"]) else "sync"
     started = datetime.now(timezone.utc)
     try:
+        if kind == "correct":
+            db.prune_questions(conn)
         if kind == "load":
             load(conn, today, int(args[1]) if len(args) > 1 else None)
         else:
