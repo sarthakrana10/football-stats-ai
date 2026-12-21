@@ -1,0 +1,161 @@
+import json
+import os
+import pathlib
+import uuid
+
+import psycopg
+import pytest
+from psycopg.conninfo import make_conninfo
+from psycopg.rows import dict_row
+
+from app import ai_db, db, espn
+
+FIXTURES = pathlib.Path(__file__).parent / "fixtures"
+HAALAND = "253989"
+FODEN = "250787"
+
+
+@pytest.fixture(scope="module")
+def schema():
+    if not os.environ.get("DATABASE_URL"):
+        pytest.skip("DATABASE_URL is not set")
+    name = f"test_ai_{uuid.uuid4().hex[:8]}"
+    with db.connect() as conn:
+        conn.execute(f"create schema {name}")
+        conn.execute(f"set search_path to {name}")
+        db.create_tables(conn)
+        for f in FIXTURES.glob("*.json"):
+            db.save_match(conn, *espn.parse_match(json.loads(f.read_text())))
+        for match_id in ["401878742", "401878753", "401879214", "401879218", "401879233"]:
+            source = "no-xg.json" if match_id == "401878753" else f"{match_id}-253989.json"
+            stats = espn.parse_detailed(json.loads((FIXTURES / "detailed" / source).read_text()))
+            db.save_detailed(conn, match_id, {HAALAND: stats})
+        add_boundary_players(conn)
+        conn.commit()
+        ai_db.create_role(conn, "test")
+        ai_db.grant_views(conn, name)
+        conn.commit()
+    yield name
+    with db.connect() as conn:
+        conn.execute(f"drop schema {name} cascade")
+        conn.commit()
+
+
+def add_boundary_players(conn):
+    conn.execute("insert into teams values ('t1', 'Team One'), ('t2', 'Team Two')")
+    conn.execute("insert into players values ('under', 'Under Cutoff'), ('at', 'At Cutoff')")
+    conn.execute(
+        """insert into matches select 'b' || i, 'test.1', 2026, now(), 't1', 't2', 0, 0
+           from generate_series(1, 1000) i"""
+    )
+    conn.execute(
+        """insert into appearances values ('b1', 'under', 't1', true, '{"totalGoals": 0}'),
+                                          ('b1', 'at', 't1', true, '{"totalGoals": 0}')"""
+    )
+    db.save_detailed(conn, "b1", {
+        "under": {"minutes": 29999, "totalShots": 394, "shotsOnTarget": 110},
+        "at": {"minutes": 30000, "totalShots": 395, "shotsOnTarget": 111},
+    })
+
+
+@pytest.fixture
+def ai(schema):
+    url = make_conninfo(os.environ["DATABASE_URL"], user=ai_db.ROLE, password="test")
+    with psycopg.connect(url, row_factory=dict_row) as conn:
+        yield conn
+
+
+def run(ai, schema, sql, **kwargs):
+    return ai_db.run(ai, sql, schema=schema, **kwargs)
+
+
+def season(ai, schema, player):
+    return run(ai, schema, f"select * from player_seasons_ai where player_id = '{player}'")[0]
+
+
+def test_season_view_gives_totals_and_per_90(ai, schema):
+    row = season(ai, schema, HAALAND)
+    assert row["player"] == "Erling Haaland"
+    assert row["team"] == "Manchester City"
+    assert (row["competition"], row["season"]) == ("eng.1", 2026)
+    assert (row["apps"], row["team_matches"], row["minutes"]) == (5, 5, 450)
+    assert row["goals"] == 4
+    assert float(row["goals_per90"]) == pytest.approx(0.8)
+
+
+def test_rates_use_only_games_where_both_numbers_are_known(ai, schema):
+    row = season(ai, schema, HAALAND)
+    assert (row["detailed_apps"], float(row["xg"])) == (5, pytest.approx(4.388))
+    assert float(row["xg_per90"]) == pytest.approx(4.388 * 90 / 360)
+    assert (row["shots"], row["shots_on_target"]) == (12, 6)
+    assert float(row["goals_per_shot"]) == pytest.approx(4 / 12)
+    assert float(row["shots_on_target_pct"]) == pytest.approx(50)
+
+
+def test_match_view_has_one_row_per_player_per_match(ai, schema):
+    rows = run(ai, schema, f"select * from player_matches_ai where player_id = '{HAALAND}' order by match_date")
+    assert [r["match_id"] for r in rows] == ["401879233", "401878753", "401879218", "401879214", "401878742"]
+    no_xg = rows[1]
+    assert (no_xg["opponent"], no_xg["at_home"], no_xg["minutes"], no_xg["goals"]) == ("Arsenal", False, 90, 1)
+    assert no_xg["xg"] is None
+
+
+def test_na_detailed_stats_stay_null(ai, schema):
+    row = season(ai, schema, FODEN)
+    assert (row["apps"], row["goals"]) == (3, 0)
+    assert row["detailed_apps"] == 0
+    for column in ["minutes", "xg", "shots", "goals_per90", "goals_per_shot", "pass_completion_pct",
+                   "qualified_minutes", "qualified_shots", "qualified_shots_on_target"]:
+        assert row[column] is None, column
+
+
+def test_qualified_flags_follow_fbref_cutoffs_at_the_boundary(ai, schema):
+    under, at = season(ai, schema, "under"), season(ai, schema, "at")
+    assert under["team_matches"] == at["team_matches"] == 1000
+    flags = ["qualified_minutes", "qualified_shots", "qualified_shots_on_target"]
+    assert [under[f] for f in flags] == [False, False, False]
+    assert [at[f] for f in flags] == [True, True, True]
+
+
+def test_views_keep_every_player(ai, schema):
+    assert run(ai, schema, "select count(*) as n from player_seasons_ai")[0]["n"] == 2 + len(
+        run(ai, schema, "select distinct player_id from player_matches_ai where competition = 'eng.1'"))
+
+
+def test_ai_role_cannot_read_base_tables(ai, schema):
+    for table in ["matches", "appearances", "detailed_stats", "players", "asks"]:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            run(ai, schema, f"select * from {table}")
+
+
+@pytest.mark.parametrize("statement", [
+    "insert into matches (id) values ('x')",
+    "update appearances set started = false",
+    "delete from players",
+    "insert into player_matches_ai (player_id) values ('x')",
+    "create table sneaky (id int)",
+    "create table public.sneaky (id int)",
+])
+def test_ai_role_cannot_write_or_create(ai, schema, statement):
+    with pytest.raises((psycopg.errors.ReadOnlySqlTransaction, psycopg.errors.ObjectNotInPrerequisiteState)):
+        run(ai, schema, statement)
+    with ai.transaction():
+        ai.execute("set transaction read write")
+        ai.execute(f"set local search_path to {schema}")
+        with pytest.raises((psycopg.errors.InsufficientPrivilege, psycopg.errors.ObjectNotInPrerequisiteState)):
+            ai.execute(statement)
+
+
+def test_ai_role_is_read_only_by_default(ai):
+    assert ai.execute("show default_transaction_read_only").fetchone()["default_transaction_read_only"] == "on"
+    assert ai.execute("show statement_timeout").fetchone()["statement_timeout"] == "5s"
+
+
+def test_slow_query_is_stopped_by_the_time_limit(ai, schema):
+    with pytest.raises(psycopg.errors.QueryCanceled):
+        run(ai, schema, "select pg_sleep(2)", timeout_ms=100)
+    assert run(ai, schema, "select 1 as ok") == [{"ok": 1}]
+
+
+def test_results_are_capped_by_the_row_limit(ai, schema):
+    assert len(run(ai, schema, "select * from player_matches_ai", row_limit=3)) == 3
