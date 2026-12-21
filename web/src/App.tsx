@@ -31,7 +31,7 @@ function columns(proof: Row[] = []) {
 }
 
 function linked(row: Row) {
-  return Object.keys(row).find((key) => typeof row[key] === 'string')
+  return row.url && Object.keys(row).find((key) => typeof row[key] === 'string')
 }
 
 export default function App() {
@@ -201,7 +201,7 @@ export default function App() {
           ) : (
             <button type="button" className="link" onClick={() => flag(answer.question_id!)}>👎 Wrong answer?</button>
           ))}
-          <p className="source">{answer.season && `Season ${answer.season}. `}Source: {answer.source}. {answer.data_as_of && `Data as of ${new Date(answer.data_as_of).toLocaleString()}. `}Links open the page on ESPN.</p>
+          <p className="source">{answer.season && `Season ${answer.season}. `}Source: {answer.source}. {answer.data_as_of && `Data as of ${new Date(answer.data_as_of).toLocaleString()}. `}{answer.proof?.[0]?.url && 'Links open the page on ESPN.'}</p>
         </article>
       )}
     </main>

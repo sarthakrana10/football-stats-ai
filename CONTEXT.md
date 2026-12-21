@@ -49,7 +49,7 @@ An Answer produced by a query the AI wrote for this question, because no Verifie
 _Avoid_: Best effort, fallback, guess
 
 **Follow-up**:
-A question that only makes sense with the one before it ("And assists?", "Compare him with Saka"). It is read together with the previous question's structured request and nothing else. Nothing is kept once the page is closed.
+A question that only makes sense with the one before it ("And assists?", "Compare him with Saka"). It is read together with the previous question, its structured request and, after a Computed Answer, its query, and nothing else. Nothing is kept once the page is closed.
 _Avoid_: Context, conversation, thread
 
 **Example question**:

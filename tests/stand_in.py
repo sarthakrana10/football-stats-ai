@@ -33,9 +33,11 @@ class StandInAI:
         self.requests = requests
         self.messages = self
         self.sent = []
+        self.efforts = []
 
     def create(self, **kwargs):
         self.sent.append((kwargs["system"], kwargs["messages"][0]["content"]))
+        self.efforts.append(kwargs["output_config"]["effort"])
         request = self.requests(*asked(kwargs))
         if kwargs["system"] == answer.FIND:
             return reply(json.dumps(names(request)))

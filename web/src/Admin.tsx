@@ -85,9 +85,9 @@ export default function Admin() {
   const page = PAGES[location.pathname.replace(/\/$/, '')]
   const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString()
   useEffect(() => {
-    if (!token || page) return
+    if (!token || page || detail) return
     api(`/api/admin/questions?${query}`, token).then(read).then((rows) => rows && setQuestions(rows)).catch(() => {})
-  }, [token, query, page])
+  }, [token, query, page, detail])
 
   if (token && page) {
     return (
@@ -110,8 +110,8 @@ export default function Admin() {
   function act(action: string, body: unknown = {}) {
     if (!detail) return
     api(`/api/admin/questions/${detail.id}/${action}`, token, body).then(read).then((ok) => {
+      setNotice(ok ? '' : "That didn't save. Try again.")
       if (ok) open(detail.id)
-      else setNotice("That didn't save. Try again.")
     }).catch(() => setNotice("That didn't save. Try again."))
   }
 

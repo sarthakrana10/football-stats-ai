@@ -139,7 +139,7 @@ competition is one of {json.dumps(COMPETITIONS)} (code to name), written as the 
 
 "headline" is one sentence that answers the question. Never type a number in it: quote every value from the rows as {{row.column}}, such as {{1.goals}} for the goals column of the first row.
 
-If the message has "follow_up_of", the question may be a follow-up to that earlier question, such as "And assists?", and "sql" is the query that answered it. Keep what the earlier question asked unless the question changes it. If the question stands on its own, ignore it.
+If the message has "follow_up_of", the question may be a follow-up to that earlier question, such as "And assists?". "request" is that question's structured request, and "sql" is the query that answered it. Keep what the earlier question asked unless the question changes it. If the question stands on its own, ignore it.
 
 If the message has a "problem", your query in "previous_sql" failed a check. Write a new query that fixes the problem."""
 
@@ -155,71 +155,79 @@ class Computed(BaseModel):
 
 
 PLACEHOLDER = re.compile(r"\{(\d+)\.(\w+)\}")
+REPEATABLE = re.compile(r"\b(?:top|last|first) \w+\b|\b20\d\d(?:/\d\d)?\b", re.I)
 
 
 def computed_answer(conn, question, client, run_sql, follow_up=None):
     context = {"follow_up_of": follow_up} if follow_up else {}
     sent = {"question": question, **context}
+    current = db.current_season(conn)
+    covered = range(current - 4, current + 1)
     outside = []
-    for _ in range(2):
-        reply = ask_ai(client, COMPUTE, json.dumps(sent), Computed)
+    for effort in ("low", "medium"):
+        reply = ask_ai(client, COMPUTE, json.dumps(sent), Computed, effort)
         try:
             rows = [{k: shown(v) for k, v in r.items()} for r in run_sql(reply.sql)]
         except psycopg.Error as e:
             problem = f"The query failed: {str(e).splitlines()[0]}. Write one SELECT that reads only player_matches_ai and player_seasons_ai."
         else:
-            problem = check_computed(conn, reply, rows, question)
+            seasons = seasons_in(reply, rows)
+            problem = check_computed(reply, rows, question, seasons, covered)
             if not problem:
-                headline = PLACEHOLDER.sub(lambda m: quoted(rows[int(m[1]) - 1][m[2]], m[2]), reply.headline)
-                result = {"headline": headline, "proof": rows[:20], "answer_type": "computed", "read_as": sql_read_as(reply.sql), "sql": reply.sql}
-                return with_coverage_note(conn, result, outside, seasons_in(reply, rows))
-            outside = sorted(s for s in seasons_in(reply, rows) if not in_coverage(conn, s))
+                rows = [{k: quoted(v) if k == "season" or v is None else v for k, v in r.items()} for r in rows]
+                headline = PLACEHOLDER.sub(lambda m: str(rows[int(m[1]) - 1][m[2]]), reply.headline)
+                result = {"headline": headline, "proof": rows, "answer_type": "computed", "read_as": sql_read_as(reply.sql), "sql": reply.sql}
+                if outside and seasons:
+                    result["coverage_note"] = (
+                        f"{season_names(outside)} is outside the data, which covers {season_name(covered[0])} to "
+                        f"{season_name(covered[-1])}, so this uses {season_names(seasons)} instead."
+                    )
+                return result
+            outside = [s for s in seasons if s not in covered]
         sent = {"question": question, **context, "previous_sql": reply.sql, "problem": problem}
     return {"message": COULDNT_VERIFY, "answer_type": "computed"}
 
 
-def quoted(value, column):
-    if column == "season" and isinstance(value, int):
-        return season_name(value)
-    return "n/a" if value is None else str(value)
+def quoted(value):
+    if value is None:
+        return "n/a"
+    return season_name(value) if isinstance(value, int) else value
+
+
+def season_names(seasons):
+    return ", ".join(season_name(s) for s in sorted(seasons))
 
 
 def shown(value):
-    if isinstance(value, (int, float, Decimal)) and not isinstance(value, bool):
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, (int, float, Decimal)):
         return number(float(value))
-    return value.isoformat() if isinstance(value, date) else value
+    return value if value is None else str(value)
 
 
 def seasons_in(reply, rows):
-    seasons = {r["season"] for r in rows if r.get("season") is not None}
-    return seasons | {int(s) for s in re.findall(r"\bseason\s*=\s*(\d{4})\b", reply.sql, re.I)}
+    found = {str(r.get("season")) for r in rows} | set(re.findall(r"\bseason\s*=\s*(\d{4})\b", reply.sql, re.I))
+    return {int(s) for s in found if s.isdigit()}
 
 
-def in_coverage(conn, season):
-    current = db.current_season(conn)
-    return not current or current - 4 <= season <= current
+def typed_numbers(headline, question, covered):
+    text = PLACEHOLDER.sub("", headline)
+    for phrase in REPEATABLE.findall(question):
+        if not phrase[:4].isdigit() or int(phrase[:4]) in covered:
+            text = re.sub(rf"(?<!\w){re.escape(phrase)}(?![\w/])", "", text, flags=re.I)
+    return numbers_in(text)
 
 
-def with_coverage_note(conn, result, outside, used):
-    if outside and used:
-        current = db.current_season(conn)
-        result["coverage_note"] = (
-            f"{', '.join(season_name(s) for s in outside)} is outside the data, which covers {season_name(current - 4)} to "
-            f"{season_name(current)}, so this uses {', '.join(season_name(s) for s in sorted(used))} instead."
-        )
-    return result
-
-
-def check_computed(conn, reply, rows, question):
-    current = db.current_season(conn)
-    if any(not in_coverage(conn, s) for s in seasons_in(reply, rows)):
-        return f"The data covers the seasons {current - 4} to {current} only. Use a season in that range."
+def check_computed(reply, rows, question, seasons, covered):
+    if any(s not in covered for s in seasons):
+        return f"The data covers the seasons {covered[0]} to {covered[-1]} only. Use a season in that range."
     if not rows:
         return "The query returned no rows. Check the names, competition codes and seasons it filters on, and return the rows the question asks for."
     empty = [c for c in rows[0] if sum(r[c] is None for r in rows) * 2 > len(rows)]
     if empty:
         return f"These columns are mostly null, as the stat was not recorded: {', '.join(empty)}. Answer from columns that have values, or leave out rows where they are null."
-    if set(re.findall(r"\d+", PLACEHOLDER.sub("", reply.headline))) - set(re.findall(r"\d+", question)):
+    if typed_numbers(reply.headline, question, covered):
         return "The headline has a number typed in. Write every number as a {row.column} placeholder."
     missing = [m[0] for m in PLACEHOLDER.finditer(reply.headline) if not 0 < int(m[1]) <= len(rows) or m[2] not in rows[0]]
     if missing:
@@ -276,14 +284,14 @@ def season_label(season, current):
     return f"{label} (finished)" if finished else label
 
 
-def ask_ai(client, system, content, schema):
+def ask_ai(client, system, content, schema, effort="low"):
     response = client.messages.create(
         model=MODEL,
         max_tokens=4000,
         system=system,
         messages=[{"role": "user", "content": content}],
         output_config={
-            "effort": "low",
+            "effort": effort,
             "format": {"type": "json_schema", "schema": schema.model_json_schema()},
         },
     )

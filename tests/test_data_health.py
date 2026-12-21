@@ -5,7 +5,7 @@ import psycopg
 import pytest
 
 from app import db
-from app.main import app, get_connect
+from app.main import app, get_conn, get_connect
 from tests.test_admin import client, get, token
 
 NOW = datetime.now(timezone.utc)
@@ -75,6 +75,7 @@ def test_database_error_shows_in_the_live_checks(health):
         raise psycopg.OperationalError("connection refused")
 
     app.dependency_overrides[get_connect] = lambda: broken
+    app.dependency_overrides[get_conn] = broken
     assert page(health)["health"] == {"status": "error", "reason": "Database error"}
 
 

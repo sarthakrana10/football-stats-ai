@@ -2,15 +2,16 @@ import { useEffect, useState } from 'react'
 
 type Run = { started: string; finished: string; passed: boolean; message: string | null }
 
-type Health = {
+type Figures = {
   competitions: { competition: string; last_synced: string | null; backlog: number }[]
   last_sync: Run | null
   last_correction: Run | null
   last_export: Run | null
   database_bytes: number
   database_limit_bytes: number
-  health: { status: string; reason?: string }
 }
+
+type Health = { health: { status: string; reason?: string } } & (Figures | { competitions?: undefined })
 
 function when(time: string | null) {
   return time ? new Date(time).toLocaleString() : 'never'
@@ -41,10 +42,17 @@ export default function DataHealth({ load }: { load: (path: string) => Promise<H
 
   if (!data) return <p className="source">Loading…</p>
 
-  return (
+  const checks = (
     <>
       <h3>Live checks</h3>
       <p>{data.health.status === 'ok' ? 'Database answers and the last sync is under 3 hours old.' : data.health.reason}</p>
+    </>
+  )
+  if (!data.competitions) return checks
+
+  return (
+    <>
+      {checks}
       <h3>Last sync per competition</h3>
       <div className="table-scroll" role="region" aria-label="Competitions" tabIndex={0}>
         <table>

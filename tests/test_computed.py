@@ -30,6 +30,11 @@ QUESTIONS = {
     "Most goals, number typed": [{"sql": TOP_SCORER, "headline": "{1.player} has 4 goals"}, GOOD],
     "Most goals, missing column": [{"sql": TOP_SCORER, "headline": "{1.player} has {1.assists}"}, GOOD],
     "Top 1 scorer in 2026/27": [{"sql": TOP_SCORER, "headline": "Top 1 scorer in 2026/27: {1.player}"}],
+    "Did Haaland score 20 goals this season?": [{"sql": TOP_SCORER, "headline": "Yes, {1.player} has scored 20 goals this season"}, GOOD],
+    "Did Haaland score twenty goals this season?": [{"sql": TOP_SCORER, "headline": "Yes, {1.player} has scored twenty goals"}, GOOD],
+    "Most goals in 2019/20": [{"sql": TOP_SCORER, "headline": "Most goals in 2019/20: {1.player}"}, GOOD],
+    "Season as text": [{"sql": "select player, season::text as season, null::int as x, true as y, array[1.5] as z from player_seasons_ai where goals = 4 union all select 'A', '2026', 1, false, null union all select 'B', '2026', 2, null, array[2.5]", "headline": "{1.player}"}],
+    "Broken reply": [{}],
     "Top scorer by season": [{"sql": TOP_SCORER.replace("player, goals", "player, season"), "headline": "{1.player} leads in {1.season}"}],
 }
 
@@ -102,6 +107,7 @@ def test_a_question_no_verified_query_fits_gets_a_computed_answer_with_its_sql(a
     row = logged(conn, body["question_id"])
     assert (row["answer_status"], row["answer_type"], row["verified_query"]) == ("answered", "computed", None)
     assert [c["step"] for c in row["trace"]["calls"]] == ["find", "pick", "compute"]
+    assert row["trace"]["sql"] == TOP_SCORER
 
 
 def test_the_read_as_line_comes_from_the_sql_that_ran(ask):
@@ -131,6 +137,7 @@ def test_sql_that_tries_to_write_changes_nothing_and_gives_couldnt_verify(ask, a
     row = logged(conn, body["question_id"])
     assert (row["answer_status"], row["answer_type"], row["failed_step"]) == ("couldn't verify", "computed", "compute")
     assert [c["step"] for c in row["trace"]["calls"]] == ["find", "pick", "compute", "compute"]
+    assert row["trace"]["sql"] == "delete from players;\n\nupdate players set name = 'x'"
 
 
 @pytest.mark.parametrize("question, problem", [
@@ -139,11 +146,15 @@ def test_sql_that_tries_to_write_changes_nothing_and_gives_couldnt_verify(ask, a
     ("Most xG, all null", "mostly null"),
     ("Most goals, number typed", "number typed in"),
     ("Most goals, missing column", "{1.assists}"),
+    ("Did Haaland score 20 goals this season?", "number typed in"),
+    ("Did Haaland score twenty goals this season?", "number typed in"),
+    ("Most goals in 2019/20", "number typed in"),
 ])
 def test_a_failed_check_is_retried_with_the_problem_stated(ask, ai, question, problem):
     body = ask(question)
     assert body["headline"] == "Erling Haaland has the most Premier League goals this season: 4"
     first, retry = computes(ai)
+    assert ai.efforts == ["low", "low", "low", "medium"]
     assert first == {"question": question}
     assert problem in retry["problem"]
 
@@ -216,3 +227,26 @@ def test_the_headline_may_repeat_numbers_from_the_question(ask, ai):
 
 def test_a_season_in_the_headline_is_shown_as_a_season(ask):
     assert ask("Top scorer by season")["headline"] == "Erling Haaland leads in 2026/27"
+
+
+def test_a_follow_up_to_a_verified_answer_keeps_its_player(ask, ai):
+    previous = {**NONE, "query": "player_recent_form", "player": "Erling Haaland", "stat": "assists", "games": 5}
+    ask.client.post("/api/ask", json={
+        "question": "Most Premier League goals this season", "previous": previous, "previous_question": "And assists?",
+    }, headers={"x-forwarded-for": "203.0.113.20"})
+    sent = computes(ai)[0]["follow_up_of"]
+    assert (sent["question"], sent["request"]["player"]) == ("And assists?", "Erling Haaland")
+
+
+def test_proof_cells_are_never_blank_and_a_text_season_is_accepted(ask):
+    proof = sorted(ask("Season as text")["proof"], key=lambda r: r["player"])
+    assert proof[0] == {"player": "A", "season": "2026", "x": 1, "y": "no", "z": "n/a"}
+    assert proof[1]["y"] == "n/a"
+    assert (proof[2]["x"], proof[2]["y"]) == ("n/a", "yes")
+
+
+def test_a_malformed_ai_reply_is_logged_as_errored(ask, conn):
+    with pytest.raises(ValueError):
+        ask("Broken reply")
+    row = conn.execute("select * from questions order by id desc limit 1").fetchone()
+    assert (row["question"], row["answer_status"], row["trace"]["sql"]) == ("Broken reply", "errored", None)

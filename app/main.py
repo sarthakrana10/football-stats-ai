@@ -104,7 +104,7 @@ def ms_since(started):
     return round((datetime.now(timezone.utc) - started).total_seconds() * 1000)
 
 
-def log_question(conn, body, ai, started, status, step=None, request=None, shown=None, error=None):
+def log_question(conn, body, ai, started, status, step=None, request=None, shown=None, error=None, sql=()):
     calls = ai.calls
     shown = shown and {k: v for k, v in shown.items() if k not in ("request", "question_id")}
     if shown and "proof" in shown:
@@ -126,7 +126,7 @@ def log_question(conn, body, ai, started, status, step=None, request=None, shown
             "time_taken_ms": ms_since(started),
             "prompt_version": PROMPT_VERSION,
             "from_preview": os.environ.get("VERCEL_ENV") == "preview",
-            "trace": {"calls": calls, "request": request and request.model_dump(), "error": error, "answer": shown},
+            "trace": {"calls": calls, "request": request and request.model_dump(), "sql": ";\n\n".join(sql) or None, "error": error, "answer": shown},
         })
 
 
@@ -188,16 +188,16 @@ def ask(body: Ask, http: Request, conn=Depends(get_conn), client=Depends(get_cli
         return {"message": limit_message(*limited)}
     started = datetime.now(timezone.utc)
     ai = RecordingAI(client)
-    state = {"step": None, "request": None}
+    state = {"step": None, "request": None, "sql": []}
     try:
         with conn.transaction():
             answer = respond(body, conn, ai, state, run_sql)
     except Exception as e:
-        log_question(conn, body, ai, started, "errored", state["step"] or ai.step, state["request"], error=repr(e))
+        log_question(conn, body, ai, started, "errored", state["step"] or ai.step, state["request"], error=repr(e), sql=state["sql"])
         raise
     status = answer_status(state["request"], answer)
     step = "compute" if status == "couldn't verify" else None
-    answer["question_id"] = log_question(conn, body, ai, started, status, step, state["request"], answer)
+    answer["question_id"] = log_question(conn, body, ai, started, status, step, state["request"], answer, sql=state["sql"])
     return answer
 
 
@@ -287,9 +287,17 @@ def admin_question(question_id: int, conn=Depends(get_conn)):
 
 
 @admin_api.get("/data-health")
-def admin_data_health(conn=Depends(get_conn), connect=Depends(get_connect)):
-    runs = db.last_sync_runs(conn)
+def admin_data_health(connect=Depends(get_connect)):
     problem = health_problem(connect)
+    health = {"status": "error", "reason": problem} if problem else {"status": "ok"}
+    if problem == "Database error":
+        return {"health": health}
+    with connect() as conn:
+        return {**data_health_figures(conn), "health": health}
+
+
+def data_health_figures(conn):
+    runs = db.last_sync_runs(conn)
     return {
         "competitions": db.competition_health(conn, COMPETITIONS, DETAILED_FROM_SEASON),
         "last_sync": runs.get("sync"),
@@ -297,7 +305,6 @@ def admin_data_health(conn=Depends(get_conn), connect=Depends(get_connect)):
         "last_export": runs.get("export"),
         "database_bytes": db.database_bytes(conn),
         "database_limit_bytes": DATABASE_LIMIT_BYTES,
-        "health": {"status": "error", "reason": problem} if problem else {"status": "ok"},
     }
 
 
@@ -338,12 +345,14 @@ def respond(body, conn, ai, state, run_sql):
     state["step"] = "answer"
     if request.query == "none" and len(request.rephrasings or []) < 2:
         state["step"] = "compute"
-        follow_up = None
+        follow_up = {}
+        if previous and previous.query != "none":
+            follow_up["request"] = previous.model_dump()
         if body.previous_question and len(body.previous_question) <= MAX_QUESTION:
-            follow_up = {"question": body.previous_question}
+            follow_up["question"] = body.previous_question
             if body.previous_sql and len(body.previous_sql) <= MAX_PREVIOUS_SQL:
                 follow_up["sql"] = body.previous_sql
-        answer = computed_answer(conn, body.question, ai, run_sql, follow_up)
+        answer = computed_answer(conn, body.question, ai, lambda sql: state["sql"].append(sql) or run_sql(sql), follow_up)
     else:
         answer = build_answer(conn, request, body.picks)
     if "message" not in answer or "candidates" in answer:

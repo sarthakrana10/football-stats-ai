@@ -654,7 +654,7 @@ def create_login_role(conn, role, password):
 
 
 ANSWER_STATUSES = ("answered", "declined", "couldn't verify", "no data", "errored")
-NEEDS_REVIEW = "((flagged or answer_status in ('couldn''t verify', 'errored')) and verdict is null)"
+NEEDS_REVIEW = "(flagged or (answer_status in ('couldn''t verify', 'errored') and verdict is null))"
 
 
 def admin_questions(conn, status, answer_type, verdict, since, until):
@@ -721,7 +721,7 @@ def admin_overview(conn):
 
 
 def set_verdict(conn, question_id, verdict, note):
-    return conn.execute("update questions set verdict = %s, verdict_note = %s where id = %s", (verdict, note, question_id)).rowcount == 1
+    return conn.execute("update questions set verdict = %s, verdict_note = %s, flagged = false where id = %s", (verdict, note, question_id)).rowcount == 1
 
 
 def clear_flag(conn, question_id):

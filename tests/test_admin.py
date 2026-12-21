@@ -252,3 +252,11 @@ def test_a_question_with_a_verdict_no_longer_needs_review(client, conn):
     assert get(client, "/api/admin/overview").json()["needs_review"] == 1
     post(client, f"/api/admin/questions/{crash}/verdict", {"verdict": "wrong"})
     assert listed(client) == []
+
+
+def test_a_flag_raised_after_a_verdict_needs_review_again(client, conn):
+    asked = save(conn, "checked", flagged=True)
+    post(client, f"/api/admin/questions/{asked}/verdict", {"verdict": "correct"})
+    assert listed(client) == []
+    conn.execute("update questions set flagged = true where id = %s", (asked,))
+    assert listed(client) == ["checked"]
