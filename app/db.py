@@ -537,7 +537,3 @@ def record_sync_run(conn, kind, started, finished, message=None):
         (kind, started, finished, message is None, message),
     )
     conn.execute("delete from sync_runs where started < now() - interval '30 days'")
-
-
-def sync_runs(conn):
-    return conn.execute("select * from sync_runs order by started desc").fetchall()

@@ -1,8 +1,6 @@
 import os
 
-import psycopg
 from psycopg import sql
-from psycopg.rows import dict_row
 
 from app import db
 
@@ -10,10 +8,6 @@ ROLE = "stats_ai"
 VIEWS = ("player_matches_ai", "player_seasons_ai")
 TIMEOUT_MS = 5000
 ROW_LIMIT = 500
-
-
-def connect():
-    return psycopg.connect(os.environ["AI_DATABASE_URL"], prepare_threshold=None, row_factory=dict_row)
 
 
 def run(conn, query, schema="public", timeout_ms=TIMEOUT_MS, row_limit=ROW_LIMIT):

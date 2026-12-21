@@ -66,7 +66,6 @@ def unhealthy(reason):
 def health(connect=Depends(get_connect)):
     try:
         with connect() as conn:
-            conn.execute("select 1")
             synced = db.data_as_of(conn)
     except psycopg.Error:
         return unhealthy("Database error")

@@ -410,7 +410,7 @@ def test_a_match_that_keeps_failing_does_not_block_the_ones_behind_it(conn, fake
 
 def test_a_passing_sync_records_a_passed_run(conn, fake_espn):
     sync.job(conn, [], TODAY)
-    [run] = db.sync_runs(conn)
+    [run] = conn.execute("select * from sync_runs order by started desc").fetchall()
     assert run["kind"] == "sync"
     assert run["passed"] is True
     assert run["message"] is None
@@ -426,7 +426,7 @@ def test_a_failing_nightly_correction_records_a_failed_run_and_still_fails(conn,
     monkeypatch.setattr(espn, "get", failing)
     with pytest.raises(RuntimeError, match="ger.1"):
         sync.job(conn, ["correct"], TODAY)
-    [run] = db.sync_runs(conn)
+    [run] = conn.execute("select * from sync_runs order by started desc").fetchall()
     assert run["kind"] == "correct"
     assert run["passed"] is False
     assert run["message"] == "Sync failed for ger.1"
@@ -434,11 +434,11 @@ def test_a_failing_nightly_correction_records_a_failed_run_and_still_fails(conn,
 
 def test_a_load_records_a_load_run(conn, fake_espn):
     sync.job(conn, ["load", "2"], LATER)
-    assert [r["kind"] for r in db.sync_runs(conn)] == ["load"]
+    assert [r["kind"] for r in conn.execute("select * from sync_runs order by started desc").fetchall()] == ["load"]
 
 
 def test_runs_older_than_30_days_are_deleted(conn, fake_espn):
     old = datetime(2020, 1, 1, tzinfo=timezone.utc)
     db.record_sync_run(conn, "sync", old, old)
     sync.job(conn, [], TODAY)
-    assert [r["started"] > old for r in db.sync_runs(conn)] == [True]
+    assert [r["started"] > old for r in conn.execute("select * from sync_runs order by started desc").fetchall()] == [True]
