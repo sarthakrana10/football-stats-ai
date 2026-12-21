@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app import ai_db, db
+from app.sync import COMPETITIONS, DETAILED_FROM_SEASON
 from app.answer import (
     COMPUTE, FIND, MODEL, PROMPT_VERSION, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, build_answer,
     computed_answer, interpret,
@@ -24,6 +25,7 @@ from app.answer import (
 
 MAX_QUESTION = 300
 SYNC_MAX_AGE = timedelta(hours=3)
+DATABASE_LIMIT_BYTES = 500 * 1024 * 1024
 
 app = FastAPI()
 
@@ -149,18 +151,23 @@ def unhealthy(reason):
     return JSONResponse({"status": "error", "reason": reason}, status_code=503)
 
 
-@app.get("/api/health")
-def health(connect=Depends(get_connect)):
+def health_problem(connect):
     try:
         with connect() as conn:
             synced = db.data_as_of(conn)
     except psycopg.Error:
-        return unhealthy("Database error")
+        return "Database error"
     if synced is None:
-        return unhealthy("No sync has run yet")
+        return "No sync has run yet"
     if datetime.now(timezone.utc) - synced >= SYNC_MAX_AGE:
-        return unhealthy(f"Last sync was at {synced.astimezone(timezone.utc).isoformat()}, over 3 hours ago")
-    return {"status": "ok"}
+        return f"Last sync was at {synced.astimezone(timezone.utc).isoformat()}, over 3 hours ago"
+    return None
+
+
+@app.get("/api/health")
+def health(connect=Depends(get_connect)):
+    problem = health_problem(connect)
+    return unhealthy(problem) if problem else {"status": "ok"}
 
 
 @app.get("/api/examples")
@@ -274,6 +281,47 @@ def admin_question(question_id: int, conn=Depends(get_conn)):
     if not row:
         raise HTTPException(404, "Unknown question")
     return row
+
+
+@admin_api.get("/data-health")
+def admin_data_health(conn=Depends(get_conn), connect=Depends(get_connect)):
+    runs = db.last_sync_runs(conn)
+    problem = health_problem(connect)
+    return {
+        "competitions": db.competition_health(conn, COMPETITIONS, DETAILED_FROM_SEASON),
+        "last_sync": runs.get("sync"),
+        "last_correction": runs.get("correct"),
+        "last_export": runs.get("export"),
+        "database_bytes": db.database_bytes(conn),
+        "database_limit_bytes": DATABASE_LIMIT_BYTES,
+        "health": {"status": "error", "reason": problem} if problem else {"status": "ok"},
+    }
+
+
+@admin_api.get("/overview")
+def admin_overview(conn=Depends(get_conn)):
+    return db.admin_overview(conn)
+
+
+class VerdictBody(BaseModel):
+    verdict: Literal["correct", "wrong"]
+    note: str | None = None
+
+
+@admin_api.post("/questions/{question_id}/verdict")
+def set_verdict(question_id: int, body: VerdictBody, conn=Depends(get_conn)):
+    with conn.transaction():
+        if not db.set_verdict(conn, question_id, body.verdict, (body.note or "").strip() or None):
+            raise HTTPException(404, "Unknown question")
+    return {"status": "ok"}
+
+
+@admin_api.post("/questions/{question_id}/clear-flag")
+def clear_flag(question_id: int, conn=Depends(get_conn)):
+    with conn.transaction():
+        if not db.clear_flag(conn, question_id):
+            raise HTTPException(404, "Unknown question")
+    return {"status": "ok"}
 
 
 app.include_router(admin_api)
