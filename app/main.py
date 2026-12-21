@@ -59,7 +59,8 @@ class RecordingAI:
         tokens = {
             "input": usage.input_tokens,
             "output": usage.output_tokens,
-            "cached": usage.cache_read_input_tokens or 0,
+            "cached": getattr(usage, "cache_read_input_tokens", 0) or 0,
+            "cache_write": getattr(usage, "cache_creation_input_tokens", 0) or 0,
         }
         self.calls.append({
             "step": "interpret" if kwargs["system"] == INTERPRET else "summarize",

@@ -52,12 +52,11 @@ export default function App() {
   }
 
   function flag(id: number) {
-    setFlagged(id)
     fetch('/api/feedback', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ question_id: id }),
-    }).catch(() => {})
+    }).then((res) => { if (res.ok) setFlagged(id) }).catch(() => {})
   }
 
   function choose(slot: string, id: string) {

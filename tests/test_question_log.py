@@ -25,7 +25,7 @@ class StandInAI:
     def create(self, **kwargs):
         if kwargs["system"] == answer.INTERPRET:
             text = json.dumps(QUESTIONS[kwargs["messages"][0]["content"]])
-            usage = SimpleNamespace(input_tokens=1000, output_tokens=100, cache_read_input_tokens=2000)
+            usage = SimpleNamespace(input_tokens=1000, output_tokens=100, cache_read_input_tokens=2000, cache_creation_input_tokens=4000)
         else:
             if self.fail_summary:
                 raise RuntimeError("AI is down")
@@ -67,11 +67,11 @@ def test_an_answered_question_is_logged_with_its_tokens_and_cost(ask, conn):
     assert row["verdict"] is None and row["flagged"] is False and row["from_preview"] is False
     assert row["model"] == answer.MODEL
     assert (row["input_tokens"], row["output_tokens"], row["cached_tokens"]) == (1500, 140, 2000)
-    assert row["cost_usd"] == Decimal("0.000240")
+    assert row["cost_usd"] == Decimal("0.000740")
     assert row["time_taken_ms"] >= 0
     assert row["prompt_version"]
     assert [c["step"] for c in row["trace"]["calls"]] == ["interpret", "summarize"]
-    assert row["trace"]["calls"][0]["cost_usd"] == 0.00017
+    assert row["trace"]["calls"][0]["cost_usd"] == 0.00067
     assert row["trace"]["request"]["player"] == "Haaland"
     assert row["trace"]["answer"]["headline"] == body["headline"]
 
@@ -117,6 +117,13 @@ def test_thumbs_down_flags_the_question_without_setting_a_verdict(ask, conn):
     response = TestClient(app).post("/api/feedback", json={"question_id": asked})
     assert response.status_code == 200
     assert [(r["flagged"], r["verdict"]) for r in logged(conn)] == [(False, None), (True, None)]
+
+
+def test_thumbs_down_on_a_question_older_than_a_day_is_refused(ask, conn):
+    asked = ask("Haaland goals last 5").json()["question_id"]
+    conn.execute("update questions set asked_at = now() - interval '2 days' where id = %s", (asked,))
+    assert TestClient(app).post("/api/feedback", json={"question_id": asked}).status_code == 404
+    assert [r["flagged"] for r in logged(conn)] == [False]
 
 
 def test_thumbs_down_on_an_unknown_question_is_refused(ask, conn):

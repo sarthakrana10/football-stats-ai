@@ -497,6 +497,15 @@ def test_nightly_correction_fails_with_the_amount_after_the_rest_of_its_work(con
     assert run["passed"] is False and run["message"] == "Spend yesterday: $1.40"
 
 
+def test_spend_is_reported_even_when_reconciliation_fails(conn, fake_espn, monkeypatch):
+    def differences(conn):
+        raise RuntimeError("Reconciliation found differences:\neng.1: Arsenal 30 v 31")
+    monkeypatch.setattr(sync, "reconcile_all", differences)
+    ask_logged(conn, 1, cost_usd=1.4)
+    with pytest.raises(RuntimeError, match=r"Arsenal 30 v 31\nSpend yesterday: \$1\.40$"):
+        sync.job(conn, ["correct"], TODAY)
+
+
 def test_preview_questions_do_not_count_towards_spend(conn, fake_espn, monkeypatch):
     monkeypatch.setattr(sync, "reconcile_all", lambda conn: None)
     ask_logged(conn, 1, cost_usd=0.9)

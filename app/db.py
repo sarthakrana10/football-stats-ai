@@ -587,4 +587,4 @@ def prune_questions(conn):
 
 
 def flag_question(conn, question_id):
-    return conn.execute("update questions set flagged = true where id = %s", (question_id,)).rowcount == 1
+    return conn.execute("update questions set flagged = true where id = %s and asked_at > now() - interval '1 day'", (question_id,)).rowcount == 1

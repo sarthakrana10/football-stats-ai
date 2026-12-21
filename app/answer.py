@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict
 from app import db
 
 MODEL = "anthropic:claude@haiku-5.5"
-USD_PER_MILLION_TOKENS = {"input": 0.10, "output": 0.50, "cached": 0.01}
+USD_PER_MILLION_TOKENS = {"input": 0.10, "output": 0.50, "cached": 0.01, "cache_write": 0.125}
 
 COMPETITIONS = {
     "eng.1": "Premier League",

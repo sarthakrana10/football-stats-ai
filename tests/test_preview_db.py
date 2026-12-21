@@ -78,6 +78,12 @@ def test_preview_can_ask_and_its_question_is_marked(client, schema):
     assert row["from_preview"] is True
 
 
+def test_preview_can_flag_its_answer(client):
+    body = client.post("/api/ask", json={"question": "Haaland goals last 5"},
+                       headers={"x-forwarded-for": "203.0.113.8"}).json()
+    assert client.post("/api/feedback", json={"question_id": body["question_id"]}).status_code == 200
+
+
 def test_preview_can_read_examples_and_health(client):
     assert client.get("/api/examples").json()[0]["question"] == "Haaland goals last 5"
     assert client.get("/api/health").json() == {"status": "ok"}
@@ -92,6 +98,8 @@ def test_preview_can_read_examples_and_health(client):
     "truncate asks",
     "insert into examples values (99, 'q', '{}')",
     "create table nope (id int)",
+    "select trace from questions",
+    "select * from sync_runs",
 ])
 def test_preview_cannot_change_anything_else(preview, statement):
     with pytest.raises(psycopg.errors.InsufficientPrivilege):

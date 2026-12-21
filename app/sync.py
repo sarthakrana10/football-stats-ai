@@ -73,10 +73,16 @@ def run_all(conn, today, nightly=False):
     db.mark_synced(conn)
     answer.compute_examples(conn)
     if nightly:
-        reconcile_all(conn)
+        problems = []
+        try:
+            reconcile_all(conn)
+        except RuntimeError as e:
+            problems.append(str(e))
         spend = db.spend_yesterday(conn)
         if spend > MAX_DAILY_SPEND_USD:
-            raise RuntimeError(f"Spend yesterday: ${spend:.2f}")
+            problems.append(f"Spend yesterday: ${spend:.2f}")
+        if problems:
+            raise RuntimeError("\n".join(problems))
 
 
 def reconcile_all(conn):
