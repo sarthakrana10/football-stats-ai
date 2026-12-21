@@ -587,6 +587,11 @@ def prune_questions(conn):
     )
 
 
+def export_tables(conn):
+    tables = ["questions"] + (["test_runs"] if conn.execute("select to_regclass('test_runs')").fetchone()["to_regclass"] else [])
+    return {t: conn.execute(sql.SQL("select * from {}").format(sql.Identifier(t))).fetchall() for t in tables}
+
+
 def flag_question(conn, question_id):
     return conn.execute("update questions set flagged = true where id = %s and asked_at > now() - interval '1 day'", (question_id,)).rowcount == 1
 
