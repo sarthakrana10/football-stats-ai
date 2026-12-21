@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import re
 from datetime import date, timezone
 from typing import Literal
@@ -9,7 +10,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app import db
 
-MODEL = "claude-haiku-5-5"
+MODEL = "anthropic:claude@haiku-5.5"
 USD_PER_MILLION_TOKENS = {"input": 0.10, "output": 0.50, "cached": 0.01}
 
 COMPETITIONS = {
@@ -139,6 +140,10 @@ def season_name(season):
     return f"{season}/{(season + 1) % 100:02d}"
 
 
+def ai_client():
+    return anthropic.Anthropic(auth_token=os.environ["RUNWARE_API_KEY"], base_url="https://api.runware.ai")
+
+
 def season_label(season, current):
     label = season_name(season)
     finished = season < current or today() >= date(season + 1, 7, 1)
@@ -146,7 +151,7 @@ def season_label(season, current):
 
 
 def interpret(question, client=None, previous=None):
-    client = client or anthropic.Anthropic()
+    client = client or ai_client()
     content = question
     if previous and previous.question_type != "unsupported":
         content = json.dumps({"previous_request": previous.model_dump(), "question": question})
@@ -602,7 +607,7 @@ def numbers_in(text):
 
 
 def summarize(request, answer, client=None):
-    client = client or anthropic.Anthropic()
+    client = client or ai_client()
     proof = [{k: v for k, v in r.items() if k != "url"} for r in answer["proof"]]
     data = json.dumps({"request": request.model_dump(exclude={"player", "team", "opponent"}), "headline": answer["headline"], "proof": proof})
     response = client.messages.create(

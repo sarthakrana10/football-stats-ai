@@ -370,3 +370,30 @@ def test_comparison_needs_two_different_players(ask):
 
 def test_comparison_player_not_found(ask):
     assert "No player called" in ask("Haaland v nobody")["message"]
+
+
+def test_ai_client_goes_to_runware_with_the_runware_key(monkeypatch):
+    monkeypatch.setenv("RUNWARE_API_KEY", "rw-test-key")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    client = get_client()
+    assert str(client.base_url).rstrip("/") == "https://api.runware.ai"
+    assert client.auth_headers == {"Authorization": "Bearer rw-test-key"}
+
+
+def test_both_ai_calls_use_the_runware_haiku_model(conn):
+    models = []
+
+    class RecordingAI(StandInAI):
+        def create(self, **kwargs):
+            models.append(kwargs["model"])
+            return super().create(**kwargs)
+
+    conn.execute("savepoint models")
+    app.dependency_overrides[get_conn] = lambda: conn
+    app.dependency_overrides[get_client] = lambda: RecordingAI("A fine run of form.")
+    try:
+        TestClient(app).post("/api/ask", json={"question": "Haaland goals last 5"}, headers={"x-forwarded-for": "203.0.113.9"})
+    finally:
+        app.dependency_overrides.clear()
+        conn.execute("rollback to savepoint models")
+    assert models == ["anthropic:claude@haiku-5.5", "anthropic:claude@haiku-5.5"]

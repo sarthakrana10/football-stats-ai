@@ -4,7 +4,6 @@ import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import anthropic
 import psycopg
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -12,7 +11,8 @@ from pydantic import BaseModel, Field
 
 from app import db
 from app.answer import (
-    INTERPRET, MODEL, PROMPT_VERSION, USD_PER_MILLION_TOKENS, Request as AnswerRequest, build_answer, interpret, summarize,
+    INTERPRET, MODEL, PROMPT_VERSION, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, build_answer, interpret,
+    summarize,
 )
 
 MAX_QUESTION = 300
@@ -39,7 +39,7 @@ def get_connect():
 
 
 def get_client():
-    return anthropic.Anthropic()
+    return ai_client()
 
 
 class RecordingAI:
