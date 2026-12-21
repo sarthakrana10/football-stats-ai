@@ -46,19 +46,16 @@ export default function Overview({ load }: { load: (path: string) => Promise<Dat
         ))}
       </div>
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 160 }}>
-        {data.days.map((d) => (
-          <div
-            key={d.day}
-            role="img"
-            aria-label={`${d.day}: ${Object.keys(STATUSES).map((s) => `${d[s]} ${s}`).join(', ')}`}
-            title={`${d.day}: ${Object.keys(STATUSES).map((s) => `${d[s]} ${s}`).join(', ')}`}
-            style={{ flex: 1, display: 'flex', flexDirection: 'column-reverse', height: '100%' }}
-          >
-            {Object.entries(STATUSES).map(([s, color]) => (
-              <div key={s} style={{ height: `${(100 * d[s]) / most}%`, background: color }} />
-            ))}
-          </div>
-        ))}
+        {data.days.map((d) => {
+          const label = `${d.day}: ${Object.keys(STATUSES).map((s) => `${d[s]} ${s}`).join(', ')}`
+          return (
+            <div key={d.day} role="img" aria-label={label} title={label} style={{ flex: 1, display: 'flex', flexDirection: 'column-reverse', height: '100%' }}>
+              {Object.entries(STATUSES).map(([s, color]) => (
+                <div key={s} style={{ height: `${(100 * d[s]) / most}%`, background: color }} />
+              ))}
+            </div>
+          )
+        })}
       </div>
       <p className="source">{data.days[0]?.day} to {data.days.at(-1)?.day} (UTC)</p>
     </>
