@@ -571,6 +571,13 @@ def save_question(conn, row):
     return conn.execute(f"insert into questions ({columns}) values ({values}) returning id", row).fetchone()["id"]
 
 
+def spend_yesterday(conn):
+    return conn.execute(
+        """select coalesce(sum(cost_usd), 0) as spend from questions
+           where not from_preview and (asked_at at time zone 'utc')::date = (now() at time zone 'utc')::date - 1"""
+    ).fetchone()["spend"]
+
+
 def prune_questions(conn):
     conn.execute("delete from questions where asked_at < now() - interval '90 days'")
     conn.execute(

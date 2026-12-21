@@ -470,3 +470,35 @@ def test_hourly_sync_leaves_the_question_log_alone(conn, fake_espn):
     old = ask_logged(conn, 91)
     sync.job(conn, [], TODAY)
     assert [r["id"] for r in conn.execute("select id from questions")] == [old]
+
+
+def test_nightly_correction_passes_when_yesterdays_spend_is_a_dollar_or_less(conn, fake_espn, monkeypatch):
+    monkeypatch.setattr(sync, "reconcile_all", lambda conn: None)
+    ask_logged(conn, 1, cost_usd=0.6)
+    ask_logged(conn, 1, cost_usd=0.4)
+    ask_logged(conn, 0, cost_usd=5)
+    ask_logged(conn, 2, cost_usd=5)
+    sync.job(conn, ["correct"], TODAY)
+    [run] = conn.execute("select * from sync_runs").fetchall()
+    assert run["passed"] is True
+
+
+def test_nightly_correction_fails_with_the_amount_after_the_rest_of_its_work(conn, fake_espn, monkeypatch):
+    reconciled = []
+    monkeypatch.setattr(sync, "reconcile_all", reconciled.append)
+    ask_logged(conn, 1, cost_usd=0.9)
+    ask_logged(conn, 1, cost_usd=0.5)
+    old = ask_logged(conn, 91)
+    with pytest.raises(RuntimeError, match=r"^Spend yesterday: \$1\.40$"):
+        sync.job(conn, ["correct"], TODAY)
+    assert reconciled == [conn]
+    assert old not in [r["id"] for r in conn.execute("select id from questions")]
+    [run] = conn.execute("select * from sync_runs").fetchall()
+    assert run["passed"] is False and run["message"] == "Spend yesterday: $1.40"
+
+
+def test_preview_questions_do_not_count_towards_spend(conn, fake_espn, monkeypatch):
+    monkeypatch.setattr(sync, "reconcile_all", lambda conn: None)
+    ask_logged(conn, 1, cost_usd=0.9)
+    ask_logged(conn, 1, cost_usd=5, from_preview=True)
+    sync.job(conn, ["correct"], TODAY)

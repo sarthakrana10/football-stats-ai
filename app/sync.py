@@ -9,6 +9,7 @@ RECENT_DAYS = 45
 CORRECTION_DAYS = 7
 DETAILED_FROM_SEASON = 2026
 DETAILED_MATCHES_PER_RUN = 3
+MAX_DAILY_SPEND_USD = 1
 COMPETITIONS = ["eng.1", "esp.1", "ger.1", "ita.1", "fra.1", "uefa.champions"]
 
 
@@ -73,6 +74,9 @@ def run_all(conn, today, nightly=False):
     answer.compute_examples(conn)
     if nightly:
         reconcile_all(conn)
+        spend = db.spend_yesterday(conn)
+        if spend > MAX_DAILY_SPEND_USD:
+            raise RuntimeError(f"Spend yesterday: ${spend:.2f}")
 
 
 def reconcile_all(conn):
