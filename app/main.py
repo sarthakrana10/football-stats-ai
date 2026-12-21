@@ -352,7 +352,7 @@ def respond(body, conn, ai, state, run_sql):
             follow_up["question"] = body.previous_question
             if body.previous_sql and len(body.previous_sql) <= MAX_PREVIOUS_SQL:
                 follow_up["sql"] = body.previous_sql
-        answer = computed_answer(conn, body.question, ai, lambda sql: state["sql"].append(sql) or run_sql(sql), follow_up)
+        answer = computed_answer(conn, body.question, ai, lambda sql: state["sql"].append(sql) or run_sql(sql), follow_up, request._found)
     else:
         answer = build_answer(conn, request, body.picks)
     if "message" not in answer or "candidates" in answer:

@@ -35,6 +35,7 @@ QUESTIONS = {
     "Most goals in 2019/20": [{"sql": TOP_SCORER, "headline": "Most goals in 2019/20: {1.player}"}, GOOD],
     "Season as text": [{"sql": "select player, season::text as season, null::int as x, true as y, array[1.5] as z from player_seasons_ai where goals = 4 union all select 'A', '2026', 1, false, null union all select 'B', '2026', 2, null, array[2.5]", "headline": "{1.player}"}],
     "Broken reply": [{}],
+    "Only away games?": [{"sql": TOP_SCORER, "headline": "{1.player} in his last 5 games: {1.goals}"}, GOOD],
     "Top scorer by season": [{"sql": TOP_SCORER.replace("player, goals", "player, season"), "headline": "{1.player} leads in {1.season}"}],
 }
 
@@ -155,7 +156,7 @@ def test_a_failed_check_is_retried_with_the_problem_stated(ask, ai, question, pr
     assert body["headline"] == "Erling Haaland has the most Premier League goals this season: 4"
     first, retry = computes(ai)
     assert ai.efforts == ["low", "low", "low", "medium"]
-    assert first == {"question": question}
+    assert first == {"question": question, "current_season": 2026}
     assert problem in retry["problem"]
 
 
@@ -182,7 +183,7 @@ def test_a_failed_connection_to_the_ai_database_is_logged_as_errored_without_a_r
     finally:
         app.dependency_overrides.clear()
     assert response.status_code == 500
-    assert computes(ai) == [{"question": "Most Premier League goals this season"}]
+    assert computes(ai) == [{"question": "Most Premier League goals this season", "current_season": 2026}]
     row = conn.execute("select * from questions order by id desc limit 1").fetchone()
     assert (row["answer_status"], row["failed_step"]) == ("errored", "compute")
     assert "secret" not in json.dumps(row["trace"])
@@ -197,6 +198,7 @@ def test_a_follow_up_reaching_computed_gets_the_previous_question_and_its_sql(as
     }, headers={"x-forwarded-for": "203.0.113.20"})
     assert computes(ai)[0] == {
         "question": "Most Premier League goals this season",
+        "current_season": 2026,
         "follow_up_of": {"question": "Most Premier League assists this season", "sql": "select player, assists from player_seasons_ai"},
     }
 
@@ -210,7 +212,7 @@ def test_an_oversized_previous_question_or_sql_is_not_sent(ask, ai):
     ask.client.post("/api/ask", json={
         "question": "Most Premier League goals this season", "previous_question": "x" * 1000, "previous_sql": "y" * 5000,
     }, headers={"x-forwarded-for": "203.0.113.20"})
-    assert computes(ai)[0] == {"question": "Most Premier League goals this season"}
+    assert computes(ai)[0] == {"question": "Most Premier League goals this season", "current_season": 2026}
 
 
 def test_a_retry_that_switches_to_a_covered_season_says_which_season_it_used(ask):
@@ -250,3 +252,14 @@ def test_a_malformed_ai_reply_is_logged_as_errored(ask, conn):
         ask("Broken reply")
     row = conn.execute("select * from questions order by id desc limit 1").fetchone()
     assert (row["question"], row["answer_status"], row["trace"]["sql"]) == ("Broken reply", "errored", None)
+
+
+def test_a_follow_up_headline_may_repeat_last_n_from_the_previous_question(ask, ai):
+    ask.client.post("/api/ask", json={"question": "Only away games?", "previous_question": "Haaland's goals in his last 5 games"}, headers={"x-forwarded-for": "203.0.113.20"})
+    assert len(computes(ai)) == 1
+
+
+def test_the_sql_writer_gets_the_players_the_question_names(ask, ai):
+    ai.requests = lambda question, previous: {**NONE, "player": "Haaland", "computed": [GOOD]}
+    ask("Haaland's goals in away games")
+    assert computes(ai)[0]["found"] == {"players": {"Haaland": ["Erling Haaland (Manchester City)"]}}

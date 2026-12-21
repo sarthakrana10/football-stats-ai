@@ -8,7 +8,7 @@ from typing import Literal
 
 import anthropic
 import psycopg
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from app import db
 
@@ -66,6 +66,7 @@ class Request(BaseModel):
     competition: Literal[tuple(COMPETITIONS)] | None
     limit: int | None
     rephrasings: list[str] | None = Field(None, exclude=True)
+    _found: dict = PrivateAttr(default_factory=dict)
 
 
 FIND = """You list the players and teams a football stats question names, as JSON: "players" and "teams", each name exactly as written.
@@ -124,9 +125,9 @@ player_comparison: two players' goals, assists, or goals and assists this season
 
 opponent is null for every other query.
 
-If no Verified query fits, the question asks for something a query's blanks can't express (such as "away games only", "against top 6 teams" or "since January"), or the question names more than two players, the query is "none" with every blank null.
+If no Verified query fits, the question asks for something a query's blanks can't express (such as "away games only", "against top 6 teams" or "since January"), or the question names more than two players, the query is "none" with every blank null. "rephrasings" is null too: a question match records could answer, such as "Haaland's goals in away games this season" or "Who has the most goals across all seasons?", is never an opinion, even when no Verified query fits it.
 
-If the question asks for an opinion rather than a number, such as "Who is the most underrated player?" or "Who is the most important player at Arsenal?", the query is "none" and "rephrasings" lists exactly two questions that ask for a number one of the Verified queries can measure, such as "Top 10 players by assists in the Premier League". For every other question "rephrasings" is null.
+Only if the question asks for an opinion or a prediction, such as "Who is the most underrated player?", "Who is the most important player at Arsenal?" or "Who will win the league?", the query is "none" and "rephrasings" lists exactly two questions that ask for a number one of the Verified queries can measure, such as "Top 10 players by assists in the Premier League". For every other question "rephrasings" is null.
 
 If there is a "previous_request", the question may be a follow-up to it, such as "And assists?" or "Compare him with Saka". Keep the previous request's player, team, competition and games unless the question changes them, and pick the query that fits. "him" and "them" refer to the previous request's player or team. If the question stands on its own, ignore the previous request."""
 
@@ -135,7 +136,11 @@ COMPUTE = f"""You answer a football stats question that no Verified query fits b
 The query may read only these two views:
 player_matches_ai: one row per player per match. Columns: player_id, player, team_id, team, match_id, competition, season, match_date, at_home, opponent, goals_for, goals_against, started, {", ".join(db.MATCH_STATS)}.
 player_seasons_ai: one row per player per competition per season. Columns: player_id, player, team_id, team, competition, season, apps, starts, detailed_apps, team_matches, {", ".join(db.MATCH_STATS)}, {", ".join(f"{c}_per90" for c in db.PER90)}, {", ".join(db.RATIOS)}, {", ".join(db.QUALIFIED)}.
-competition is one of {json.dumps(COMPETITIONS)} (code to name), written as the code. season is the year a season starts: 2026 is 2026/27. If the question names no season, use the latest one in the data. Players are stored by full name, such as "Erling Haaland", so match a name with ilike. Detailed stats such as minutes, xg and shots are null where they were not recorded; never count null as zero.
+competition is one of {json.dumps(COMPETITIONS)} (code to name), written as the code. season is the year a season starts: 2026 is 2026/27. The message's "current_season" is this season, so last season is one less. If the question names no season, use the current one. Write the season as a number, never look it up with max(season).
+
+The message's "found" lists, for each name in the question, the players (with their club in brackets) and teams it matches in the data. Filter on those full names exactly, without the club, such as player = 'Erling Haaland'. If a name matches several players, return a row for each. For a player not in "found", match the full name with ilike.
+
+ Detailed stats such as minutes, xg and shots are null where they were not recorded; never count null as zero.
 
 "headline" is one sentence that answers the question. Never type a number in it: quote every value from the rows as {{row.column}}, such as {{1.goals}} for the goals column of the first row.
 
@@ -158,10 +163,14 @@ PLACEHOLDER = re.compile(r"\{(\d+)\.(\w+)\}")
 REPEATABLE = re.compile(r"\b(?:top|last|first) \w+\b|\b20\d\d(?:/\d\d)?\b", re.I)
 
 
-def computed_answer(conn, question, client, run_sql, follow_up=None):
-    context = {"follow_up_of": follow_up} if follow_up else {}
-    sent = {"question": question, **context}
+def computed_answer(conn, question, client, run_sql, follow_up=None, found=None):
     current = db.current_season(conn)
+    context = {"current_season": current}
+    if found:
+        context["found"] = found
+    if follow_up:
+        context["follow_up_of"] = follow_up
+    sent = {"question": question, **context}
     covered = range(current - 4, current + 1)
     outside = []
     for effort in ("low", "medium"):
@@ -172,7 +181,7 @@ def computed_answer(conn, question, client, run_sql, follow_up=None):
             problem = f"The query failed: {str(e).splitlines()[0]}. Write one SELECT that reads only player_matches_ai and player_seasons_ai."
         else:
             seasons = seasons_in(reply, rows)
-            problem = check_computed(reply, rows, question, seasons, covered)
+            problem = check_computed(reply, rows, f"{question} {(follow_up or {}).get('question', '')}", seasons, covered)
             if not problem:
                 rows = [{k: quoted(v) if k == "season" or v is None else v for k, v in r.items()} for r in rows]
                 headline = PLACEHOLDER.sub(lambda m: str(rows[int(m[1]) - 1][m[2]]), reply.headline)
@@ -309,7 +318,9 @@ def interpret(conn, question, client=None, previous=None):
         "players": {n: [player_label(c) for c in db.find_players(conn, n)[:5]] for n in names.players[:4]},
         "teams": {n: [c["name"] for c in db.find_teams(conn, n)[:5]] for n in names.teams[:4]},
     }
-    return ask_ai(client, PICK, json.dumps(sent), Request)
+    request = ask_ai(client, PICK, json.dumps(sent), Request)
+    request._found = {k: v for k, v in sent["found"].items() if v}
+    return request
 
 
 def choose(conn, kind, name, picks, slot):
