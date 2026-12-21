@@ -192,3 +192,49 @@ def test_the_overview_shows_the_tiles_and_chart_without_preview_rows(client, con
 
 def test_the_overview_needs_sign_in(client):
     assert get(client, "/api/admin/overview", auth="").status_code == 401
+
+
+def post(client, path, json=None, auth=None):
+    return client.post(path, json=json, headers={"authorization": f"Bearer {auth if auth is not None else token()}"})
+
+
+@pytest.mark.parametrize("verdict", ["correct", "wrong"])
+def test_the_owner_sets_a_verdict_with_a_note(client, conn, verdict):
+    asked = save(conn, "Haaland goals last 5")
+    assert post(client, f"/api/admin/questions/{asked}/verdict", {"verdict": verdict, "note": "checked ESPN"}).status_code == 200
+    body = get(client, f"/api/admin/questions/{asked}").json()
+    assert (body["verdict"], body["verdict_note"]) == (verdict, "checked ESPN")
+    assert listed(client, status="all", verdict=verdict) == ["Haaland goals last 5"]
+
+
+def test_a_verdict_note_is_optional(client, conn):
+    asked = save(conn, "Haaland goals last 5")
+    assert post(client, f"/api/admin/questions/{asked}/verdict", {"verdict": "wrong"}).status_code == 200
+    body = get(client, f"/api/admin/questions/{asked}").json()
+    assert (body["verdict"], body["verdict_note"]) == ("wrong", None)
+
+
+def test_clear_flag_removes_it_from_needs_review(client, conn):
+    asked = save(conn, "flagged one", flagged=True)
+    assert listed(client) == ["flagged one"]
+    assert post(client, f"/api/admin/questions/{asked}/clear-flag").status_code == 200
+    assert listed(client) == []
+    assert get(client, f"/api/admin/questions/{asked}").json()["flagged"] is False
+
+
+def test_actions_on_an_unknown_question_are_not_found(client):
+    assert post(client, "/api/admin/questions/999999/verdict", {"verdict": "correct"}).status_code == 404
+    assert post(client, "/api/admin/questions/999999/clear-flag").status_code == 404
+
+
+def test_only_the_owner_can_act(client, conn):
+    asked = save(conn, "flagged one", flagged=True)
+    for path, body in ((f"/api/admin/questions/{asked}/verdict", {"verdict": "correct"}), (f"/api/admin/questions/{asked}/clear-flag", None)):
+        assert post(client, path, body, auth=token(email="someone@example.com")).status_code == 401
+    row = get(client, f"/api/admin/questions/{asked}").json()
+    assert (row["verdict"], row["flagged"]) == (None, True)
+
+
+def test_a_verdict_must_be_correct_or_wrong(client, conn):
+    asked = save(conn, "q")
+    assert post(client, f"/api/admin/questions/{asked}/verdict", {"verdict": "maybe"}).status_code == 422
