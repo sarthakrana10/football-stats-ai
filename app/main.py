@@ -290,6 +290,27 @@ def admin_data_health(conn=Depends(get_conn), connect=Depends(get_connect)):
     }
 
 
+class VerdictBody(BaseModel):
+    verdict: Literal["correct", "wrong"]
+    note: str | None = None
+
+
+@admin_api.post("/questions/{question_id}/verdict")
+def set_verdict(question_id: int, body: VerdictBody, conn=Depends(get_conn)):
+    with conn.transaction():
+        if not db.set_verdict(conn, question_id, body.verdict, (body.note or "").strip() or None):
+            raise HTTPException(404, "Unknown question")
+    return {"status": "ok"}
+
+
+@admin_api.post("/questions/{question_id}/clear-flag")
+def clear_flag(question_id: int, conn=Depends(get_conn)):
+    with conn.transaction():
+        if not db.clear_flag(conn, question_id):
+            raise HTTPException(404, "Unknown question")
+    return {"status": "ok"}
+
+
 app.include_router(admin_api)
 
 

@@ -15,6 +15,7 @@ type Call = { step: string; model: string; input_tokens: number; output_tokens: 
 
 type Detail = Question & {
   failed_step: string | null
+  verdict_note: string | null
   trace: {
     calls: Call[]
     request: Record<string, unknown> | null
@@ -39,8 +40,9 @@ function signedIn() {
   return sessionStorage.getItem('admin_token') ?? ''
 }
 
-function api(path: string, token: string) {
-  return fetch(path, { headers: { Authorization: `Bearer ${token}` } })
+function api(path: string, token: string, body?: unknown) {
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+  return fetch(path, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) })
 }
 
 function jsonBlock(value: unknown) {
@@ -54,6 +56,7 @@ export default function Admin() {
   const [filters, setFilters] = useState<Record<string, string>>({ status: 'needs review', type: '', verdict: '', since: '', until: '' })
   const [questions, setQuestions] = useState<Question[]>([])
   const [detail, setDetail] = useState<Detail | null>(null)
+  const [note, setNote] = useState('')
 
   function read(response: Response) {
     if (response.status === 401) {
@@ -69,6 +72,28 @@ export default function Admin() {
     if (!token) return
     api(`/api/admin/questions?${query}`, token).then(read).then((rows) => rows && setQuestions(rows)).catch(() => {})
   }, [token, query])
+
+  function open(id: number) {
+    api(`/api/admin/questions/${id}`, token).then(read).then((row) => {
+      if (!row) return
+      setDetail(row)
+      setNote(row.verdict_note ?? '')
+    }).catch(() => {})
+  }
+
+  function act(action: string, body: unknown = {}) {
+    if (!detail) return
+    api(`/api/admin/questions/${detail.id}/${action}`, token, body).then(read).then((ok) => {
+      if (ok) open(detail.id)
+      else setNotice("That didn't save. Try again.")
+    }).catch(() => setNotice("That didn't save. Try again."))
+  }
+
+  function copyForTestSet() {
+    if (!detail) return
+    const text = JSON.stringify({ question: detail.question, answer: detail.trace?.answer ?? null }, null, 2)
+    navigator.clipboard.writeText(text).then(() => setNotice('Copied for the test set.'), () => setNotice("Couldn't copy."))
+  }
 
   async function signIn(event: FormEvent) {
     event.preventDefault()
@@ -100,7 +125,7 @@ export default function Admin() {
     const answer = detail.trace?.answer
     return (
       <main>
-        <button type="button" className="link" onClick={() => setDetail(null)}>Back to questions</button>
+        <button type="button" className="link" onClick={() => { setDetail(null); setNotice('') }}>Back to questions</button>
         <article>
           <h2>{detail.question}</h2>
           <p className="source">
@@ -108,6 +133,18 @@ export default function Admin() {
             {detail.failed_step && ` at ${detail.failed_step}`} · {detail.answer_type ?? 'no type'} · {detail.verdict ?? 'no verdict'}
             {detail.flagged && ' · flagged'} · ${detail.cost_usd}
           </p>
+          {detail.verdict_note && <p>Note: {detail.verdict_note}</p>}
+          <label htmlFor="note">Note (optional)</label>
+          <div className="ask">
+            <input id="note" value={note} onChange={(event) => setNote(event.target.value)} />
+            <button type="button" onClick={() => act('verdict', { verdict: 'correct', note })}>Correct</button>
+            <button type="button" onClick={() => act('verdict', { verdict: 'wrong', note })}>Wrong</button>
+          </div>
+          <p>
+            {detail.flagged && <button type="button" onClick={() => act('clear-flag')}>Clear flag</button>}{' '}
+            <button type="button" onClick={copyForTestSet}>Copy for test set</button>
+          </p>
+          {notice && <p className="message" role="status">{notice}</p>}
           {!detail.trace && <p>The trace has been removed.</p>}
           {typeof answer?.read_as === 'string' && <p>Read as: {answer.read_as}</p>}
           <h3>Answer as shown</h3>
@@ -169,7 +206,7 @@ export default function Admin() {
               <tr key={q.id}>
                 <td>{new Date(q.asked_at).toLocaleString()}</td>
                 <td>
-                  <button type="button" className="link" onClick={() => api(`/api/admin/questions/${q.id}`, token).then(read).then((row) => row && setDetail(row)).catch(() => {})}>
+                  <button type="button" className="link" onClick={() => open(q.id)}>
                     {q.question}
                   </button>
                 </td>
