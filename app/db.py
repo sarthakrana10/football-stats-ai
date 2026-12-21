@@ -19,7 +19,17 @@ create table if not exists examples (
 );
 """
 
-TABLES = ASKS + EXAMPLES + """
+SYNC_RUNS = """
+create table if not exists sync_runs (
+    kind text not null,
+    started timestamptz not null,
+    finished timestamptz not null,
+    passed boolean not null,
+    message text
+);
+"""
+
+TABLES = ASKS + EXAMPLES + SYNC_RUNS + """
 create table if not exists teams (id text primary key, name text not null);
 create table if not exists players (id text primary key, name text not null);
 create table if not exists matches (
@@ -519,3 +529,15 @@ def save_examples(conn, examples):
 
 def examples(conn):
     return conn.execute("select question, answer from examples order by position").fetchall()
+
+
+def record_sync_run(conn, kind, started, finished, message=None):
+    conn.execute(
+        "insert into sync_runs values (%s, %s, %s, %s, %s)",
+        (kind, started, finished, message is None, message),
+    )
+    conn.execute("delete from sync_runs where started < now() - interval '30 days'")
+
+
+def sync_runs(conn):
+    return conn.execute("select * from sync_runs order by started desc").fetchall()
