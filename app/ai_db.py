@@ -23,11 +23,8 @@ def run(conn, query, schema="public", timeout_ms=TIMEOUT_MS, row_limit=ROW_LIMIT
 
 def create_role(conn, password):
     role = sql.Identifier(ROLE)
+    db.create_login_role(conn, ROLE, password)
     with conn.transaction():
-        conn.execute("select pg_advisory_xact_lock(hashtext(%s))", (ROLE,))
-        if not conn.execute("select 1 from pg_roles where rolname = %s", (ROLE,)).fetchone():
-            conn.execute(sql.SQL("create role {} nosuperuser nocreatedb nocreaterole noinherit").format(role))
-        conn.execute(sql.SQL("alter role {} with login password {}").format(role, sql.Literal(password)))
         conn.execute(sql.SQL("alter role {} set default_transaction_read_only = on").format(role))
         conn.execute(sql.SQL("alter role {} set statement_timeout = {}").format(role, sql.Literal(TIMEOUT_MS)))
 

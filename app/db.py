@@ -3,6 +3,7 @@ import re
 import unicodedata
 
 import psycopg
+from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
@@ -588,3 +589,12 @@ def prune_questions(conn):
 
 def flag_question(conn, question_id):
     return conn.execute("update questions set flagged = true where id = %s and asked_at > now() - interval '1 day'", (question_id,)).rowcount == 1
+
+
+def create_login_role(conn, role, password):
+    name = sql.Identifier(role)
+    with conn.transaction():
+        conn.execute("select pg_advisory_xact_lock(hashtext(%s))", (role,))
+        if not conn.execute("select 1 from pg_roles where rolname = %s", (role,)).fetchone():
+            conn.execute(sql.SQL("create role {} nosuperuser nocreatedb nocreaterole noinherit").format(name))
+        conn.execute(sql.SQL("alter role {} with login password {}").format(name, sql.Literal(password)))

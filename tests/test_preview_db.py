@@ -32,7 +32,7 @@ def schema():
         db.mark_synced(conn)
         db.save_examples(conn, [("Haaland goals last 5", {"headline": "5"})])
         conn.commit()
-        preview_db.create_role(conn, "test")
+        db.create_login_role(conn, preview_db.ROLE, "test")
         preview_db.grant(conn, name)
         conn.commit()
     yield name
