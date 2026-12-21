@@ -23,7 +23,7 @@ The owner reviews logged questions at `<site>/admin`, signing in with an email l
 
 ### GitHub secrets for the weekly export
 
-The question log is exported once a week to a private repo.
+The question log is exported to a private repo by running the "Weekly export" workflow.
 
 - `EXPORT_REPO`: the private repo, as `owner/name`. It needs at least one commit.
 - `EXPORT_TOKEN`: a fine-grained token for that repo only, with Contents read and write.
