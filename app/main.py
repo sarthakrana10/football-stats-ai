@@ -1,11 +1,8 @@
-import base64
 import hashlib
-import hmac
 import json
 import math
 import os
-import time
-import urllib.parse
+import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -213,54 +210,54 @@ def owner_email():
     return os.environ.get("ADMIN_EMAIL", "").strip().lower()
 
 
-def send_link(email, redirect):
-    url = os.environ["SUPABASE_URL"].rstrip("/") + "/auth/v1/otp?" + urllib.parse.urlencode({"redirect_to": redirect})
-    key = os.environ["SUPABASE_ANON_KEY"]
-    data = json.dumps({"email": email, "create_user": False}).encode()
-    headers = {"apikey": key, "Content-Type": "application/json"}
-    urllib.request.urlopen(urllib.request.Request(url, data, headers), timeout=10).close()
-
-
-def get_send_link():
-    return send_link
-
-
-def unb64(text):
-    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
-
-
-def admin(authorization: str = Header("")):
-    secret = os.environ.get("SUPABASE_JWT_SECRET", "")
-    if not secret.strip():
-        raise HTTPException(401, "Sign in again")
+def supabase_auth(path, body=None, **headers):
+    url = os.environ["SUPABASE_URL"].rstrip("/") + "/auth/v1/" + path
+    headers = {"apikey": os.environ["SUPABASE_ANON_KEY"], "Content-Type": "application/json", **headers}
+    data = json.dumps(body).encode() if body else None
     try:
-        header, payload, signature = authorization.removeprefix("Bearer ").split(".")
-        signed = hmac.new(secret.encode(), f"{header}.{payload}".encode(), hashlib.sha256).digest()
-        claims = json.loads(unb64(payload))
-        valid = (
-            json.loads(unb64(header))["alg"] == "HS256"
-            and hmac.compare_digest(signed, unb64(signature))
-            and claims["exp"] > time.time()
-            and claims["aud"] == "authenticated"
-            and claims["email"].lower() == owner_email() != ""
-        )
-    except (ValueError, KeyError, TypeError, AttributeError):
-        valid = False
-    if not valid:
+        with urllib.request.urlopen(urllib.request.Request(url, data, headers), timeout=10) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as e:
+        if e.code >= 500:
+            raise
+        return {}
+
+
+def password_token(email, password):
+    return supabase_auth("token?grant_type=password", {"email": email, "password": password}).get("access_token")
+
+
+def get_password_token():
+    return password_token
+
+
+def user_email(token):
+    return supabase_auth("user", Authorization=f"Bearer {token}").get("email")
+
+
+def get_user_email():
+    return user_email
+
+
+def admin(authorization: str = Header(""), email_of=Depends(get_user_email)):
+    token = authorization.removeprefix("Bearer ").strip()
+    owner = owner_email()
+    if not token or not owner or (email_of(token) or "").lower() != owner:
         raise HTTPException(401, "Sign in again")
 
 
 class SignIn(BaseModel):
     email: str
+    password: str
 
 
 @app.post("/api/admin/sign-in")
-def sign_in(body: SignIn, send=Depends(get_send_link)):
+def sign_in(body: SignIn, token_for=Depends(get_password_token)):
     email = body.email.strip().lower()
-    if email != owner_email() or not email:
-        raise HTTPException(403, "This email can't sign in")
-    send(email, os.environ["SITE_URL"].rstrip("/") + "/admin")
-    return {"status": "sent"}
+    token = token_for(email, body.password) if email and email == owner_email() else None
+    if not token:
+        raise HTTPException(403, "Wrong email or password")
+    return {"token": token}
 
 
 admin_api = APIRouter(prefix="/api/admin", dependencies=[Depends(admin)])
