@@ -31,7 +31,7 @@ DETAILED_STATS = {
     "shots_on_target": ("shotsOnTarget", "shots on target", "shots on target"),
 }
 
-OPINION = "That asks for an opinion, which can't be measured. Try one of these instead:"
+OPINION = "I can't measure that. Try one of these instead:"
 UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in his last 5 games\"."
 
 
