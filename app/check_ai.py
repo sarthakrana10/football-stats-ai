@@ -1,12 +1,12 @@
 import sys
 
-from app import answer
+from app import answer, db
 
 BLANK = {"player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None}
 
 
-def req(question_type, **fields):
-    return {**BLANK, "question_type": question_type, **fields}
+def req(query, **fields):
+    return {**BLANK, "query": query, **fields}
 
 
 GOALS = req("player_recent_form", player="Haaland", stat="goals", games=5)
@@ -43,22 +43,23 @@ CASES = [
     ("Show the last 5 Manchester City vs Barcelona results", None, req("head_to_head", team="Manchester City", opponent="Barcelona", games=5)),
     ("Arsenal vs Leeds United head to head", None, req("head_to_head", team="Arsenal", opponent="Leeds United", games=5)),
     ("Compare Haaland and Foden in goals and assists", None, req("player_comparison", player="Haaland", opponent="Foden", stat="goals_and_assists")),
-    ("Who will win the league?", None, req("unsupported")),
+    ("Who will win the league?", None, req("none")),
     ("And assists?", GOALS, {**GOALS, "stat": "assists"}),
     ("Compare him with Foden", GOALS, req("player_comparison", player="Haaland", opponent="Foden", stat="goals")),
     ("And his assists?", SEASON_GOALS, req("player_season_stat", player="Haaland", stat="assists")),
 ]
 
 
-def interpret_case(client, question, previous):
-    return answer.interpret(question, client, answer.Request(**previous) if previous else None)
+def interpret_case(conn, client, question, previous):
+    return answer.interpret(conn, question, client, answer.Request(**previous) if previous else None)
 
 
 def main():
     client = answer.ai_client()
     misread = 0
-    for question, previous, expected in CASES:
-        got = interpret_case(client, question, previous).model_dump()
+    with db.connect() as conn:
+        found = [(q, p, e, interpret_case(conn, client, q, p).model_dump()) for q, p, e in CASES]
+    for question, previous, expected, got in found:
         if got != expected:
             misread += 1
             print(f"{question!r}" + (f" after {previous}" if previous else ""))

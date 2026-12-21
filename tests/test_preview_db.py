@@ -11,7 +11,7 @@ from psycopg.rows import dict_row
 
 from app import db, espn, preview_db
 from app.main import app, get_client, get_conn, get_connect
-from test_question_log import StandInAI
+from test_question_log import PricedAI
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
@@ -58,7 +58,7 @@ def client(schema, monkeypatch):
 
     app.dependency_overrides[get_conn] = conn
     app.dependency_overrides[get_connect] = lambda: connect
-    app.dependency_overrides[get_client] = StandInAI
+    app.dependency_overrides[get_client] = PricedAI
     yield TestClient(app)
     app.dependency_overrides.clear()
 

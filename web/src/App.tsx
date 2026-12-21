@@ -10,6 +10,8 @@ type Answer = {
   headline?: string
   proof?: Row[]
   summary?: string | null
+  answer_type?: string
+  read_as?: string
   season?: string
   source?: string
   data_as_of?: string | null
@@ -142,6 +144,7 @@ export default function App() {
       {answer?.headline && (
         <article>
           <h2>{answer.headline}</h2>
+          {answer.read_as && <p className="source">{answer.answer_type === 'verified' && <strong>Verified. </strong>}Read as: {answer.read_as}</p>}
           <div className="table-scroll" role="region" aria-label="Proof table" tabIndex={0}>
             <table>
               <thead>

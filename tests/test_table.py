@@ -2,34 +2,22 @@ import copy
 import json
 import pathlib
 from datetime import date
-from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app import answer, db, espn
 from app.main import app, get_client, get_conn
+from tests.stand_in import StandInAI
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures" / "standings"
 
 QUESTIONS = {
-    "Premier League table": {"opponent": None, "question_type": "competition_table", "player": None, "team": None, "stat": None, "games": None, "competition": "eng.1", "limit": None},
-    "Champions League table": {"opponent": None, "question_type": "competition_table", "player": None, "team": None, "stat": None, "games": None, "competition": "uefa.champions", "limit": None},
-    "La Liga table": {"opponent": None, "question_type": "competition_table", "player": None, "team": None, "stat": None, "games": None, "competition": "esp.1", "limit": None},
-    "The table": {"opponent": None, "question_type": "competition_table", "player": None, "team": None, "stat": None, "games": None, "competition": None, "limit": None},
+    "Premier League table": {"opponent": None, "query": "competition_table", "player": None, "team": None, "stat": None, "games": None, "competition": "eng.1", "limit": None},
+    "Champions League table": {"opponent": None, "query": "competition_table", "player": None, "team": None, "stat": None, "games": None, "competition": "uefa.champions", "limit": None},
+    "La Liga table": {"opponent": None, "query": "competition_table", "player": None, "team": None, "stat": None, "games": None, "competition": "esp.1", "limit": None},
+    "The table": {"opponent": None, "query": "competition_table", "player": None, "team": None, "stat": None, "games": None, "competition": None, "limit": None},
 }
-
-
-class StandInAI:
-    def __init__(self):
-        self.messages = self
-
-    def create(self, **kwargs):
-        if kwargs["system"] == answer.INTERPRET:
-            text = json.dumps(QUESTIONS[kwargs["messages"][0]["content"]])
-        else:
-            text = "Arsenal lead the way."
-        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], usage=SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0))
 
 
 def espn_table(competition):
@@ -45,7 +33,7 @@ def ask(conn, monkeypatch):
     monkeypatch.setattr(answer, "today", lambda: date(2026, 12, 12))
     conn.execute("savepoint test_table")
     app.dependency_overrides[get_conn] = lambda: conn
-    app.dependency_overrides[get_client] = lambda: StandInAI()
+    app.dependency_overrides[get_client] = lambda: StandInAI(lambda question, previous: QUESTIONS[question])
     client = TestClient(app)
     yield lambda q: client.post("/api/ask", json={"question": q}).json()
     app.dependency_overrides.clear()

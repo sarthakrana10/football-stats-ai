@@ -11,8 +11,7 @@ from pydantic import BaseModel, Field
 
 from app import db
 from app.answer import (
-    INTERPRET, MODEL, PROMPT_VERSION, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, build_answer, interpret,
-    summarize,
+    FIND, MODEL, PROMPT_VERSION, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, build_answer, interpret,
 )
 
 MAX_QUESTION = 300
@@ -51,8 +50,10 @@ class RecordingAI:
         self.client = client
         self.messages = self
         self.calls = []
+        self.step = None
 
     def create(self, **kwargs):
+        self.step = "find" if kwargs["system"] == FIND else "pick"
         started = datetime.now(timezone.utc)
         response = self.client.messages.create(**kwargs)
         usage = response.usage
@@ -63,7 +64,7 @@ class RecordingAI:
             "cache_write": getattr(usage, "cache_creation_input_tokens", 0) or 0,
         }
         self.calls.append({
-            "step": "interpret" if kwargs["system"] == INTERPRET else "summarize",
+            "step": self.step,
             "model": kwargs["model"],
             "input": kwargs["messages"][0]["content"],
             "output": next((b.text for b in response.content if b.type == "text"), None),
@@ -77,7 +78,7 @@ class RecordingAI:
 def answer_status(request, answer):
     if "headline" in answer:
         return "answered"
-    return "declined" if request.question_type == "unsupported" else "no data"
+    return "declined" if request.query == "none" else "no data"
 
 
 def ms_since(started):
@@ -96,6 +97,8 @@ def log_question(conn, body, ai, started, status, step=None, request=None, shown
             "follow_up_of": body.follow_up_of,
             "answer_status": status,
             "failed_step": step,
+            "answer_type": request and ("declined" if request.query == "none" else "verified"),
+            "verified_query": request.query if request and request.query != "none" else None,
             "model": MODEL if calls else None,
             "input_tokens": sum(c["input_tokens"] for c in calls),
             "output_tokens": sum(c["output_tokens"] for c in calls),
@@ -161,12 +164,12 @@ def ask(body: Ask, http: Request, conn=Depends(get_conn), client=Depends(get_cli
         return {"message": limit_message(*limited)}
     started = datetime.now(timezone.utc)
     ai = RecordingAI(client)
-    state = {"step": "interpret", "request": None}
+    state = {"step": None, "request": None}
     try:
         with conn.transaction():
             answer = respond(body, conn, ai, state)
     except Exception as e:
-        log_question(conn, body, ai, started, "errored", state["step"], state["request"], error=repr(e))
+        log_question(conn, body, ai, started, "errored", state["step"] or ai.step, state["request"], error=repr(e))
         raise
     status = answer_status(state["request"], answer)
     answer["question_id"] = log_question(conn, body, ai, started, status, request=state["request"], shown=answer)
@@ -185,7 +188,7 @@ def respond(body, conn, ai, state):
     previous = body.previous
     if previous and len(previous.model_dump_json()) > MAX_QUESTION:
         previous = None
-    request = state["request"] = body.request or interpret(body.question, ai, previous)
+    request = state["request"] = body.request or interpret(conn, body.question, ai, previous)
     state["step"] = "answer"
     answer = build_answer(conn, request, body.picks)
     if "message" not in answer or "candidates" in answer:
@@ -194,8 +197,6 @@ def respond(body, conn, ai, state):
         answer["picks"] = body.picks or {}
     if "message" in answer:
         return answer
-    state["step"] = "summarize"
-    answer["summary"] = summarize(request, answer, ai)
     answer["source"] = "ESPN"
     synced = db.data_as_of(conn)
     answer["data_as_of"] = synced and synced.astimezone(timezone.utc).isoformat()

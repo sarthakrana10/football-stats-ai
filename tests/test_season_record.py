@@ -2,19 +2,19 @@ import copy
 import json
 import pathlib
 from datetime import date
-from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app import answer, db, espn
 from app.main import app, get_client, get_conn
+from tests.stand_in import StandInAI
 
 CHAMPIONS = json.loads((pathlib.Path(__file__).parent / "fixtures" / "champions" / "401915285.json").read_text())
 
 
 def record(team):
-    return {"opponent": None, "question_type": "team_season_record", "team": team, "player": None, "stat": None, "games": None, "competition": None, "limit": None}
+    return {"opponent": None, "query": "team_season_record", "team": team, "player": None, "stat": None, "games": None, "competition": None, "limit": None}
 
 
 QUESTIONS = {
@@ -29,24 +29,12 @@ def without_id(body):
     return {k: v for k, v in body.items() if k != "question_id"}
 
 
-class StandInAI:
-    def __init__(self):
-        self.messages = self
-
-    def create(self, **kwargs):
-        if kwargs["system"] == answer.INTERPRET:
-            text = json.dumps(QUESTIONS[kwargs["messages"][0]["content"]])
-        else:
-            text = "A steady season."
-        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], usage=SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0))
-
-
 @pytest.fixture
 def ask(conn, monkeypatch):
     conn.execute("savepoint test_season_record")
     monkeypatch.setattr(answer, "today", lambda: date(2026, 12, 12))
     app.dependency_overrides[get_conn] = lambda: conn
-    app.dependency_overrides[get_client] = lambda: StandInAI()
+    app.dependency_overrides[get_client] = lambda: StandInAI(lambda question, previous: QUESTIONS[question])
     client = TestClient(app)
     yield lambda q: without_id(client.post("/api/ask", json={"question": q}).json())
     app.dependency_overrides.clear()
@@ -82,7 +70,7 @@ def test_record_is_split_by_competition(ask, conn):
     ]
     assert body["headline"] == "Manchester City: 1 win, 4 draws and 1 loss, 10 goals for and 9 against, 1 clean sheet"
     assert body["season"] == "2026/27"
-    assert body["summary"] == "A steady season."
+    assert body["summary"] == "Played in the Premier League and Champions League."
     assert body["source"] == "ESPN"
 
 

@@ -2,50 +2,38 @@ import copy
 import json
 import pathlib
 from datetime import date
-from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app import answer, db, espn
 from app.main import app, get_client, get_conn
+from tests.stand_in import StandInAI
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 CHAMPIONS = json.loads((FIXTURES / "champions" / "401915285.json").read_text())
 
 QUESTIONS = {
-    "Haaland season goals": {"opponent": None, "question_type": "player_season_stat", "player": "Haaland", "stat": "goals", "games": None, "team": None, "competition": None, "limit": None},
-    "Haaland season goals in the Champions League": {"opponent": None, "question_type": "player_season_stat", "player": "Haaland", "stat": "goals", "games": None, "team": None, "competition": "uefa.champions", "limit": None},
-    "Haaland last 5": {"opponent": None, "question_type": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5, "team": None, "competition": None, "limit": None},
-    "Colwill last 1": {"opponent": None, "question_type": "player_recent_form", "player": "Levi Colwill", "stat": "goals", "games": 1, "team": None, "competition": None, "limit": None},
-    "Top scorer": {"opponent": None, "question_type": "top_players", "player": None, "stat": "goals", "games": None, "team": None, "competition": "eng.1", "limit": 1},
-    "City form": {"opponent": None, "question_type": "team_recent_form", "team": "Manchester City", "player": None, "stat": None, "games": 2, "competition": None, "limit": None},
-    "City v": {"question_type": "head_to_head", "team": "Manchester City", "opponent": None, "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
-    "City v Leeds": {"question_type": "head_to_head", "team": "Manchester City", "opponent": "Leeds United", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
-    "City v Barcelona": {"question_type": "head_to_head", "team": "Manchester City", "opponent": "Barcelona", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
-    "Barcelona v City": {"question_type": "head_to_head", "team": "Barcelona", "opponent": "Manchester City", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
-    "City v Nobody": {"question_type": "head_to_head", "team": "Manchester City", "opponent": "Nobody FC", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
-    "City v City": {"question_type": "head_to_head", "team": "Manchester City", "opponent": "Manchester City", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
-    "City v Arsenal": {"question_type": "head_to_head", "team": "Manchester City", "opponent": "Arsenal", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
-    "Leeds v Barcelona": {"question_type": "head_to_head", "team": "Leeds United", "opponent": "Barcelona", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
-    "City v nobody named": {"question_type": "head_to_head", "team": "Manchester City", "opponent": None, "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "Haaland season goals": {"opponent": None, "query": "player_season_stat", "player": "Haaland", "stat": "goals", "games": None, "team": None, "competition": None, "limit": None},
+    "Haaland season goals in the Champions League": {"opponent": None, "query": "player_season_stat", "player": "Haaland", "stat": "goals", "games": None, "team": None, "competition": "uefa.champions", "limit": None},
+    "Haaland last 5": {"opponent": None, "query": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5, "team": None, "competition": None, "limit": None},
+    "Colwill last 1": {"opponent": None, "query": "player_recent_form", "player": "Levi Colwill", "stat": "goals", "games": 1, "team": None, "competition": None, "limit": None},
+    "Top scorer": {"opponent": None, "query": "top_players", "player": None, "stat": "goals", "games": None, "team": None, "competition": "eng.1", "limit": 1},
+    "City form": {"opponent": None, "query": "team_recent_form", "team": "Manchester City", "player": None, "stat": None, "games": 2, "competition": None, "limit": None},
+    "City v": {"query": "head_to_head", "team": "Manchester City", "opponent": None, "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "City v Leeds": {"query": "head_to_head", "team": "Manchester City", "opponent": "Leeds United", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "City v Barcelona": {"query": "head_to_head", "team": "Manchester City", "opponent": "Barcelona", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "Barcelona v City": {"query": "head_to_head", "team": "Barcelona", "opponent": "Manchester City", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "City v Nobody": {"query": "head_to_head", "team": "Manchester City", "opponent": "Nobody FC", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "City v City": {"query": "head_to_head", "team": "Manchester City", "opponent": "Manchester City", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "City v Arsenal": {"query": "head_to_head", "team": "Manchester City", "opponent": "Arsenal", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "Leeds v Barcelona": {"query": "head_to_head", "team": "Leeds United", "opponent": "Barcelona", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "City v nobody named": {"query": "head_to_head", "team": "Manchester City", "opponent": None, "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
 }
 
 
 def without_id(body):
     return {k: v for k, v in body.items() if k != "question_id"}
-
-
-class StandInAI:
-    def __init__(self):
-        self.messages = self
-
-    def create(self, **kwargs):
-        if kwargs["system"] == answer.INTERPRET:
-            text = json.dumps(QUESTIONS[kwargs["messages"][0]["content"]])
-        else:
-            text = "A fine run of form."
-        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], usage=SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0))
 
 
 @pytest.fixture
@@ -55,7 +43,7 @@ def ask(conn, monkeypatch):
     today = {"value": date(2026, 12, 12)}
     monkeypatch.setattr(answer, "today", lambda: today["value"])
     app.dependency_overrides[get_conn] = lambda: conn
-    app.dependency_overrides[get_client] = lambda: StandInAI()
+    app.dependency_overrides[get_client] = lambda: StandInAI(lambda question, previous: QUESTIONS[question])
     client = TestClient(app)
 
     def post(question, on=None):
@@ -104,7 +92,6 @@ def test_season_switches_over_with_the_first_match_of_the_new_season(ask, conn):
     next_season_match(conn)
     assert ask("Haaland last 5", on)["season"] == "2026/27 to 2027/28"
     assert ask("Colwill last 1", on)["season"] == "2026/27 (finished)"
-
 
 
 def test_top_players_label_a_finished_season(ask):
@@ -173,7 +160,7 @@ def test_head_to_head_counts_each_teams_wins_and_the_draws(ask, conn):
     ]
     assert body["proof"][0]["url"] == "https://www.espn.com/soccer/match/_/gameId/401879218"
     assert body["season"] == "2026/27"
-    assert body["summary"] == "A fine run of form."
+    assert body["summary"] == "Latest meeting: Manchester City 2-0 Leeds United on 2026-12-02."
 
 
 def test_head_to_head_draw_is_counted(ask):

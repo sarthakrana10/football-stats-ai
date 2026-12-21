@@ -1,20 +1,20 @@
 import json
 import pathlib
-from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import answer, db, espn
+from app import db, espn
 from app.main import app, get_client, get_conn
+from tests.stand_in import StandInAI
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures" / "detailed"
 NO_XG_MATCH = "401878753"
 MATCHES = ["401878742", "401878753", "401879214", "401879218", "401879233"]
 
 
-def request(question_type, player, stat, games=None):
-    return {"question_type": question_type, "player": player, "stat": stat, "games": games,
+def request(query, player, stat, games=None):
+    return {"query": query, "player": player, "stat": stat, "games": games,
             "team": None, "opponent": None, "competition": None, "limit": None}
 
 
@@ -30,18 +30,6 @@ QUESTIONS = {
 }
 
 
-class StandInAI:
-    def __init__(self):
-        self.messages = self
-
-    def create(self, **kwargs):
-        if kwargs["system"] == answer.INTERPRET:
-            text = json.dumps(QUESTIONS[kwargs["messages"][0]["content"]])
-        else:
-            text = "A fine run of form."
-        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], usage=SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0))
-
-
 @pytest.fixture(autouse=True)
 def detailed(conn):
     for match_id in MATCHES:
@@ -53,7 +41,7 @@ def detailed(conn):
 @pytest.fixture
 def ask(conn):
     app.dependency_overrides[get_conn] = lambda: conn
-    app.dependency_overrides[get_client] = lambda: StandInAI()
+    app.dependency_overrides[get_client] = lambda: StandInAI(lambda question, previous: QUESTIONS[question])
     client = TestClient(app)
     yield lambda question: client.post("/api/ask", json={"question": question}).json()
     app.dependency_overrides.clear()
@@ -102,5 +90,5 @@ def test_season_stat_with_no_detailed_stats_is_na(ask):
     assert ask("Foden xG season")["headline"] == "Phil Foden (Manchester City): xG is n/a this season"
 
 
-def test_summary_may_use_the_coverage_numbers(ask):
-    assert ask("Haaland xG last 5")["summary"] == "A fine run of form."
+def test_summary_quotes_the_best_known_row(ask):
+    assert ask("Haaland xG last 5")["summary"] == "Most expected goals in a game: 1.98, against Chelsea (H) on 2026-12-12."
