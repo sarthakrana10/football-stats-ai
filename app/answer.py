@@ -10,7 +10,6 @@ from pydantic import BaseModel, ConfigDict
 from app import db
 
 MODEL = "anthropic:claude@haiku-5.5"
-RUNWARE_URL = "https://api.runware.ai"
 
 COMPETITIONS = {
     "eng.1": "Premier League",
@@ -138,7 +137,7 @@ def season_name(season):
 
 
 def ai_client():
-    return anthropic.Anthropic(auth_token=os.environ["RUNWARE_API_KEY"], base_url=RUNWARE_URL)
+    return anthropic.Anthropic(auth_token=os.environ["RUNWARE_API_KEY"], base_url="https://api.runware.ai")
 
 
 def season_label(season, current):
