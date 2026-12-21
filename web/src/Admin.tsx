@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import Overview from './Overview.tsx'
 
 type Question = {
   id: number
@@ -64,11 +65,29 @@ export default function Admin() {
     return response.ok ? response.json() : null
   }
 
+  const load = useCallback((path: string) => api(path, token).then(read), [token])
+  const nav = (
+    <nav className="examples">
+      <a href="/admin">Questions</a>
+      <a href="/admin/overview">Overview</a>
+    </nav>
+  )
+
   const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString()
   useEffect(() => {
     if (!token) return
     api(`/api/admin/questions?${query}`, token).then(read).then((rows) => rows && setQuestions(rows)).catch(() => {})
   }, [token, query])
+
+  if (token && location.pathname === '/admin/overview') {
+    return (
+      <main>
+        {nav}
+        <h1>Overview</h1>
+        <Overview load={load} />
+      </main>
+    )
+  }
 
   async function signIn(event: FormEvent) {
     event.preventDefault()
@@ -141,6 +160,7 @@ export default function Admin() {
 
   return (
     <main>
+      {nav}
       <h1>Questions</h1>
       <form className="examples">
         {Object.entries(FILTERS).map(([name, options]) => (

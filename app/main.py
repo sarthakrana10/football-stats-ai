@@ -268,6 +268,11 @@ def admin_question(question_id: int, conn=Depends(get_conn)):
     return row
 
 
+@admin_api.get("/overview")
+def admin_overview(conn=Depends(get_conn)):
+    return db.admin_overview(conn)
+
+
 app.include_router(admin_api)
 
 
