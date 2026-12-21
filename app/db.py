@@ -53,6 +53,7 @@ create table if not exists questions (
     trace jsonb
 );
 create index if not exists questions_asked_at_idx on questions (asked_at);
+alter table questions add column if not exists verdict_note text;
 """
 
 TABLES = ASKS + EXAMPLES + SYNC_RUNS + QUESTIONS + """
@@ -635,3 +636,11 @@ def admin_questions(conn, status, answer_type, verdict, since, until):
 
 def admin_question(conn, question_id):
     return conn.execute("select * from questions where id = %s", (question_id,)).fetchone()
+
+
+def set_verdict(conn, question_id, verdict, note):
+    return conn.execute("update questions set verdict = %s, verdict_note = %s where id = %s", (verdict, note, question_id)).rowcount == 1
+
+
+def clear_flag(conn, question_id):
+    return conn.execute("update questions set flagged = false where id = %s", (question_id,)).rowcount == 1
