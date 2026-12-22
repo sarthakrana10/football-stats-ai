@@ -194,7 +194,7 @@ def computed_answer(conn, question, client, run_sql, probe, follow_up=None, foun
             previous = (follow_up or {}).get("question", "")
             problem, note = check_computed(reply, rows, f"{question} {previous}", seasons, covered), None
             if not problem:
-                problem, note = sql_checks.check_query(reply.sql, raw, question, previous, current, covered, probe)
+                problem, note = sql_checks.check_query(reply.sql, raw, seasons, question, previous, current, covered, probe)
             if not problem:
                 rows = [{k: quoted(v) if k == "season" or v is None else v for k, v in r.items()} for r in rows]
                 headline = PLACEHOLDER.sub(lambda m: str(rows[int(m[1]) - 1][m[2]]), reply.headline)
@@ -231,7 +231,7 @@ def shown(value):
 
 
 def seasons_in(reply, rows):
-    found = {str(r.get("season")) for r in rows} | set(re.findall(r"\bseason\s*=\s*(\d{4})\b", reply.sql, re.I))
+    found = {str(r.get("season")) for r in rows} | set(re.findall(r"\bseason\s*=\s*(\d{4})\b(?!\s*[-+])", reply.sql, re.I))
     return {int(s) for s in found if s.isdigit()}
 
 
