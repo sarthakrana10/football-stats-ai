@@ -310,6 +310,11 @@ def admin_overview(conn=Depends(get_conn)):
     return db.admin_overview(conn)
 
 
+@admin_api.get("/accuracy")
+def admin_accuracy(conn=Depends(get_conn)):
+    return db.admin_accuracy(conn)
+
+
 class VerdictBody(BaseModel):
     verdict: Literal["correct", "wrong"]
     note: str | None = None
