@@ -1,0 +1,259 @@
+import re
+from decimal import Decimal
+
+import psycopg
+import sqlglot
+from sqlglot import exp
+from sqlglot.errors import SqlglotError
+from sqlglot.optimizer.qualify import qualify
+from sqlglot.optimizer.scope import Scope, traverse_scope
+
+from app import db
+
+LABELS = {"player_id", "player", "team_id", "team", "match_id", "competition", "season", "match_date", "at_home", "opponent", "started"}
+PLAYER, SCOPING, GAMES = {"player", "player_id"}, {"competition", "season", "team_id", "team"}, {"apps", "detailed_apps", "team_matches", "starts"}
+MATCHES, SEASONS = "player_matches_ai", "player_seasons_ai"
+FLAG_FOR = {**{stat: flag for flag, (stat, _) in db.QUALIFIED.items()}, "passes": "qualified_minutes"}
+RATES = {**{f"{c}_per90": ("qualified_minutes", {*expr.split(" + "), "minutes"}) for c, expr in db.PER90.items()},
+         **{c: (FLAG_FOR[bottom], {top, bottom}) for c, (top, bottom, _) in db.RATIOS.items()}}
+SCHEMA = {view: dict.fromkeys(columns, "text") for view, columns in {
+    MATCHES: [*LABELS, "goals_for", "goals_against", *db.MATCH_STATS],
+    SEASONS: [*LABELS - {"match_id", "match_date", "at_home", "opponent", "started"}, *GAMES, *db.MATCH_STATS, *RATES, *db.QUALIFIED]}.items()}
+UNITS = {"minutes": "min", "shots": "shots", "shots_on_target": "shots on target"}
+MAX_ROWS = 20
+TOP_N = re.compile(r"^(?:show me |who are )?(?:the )?top (\d+)\b(?! (?:leagues|teams|clubs))(?!.*\b(?:each|every|(?:by|per) (?:season|league|competition|team|club))\b)", re.I)
+WHO_MOST = re.compile(r"^(?:who|which player)\b.*\b(?:most|best|highest|fewest|lowest|worst)\b(?! recent)", re.I)
+
+
+def is_measure(e):
+    return e.find(exp.Count, exp.Window) is not None or not columns_in(e) <= LABELS
+
+
+def columns_in(e):
+    return {c.name for c in e.find_all(exp.Column)}
+
+
+def is_member_test(e):
+    return isinstance(e, exp.In) and e.args.get("query") is not None and bool(columns_in(e.this) & PLAYER)
+
+
+def rates(e):
+    found = []
+    for n in e.walk(prune=lambda n: isinstance(n, (exp.Window, exp.Select))):
+        if isinstance(n, exp.Column) and n.name in RATES:
+            found.append(RATES[n.name])
+        elif isinstance(n, exp.Avg) and any(c.table == MATCHES for c in n.find_all(exp.Column)):
+            found.append(("qualified_minutes", columns_in(n) - LABELS | {"apps"}))
+        elif isinstance(n, exp.Div):
+            below = list(n.expression.walk(prune=lambda b: isinstance(b, (exp.Window, exp.Select))))
+            names = {b.name for b in below if isinstance(b, exp.Column)} - LABELS
+            counted = any(isinstance(b, exp.Count) for b in below)
+            if names or counted:
+                flag = next((FLAG_FOR[c] for c in ("shots", "shots_on_target") if c in names), "qualified_minutes")
+                found.append((flag, columns_in(n) - LABELS - GAMES - set(RATES) | ({"apps"} if counted or names & GAMES else set())))
+    return found
+
+
+class Query:
+    def __init__(self, sql):
+        self.root = qualify(sqlglot.parse_one(sql, dialect="postgres"), schema=SCHEMA, dialect="postgres",
+                            quote_identifiers=False, validate_qualify_columns=False)
+        if self.root.find(exp.SetOperation) or not isinstance(self.root, exp.Select):
+            raise SqlglotError("not one SELECT")
+        self.scopes = traverse_scope(self.root)
+        self.outer = self.scopes[-1]
+        self.shown = [self.expand(e.unalias(), self.outer) for e in self.outer.expression.selects]
+
+    def expand(self, node, scope):
+        def swap(c):
+            source = isinstance(c, exp.Column) and (scope.sources.get(c.table) if c.table else scope)
+            if isinstance(source, exp.Table):
+                return exp.column(c.name, table=source.name)
+            if not isinstance(source, Scope):
+                return c
+            inner = next((e.unalias() for e in source.expression.selects if e.alias_or_name == c.name), None)
+            if inner is None or any(not i.table for i in inner.find_all(exp.Column)):
+                return c
+            inner = self.expand(inner, source)
+            return exp.Literal.number(1) if c.table and is_measure(inner) and self.level(source) == "other" else inner
+        return node.transform(swap)
+
+    def rows_level(self, scope):
+        levels = [self.level(s) if isinstance(s, Scope) else "match" if s.name == MATCHES else "player" for _, s in scope.selected_sources.values()]
+        return "match" if "match" in levels else "player" if "player" in levels else "other"
+
+    def level(self, scope):
+        if group := scope.expression.args.get("group"):
+            names = set().union(*(columns_in(self.expand(g, scope)) for g in group.expressions))
+            return "match" if names & {"match_id", "match_date"} else "player" if names & PLAYER else "other"
+        if any(a.find_ancestor(exp.Window, exp.Select) is scope.expression for e in scope.expression.selects for a in e.find_all(exp.AggFunc)):
+            return "other"
+        return self.rows_level(scope)
+
+    def lead(self, order, scope):
+        for i, o in enumerate(order.expressions if order else []):
+            key = self.expand(o.this, scope)
+            window = key.find(exp.Window)
+            inside = window and self.lead(window.args.get("order"), scope)
+            if inside or is_measure(key):
+                return i, inside[1] if inside else key
+        return None
+
+    def ranking_keys(self, scope):
+        found = [self.lead(e.args.get("order"), scope) for e in (scope.expression, *scope.find_all(exp.Window))]
+        return [f[1] for f in found if f]
+
+    def conditions(self, scope):
+        where = scope.expression.args.get("where")
+        return list(where.this.flatten()) if where and isinstance(where.this, exp.And) else [where.this] if where else []
+
+    def filtered(self, scope, test):
+        for condition in self.conditions(scope):
+            if is_member_test(condition):
+                members = next(s for s in self.scopes if s.expression is condition.args["query"].unnest())
+                if found := self.filtered(members, test):
+                    return found
+            elif test(self.expand(condition, scope)):
+                return scope
+        inner = [s for _, s in scope.selected_sources.values() if isinstance(s, Scope) and {e.alias_or_name for e in s.expression.selects} & PLAYER]
+        return next((found for s in inner if (found := self.filtered(s, test))), None)
+
+    def names_players(self, scope):
+        return self.filtered(scope, lambda e: columns_in(e) and columns_in(e) <= PLAYER and e.find(exp.Literal) and not e.find(exp.Not, exp.NEQ, exp.Select))
+
+    def qualified_by(self, scope, flags):
+        def test(e):
+            e = e.this if isinstance(e, (exp.Is, exp.EQ)) and isinstance(e.expression, exp.Boolean) and e.expression.this else e
+            return isinstance(e, exp.Column) and e.name in flags
+        return self.filtered(scope, test)
+
+    def rate_rankings(self):
+        for scope in self.scopes:
+            keys = self.ranking_keys(scope) if self.level(scope) == "player" else []
+            if self.rows_level(scope) == "player":
+                keys += [self.expand(a.this, scope) for a in scope.find_all(exp.Max, exp.Min)]
+            for rate in [r for k in keys for r in rates(k)] if not self.names_players(scope) else []:
+                yield scope, *rate
+
+    def scoping(self, scope):
+        found = [self.expand(c, scope) for c in self.conditions(scope) if not is_member_test(c)]
+        return {e.transform(lambda n: exp.column(n.name) if isinstance(n, exp.Column) else n).sql("postgres") if columns_in(e) <= SCOPING and not e.find(exp.Select) else None
+                for e in found if columns_in(e) & SCOPING}
+
+    def limit(self):
+        limit = self.outer.expression.args.get("limit")
+        count = limit and limit.args.get("count", limit.args.get("expression"))
+        return int(count.this) if isinstance(count, exp.Literal) else None
+
+    def with_ties(self):
+        select, order, limit = self.outer.expression, self.outer.expression.args.get("order"), self.limit()
+        found = self.lead(order, self.outer)
+        if not found or not limit or select.args.get("offset") or self.names_players(self.outer):
+            return None
+        order.set("expressions", order.expressions[:found[0] + 1])
+        select.set("limit", None)
+        return f"{self.root.sql('postgres')} fetch first {limit} rows with ties"
+
+
+def season_problem(sql, seasons, question, previous, current, covered):
+    for text in (question, previous):
+        asked = {int(y) for y in re.findall(r"\b(20\d\d)[/-](?:20)?\d\d\b", text)}
+        asked |= {current - 1} if re.search(r"\blast season\b", text, re.I) else set()
+        asked |= {current} if re.search(r"\bthis season\b", text, re.I) else set()
+        if asked:
+            wrong = seasons and not asked <= seasons
+            break
+        if re.search(r"\b(?:seasons?|career|ever|all[- ]time|since|last|first|20\d\d)\b", text, re.I):
+            return None
+    else:
+        asked, wrong = {current}, seasons and seasons != {current}
+    missing = not seasons and not re.search(r"season\b|match_date", sql.replace(SEASONS, ""), re.I)
+    if asked <= set(covered) and (wrong or missing):
+        return f"The question is about season {' and '.join(map(str, sorted(asked)))}. Filter on that season."
+    return None
+
+
+def rate_problems(query, rankings, names, question):
+    for scope, flag, _ in rankings:
+        if not query.qualified_by(scope, {flag}):
+            yield (f"This ranks players by a rate, so rank only qualified players: add {flag} to the where clause of the query that ranks. From player_matches_ai, "
+                   f"use player_id in (select player_id from player_seasons_ai where {flag} and the same season and competition).")
+    if rankings and query.level(query.outer) == "player":
+        plain = [e for e in query.shown if not rates(e) and not isinstance(e, exp.Window)]
+        have = set().union(*map(columns_in, plain))
+        have |= {"apps"} if have & GAMES or any(e.find(exp.Count) for e in plain) else set()
+        wanted = {"rank": "rank" in names, "player": "player" in have, "the rate": any(map(rates, query.shown)),
+                  **{c: c in have for _, _, inputs in rankings for c in sorted(inputs)}}
+        if missing := [c for c, ok in wanted.items() if not ok]:
+            yield f"A ranking by a rate returns rank, player, the numbers the rate comes from and the rate. Add: {', '.join(missing)}."
+    if not rankings and "qualif" not in question.lower() and query.ranking_keys(query.outer) and query.level(query.outer) == "player" \
+            and not any(map(rates, query.ranking_keys(query.outer))) and query.qualified_by(query.outer, set(db.QUALIFIED)):
+        yield "A ranking by a total counts every player: remove the qualified filter."
+
+
+def row_problems(query, raw, names, question):
+    key = query.lead(query.outer.expression.args.get("order"), query.outer)
+    if top := TOP_N.search(question):
+        n = int(top[1])
+        column = key and next((name for name, e in zip(names, query.shown) if e == key[1]), None)
+        if (query.limit() or n) < n or len(raw) > n and (not key or column and raw[n - 1][column] != raw[-1][column]):
+            yield f"The question asks for the top {n}. Order by the number asked about and use fetch first {n} rows with ties."
+    if WHO_MOST.search(question) and len(raw) > 1 and not query.names_players(query.outer) and not any(map(query.ranking_keys, query.scopes)):
+        yield "The question asks who has the most or least of something. Order the rows by that number, best answer first."
+    if re.search(r"\b(?:by|each) season\b", question, re.I) and "season" not in set(names).union(*map(columns_in, query.shown)):
+        yield "The question asks for each season. Return one row per season, with a season column."
+    level = query.level(query.outer)
+    labels = [name for name, e in zip(names, query.shown) if not is_measure(e)]
+    if level == "player" and PLAYER & set(labels) and len({str([r[c] for c in labels]) for r in raw}) < len(raw):
+        yield "A player is in more than one row. Add up the rows with group by player_id, player, or return the column that tells them apart (competition, season or team)."
+    for r in raw:
+        known = {c: v for c, v in r.items() if isinstance(v, (int, float, Decimal))}
+        games = known.get("apps") or (1 if level == "match" else 350)
+        if "player" in r and known.get("minutes", 0) > 130 * games or any(known.get(c, 0) > 100 for c in db.RATIOS if c.endswith("_pct")):
+            yield "A value is impossible: more than about 120 minutes a match, or over 100%. Check that a join does not repeat rows."
+            break
+
+
+def check_query(sql, raw, seasons, question, previous, current, covered, probe):
+    problems = [season_problem(sql, seasons, question, previous, current, covered)]
+    try:
+        query = Query(sql)
+        rankings, names = list(query.rate_rankings()), list(raw[0])
+        problems += [*rate_problems(query, rankings, names, question), *row_problems(query, raw, names, question)]
+        note = None if any(problems) else cutoff_note(query, rankings, probe)
+        tied = query.with_ties()
+    except SqlglotError:
+        rate = "qualified_" not in sql and re.search(r"_per90|_per_shot|_pct|/|\bavg\b", sql, re.I) and re.search(r"\border by\b|\bmax\b", sql, re.I)
+        return "The query could not be checked for the qualified filter. Write a simpler SELECT." if rate else problems[0], None
+    try:
+        if tied and len(probe(tied)) > len(raw):
+            problems.append("The limit drops players who are tied with the last row. Order by the ranked number only and use fetch first n rows with ties.")
+    except psycopg.Error:
+        pass
+    return " ".join(dict.fromkeys(filter(None, problems))) or None, note
+
+
+def cutoff_note(query, rankings, probe):
+    if not rankings:
+        return None
+    scope, flag, _ = rankings[0]
+    stat, per_game = db.QUALIFIED[flag]
+    fallback = f"Qualified: {per_game}+ {UNITS[stat]} per squad game."
+    source = query.qualified_by(scope, {flag})
+    where = query.scoping(source)
+    tables = [s.name if isinstance(s, exp.Table) else None for _, s in source.selected_sources.values()]
+    if tables == [SEASONS] and where and None not in where and all(query.scoping(s) in (set(), where) for s in query.scopes):
+        try:
+            row = probe(f"select count(distinct player_id) as players, count(distinct player_id) filter (where {flag}) as qualified, ceil({per_game} * min(team_matches)) as low, "
+                        f"ceil({per_game} * max(team_matches)) as high from {SEASONS} where {' and '.join(f'({w})' for w in where)}")[0]
+        except psycopg.Error:
+            return fallback
+        span = " to ".join(f"{v:g}" for v in sorted({row["low"], row["high"]}))
+        return f"Qualified: {span}+ {UNITS[stat]} ({per_game} per squad game). {row['qualified']} of {row['players']} players."
+    return fallback
+
+
+def trimmed(rows):
+    if len(rows) <= MAX_ROWS or not isinstance(rows[0].get("rank"), int):
+        return rows
+    return [r for r in rows if r["rank"] <= MAX_ROWS] or rows[:MAX_ROWS]
