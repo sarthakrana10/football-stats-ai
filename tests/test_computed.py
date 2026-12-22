@@ -25,7 +25,7 @@ QUESTIONS = {
     "Most goals, writes": [{"sql": "delete from players", "headline": "Done"}, {"sql": "update players set name = 'x'", "headline": "Done"}],
     "Most La Liga goals": [EMPTY, GOOD],
     "Most La Liga goals, twice": [EMPTY, EMPTY, GOOD],
-    "Most xG last season": [{"sql": "select player, xg from player_seasons_ai where season = 2019", "headline": "{1.player}: {1.xg}"}, GOOD],
+    "Most xG in 2019/20": [{"sql": "select player, xg from player_seasons_ai where season = 2019", "headline": "{1.player}: {1.xg}"}, GOOD],
     "Most xG, all null": [{"sql": "select player, xg from player_seasons_ai where player = 'Phil Foden'", "headline": "{1.player}: {1.xg}"}, GOOD],
     "Most goals, number typed": [{"sql": TOP_SCORER, "headline": "{1.player} has 4 goals"}, GOOD],
     "Most goals, missing column": [{"sql": TOP_SCORER, "headline": "{1.player} has {1.assists}"}, GOOD],
@@ -143,7 +143,7 @@ def test_sql_that_tries_to_write_changes_nothing_and_gives_couldnt_verify(ask, a
 
 @pytest.mark.parametrize("question, problem", [
     ("Most La Liga goals", "no rows"),
-    ("Most xG last season", "2022 to 2026"),
+    ("Most xG in 2019/20", "2022 to 2026"),
     ("Most xG, all null", "mostly null"),
     ("Most goals, number typed", "number typed in"),
     ("Most goals, missing column", "{1.assists}"),
@@ -216,7 +216,7 @@ def test_an_oversized_previous_question_or_sql_is_not_sent(ask, ai):
 
 
 def test_a_retry_that_switches_to_a_covered_season_says_which_season_it_used(ask):
-    body = ask("Most xG last season")
+    body = ask("Most xG in 2019/20")
     assert body["coverage_note"] == "2019/20 is outside the data, which covers 2022/23 to 2026/27, so this uses 2026/27 instead."
     assert "coverage_note" not in ask("Most Premier League goals this season")
 

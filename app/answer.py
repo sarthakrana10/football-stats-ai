@@ -10,7 +10,7 @@ import anthropic
 import psycopg
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
-from app import db
+from app import db, sql_checks
 
 MODEL = "anthropic:claude@haiku-5.5"
 USD_PER_MILLION_TOKENS = {"input": 0.10, "output": 0.50, "cached": 0.01, "cache_write": 0.125}
@@ -142,6 +142,15 @@ The message's "found" lists, for each name in the question, the players (with th
 
  Detailed stats such as minutes, xg and shots are null where they were not recorded; never count null as zero.
 
+A rate is a per-90, a per-game average, a ratio or a percentage. A ranking of players by a rate counts only qualified players, so the query that ranks filters on the matching flag:
+- {json.dumps({f"{c}_per90": "qualified_minutes" for c in db.PER90} | {c: sql_checks.FLAG_FOR[bottom] for c, (_, bottom, _) in db.RATIOS.items()})}
+- a rate you work out yourself: the flag for what you divide by, qualified_shots for shots, qualified_shots_on_target for shots on target, otherwise qualified_minutes. From player_matches_ai, add player_id in (select player_id from player_seasons_ai where that flag and the same season and competition).
+- return the columns rank, player, the numbers the rate comes from, then the rate, such as: select rank() over (order by goals_per90 desc) as rank, player, goals, minutes, goals_per90 from player_seasons_ai where competition = 'eng.1' and season = 2026 and qualified_minutes order by goals_per90 desc fetch first 10 rows with ties
+- return 10 players if the question gives no number, and never more than 20. If it asks where one player ranks, rank everyone in a subquery and pick the player outside it.
+Rankings by a total such as most goals, questions about named players, team rankings and single matches have no qualified filter.
+
+Keep ties: use fetch first n rows with ties, never limit, and order by the ranked number only. "Top n" returns n rows, and a question for each season returns one row per season. Never return the same player twice unless a column such as season or competition tells the rows apart: add his rows up with group by player_id, player.
+
 "headline" is one sentence that answers the question. Never type a number in it: quote every value from the rows as {{row.column}}, such as {{1.goals}} for the goals column of the first row.
 
 If the message has "follow_up_of", the question may be a follow-up to that earlier question, such as "And assists?". "request" is that question's structured request, and "sql" is the query that answered it. Keep what the earlier question asked unless the question changes it. If the question stands on its own, ignore it.
@@ -163,7 +172,7 @@ PLACEHOLDER = re.compile(r"\{(\d+)\.(\w+)\}")
 REPEATABLE = re.compile(r"\b(?:top|last|first) \w+\b|\b20\d\d(?:/\d\d)?\b", re.I)
 
 
-def computed_answer(conn, question, client, run_sql, follow_up=None, found=None):
+def computed_answer(conn, question, client, run_sql, probe, follow_up=None, found=None):
     current = db.current_season(conn)
     context = {"current_season": current}
     if found:
@@ -176,16 +185,22 @@ def computed_answer(conn, question, client, run_sql, follow_up=None, found=None)
     for effort in ("low", "medium"):
         reply = ask_ai(client, COMPUTE, json.dumps(sent), Computed, effort)
         try:
-            rows = [{k: shown(v) for k, v in r.items()} for r in run_sql(reply.sql)]
+            raw = run_sql(reply.sql)
         except psycopg.Error as e:
             problem = f"The query failed: {str(e).splitlines()[0]}. Write one SELECT that reads only player_matches_ai and player_seasons_ai."
         else:
+            rows = [{k: shown(v) for k, v in r.items()} for r in raw]
             seasons = seasons_in(reply, rows)
-            problem = check_computed(reply, rows, f"{question} {(follow_up or {}).get('question', '')}", seasons, covered)
+            previous = (follow_up or {}).get("question", "")
+            problem, note = check_computed(reply, rows, f"{question} {previous}", seasons, covered), None
+            if not problem:
+                problem, note = sql_checks.check_query(reply.sql, raw, question, previous, current, covered, probe)
             if not problem:
                 rows = [{k: quoted(v) if k == "season" or v is None else v for k, v in r.items()} for r in rows]
                 headline = PLACEHOLDER.sub(lambda m: str(rows[int(m[1]) - 1][m[2]]), reply.headline)
-                result = {"headline": headline, "proof": rows, "answer_type": "computed", "read_as": sql_read_as(reply.sql), "sql": reply.sql}
+                result = {"headline": headline, "proof": sql_checks.trimmed(rows) if note else rows, "answer_type": "computed", "read_as": sql_read_as(reply.sql), "sql": reply.sql}
+                if note:
+                    result["cutoff_note"] = note
                 if outside and seasons:
                     result["coverage_note"] = (
                         f"{season_names(outside)} is outside the data, which covers {season_name(covered[0])} to "
