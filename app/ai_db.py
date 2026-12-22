@@ -8,7 +8,7 @@ from app import db
 
 ROLE = "stats_ai"
 VIEWS = ("player_matches_ai", "player_seasons_ai")
-TIMEOUT_MS = 5000
+TIMEOUT_MS = 10000
 ROW_LIMIT = 500
 
 

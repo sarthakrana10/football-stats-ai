@@ -22,7 +22,7 @@ SCHEMA = {view: dict.fromkeys(columns, "text") for view, columns in {
 UNITS = {"minutes": "min", "shots": "shots", "shots_on_target": "shots on target"}
 MAX_ROWS = 20
 TOP_N = re.compile(r"^(?:show me |who are )?(?:the )?top (\d+)\b(?! (?:leagues|teams|clubs))(?!.*\b(?:each|every|(?:by|per) (?:season|league|competition|team|club))\b)", re.I)
-SUPERLATIVE = re.compile(r"\b(?:most|best|highest|top|fewest|least|lowest|worst)\b(?! recent)", re.I)
+SUPERLATIVE = re.compile(r"\b(?:most|best|highest|top|fewest|least|lowest|worst|longest|shortest|biggest|largest|greatest)\b(?! recent)", re.I)
 WHO_MOST = re.compile(r"^(?:who|which player)\b.*\b(?:most|best|highest|fewest|lowest|worst)\b(?! recent)", re.I)
 
 
@@ -159,7 +159,8 @@ class Query:
 def season_problem(sql, seasons, question, previous, current, covered):
     named = rules.asked_seasons(question, previous, current)
     if named is None:
-        return None
+        narrowed = rules.ALL_TIME.search(question) and seasons == {current} and rules.first_season(sql) < current
+        return "The question covers every season. Remove the season filter." if narrowed else None
     asked = {max(s, first_season(sql)) for s in named or {current}}
     wrong = seasons and (not asked <= seasons if named else seasons != asked)
     missing = not seasons and not re.search(r"season\b|match_date", sql.replace(SEASONS, ""), re.I)
@@ -206,10 +207,22 @@ def rate_problems(query, rankings, names, question):
         yield "A ranking by a total counts every player: remove the qualified filter."
 
 
+def team_problem(query):
+    for scope in query.scopes:
+        if any(isinstance(s, exp.Table) and s.name == SEASONS for _, s in scope.selected_sources.values()):
+            group = scope.expression.args.get("group")
+            if any(columns_in(e) & {"team", "team_id"} for e in (*query.conditions(scope), *(group.expressions if group else ()))):
+                return (f"{SEASONS} counts a player's whole season under his latest team, so it cannot give a total for one team. "
+                        f"Use {MATCHES} for totals by team.")
+    return None
+
+
 def row_problems(query, raw, names, headline, question):
     key = query.lead(query.outer.expression.args.get("order"), query.outer)
-    column = key and next((name for name, e in zip(names, query.shown) if e == key[1]), "rank" if "rank" in names else None)
-    split = any(w.args.get("partition_by") for w in query.root.find_all(exp.Window))
+    column = next((name for name, e in zip(names, query.shown) if key and e == key[1]), "rank" if "rank" in names else None)
+    if any(e.args.get("desc") and raw[0].get(e.this.name, 0) is None for e in (query.outer.expression.args.get("order") or exp.Order(expressions=[])).expressions):
+        yield "The first row has no value for the number it is ranked by. Leave out rows where it is null."
+    split = any(w.args.get("partition_by") for e in query.shown for w in e.find_all(exp.Window))
     if column and not split and len(raw) > 1 and raw[0][column] == raw[1][column] and SUPERLATIVE.search(question) \
             and "{1." in headline and "{2." not in headline and not re.search(r"\b(?:tied|joint|level|shares?)\b", headline, re.I):
         yield "Several rows tie for first, but the headline names only one. Name them, or say it is tied."
@@ -245,6 +258,8 @@ def check_query(sql, raw, headline, seasons, question, previous, current, covere
         if "competition" in names and not rankings and not re.search(r"\bcompetition\s*(?:=|in\b)", sql, re.I) \
                 and not any(map(rates, query.shown)) and query.level(query.outer) != "match" and not re.search(r"competition|league", f"{question} {previous}", re.I):
             problems.append("The question names no competition, so add up every competition with group by player_id, player, and leave out the competition column.")
+        if not rankings:
+            problems.append(team_problem(query))
         problems += [*rate_problems(query, rankings, names, question), *row_problems(query, raw, names, headline, question)]
         note = None if any(problems) else cutoff_note(query, rankings, probe)
         tied = query.with_ties()
