@@ -16,8 +16,10 @@ COVERAGE = dict.fromkeys(
 )
 EVERYDAY = re.compile(rf"\b(?:(?:best|worst|most|least) )?({'|'.join(GLOSSARY)})s?\b", re.I)
 OWN_STAT = re.compile(r"\b(?:by|using|based on|in terms of)\b(?! (?:season|league|competition|team|club)\b)", re.I)
-ALL_TIME = re.compile(r"\b(?:career|ever|all[- ]time)\b", re.I)
-MANY_SEASONS = re.compile(r"\b(?:seasons|(?:by|each|every|per) season|career|ever|all[- ]time)\b", re.I)
+ALL_TIME = re.compile(r"\b(?:career|ever|history|all[- ]time)\b", re.I)
+MANY_SEASONS = re.compile(r"\b(?:seasons|(?:by|each|every|per) season|career|ever|history|all[- ]time)\b", re.I)
+SEASON = r"(?:20\d\d[/-](?:20)?\d\d|\d\d/\d\d)\b"
+SEASON_RANGE = re.compile(rf"\b(?:since|from|between|before|after|until) (?:the |start of |beginning of |seasons? )*{SEASON}|{SEASON} (?:up )?(?:to|through|until|-|–) ", re.I)
 
 
 def everyday_word(text):
@@ -56,9 +58,11 @@ def asked_seasons(question, previous, current):
         asked |= {2000 + int(a) for a, b in re.findall(r"(?<![\d/-])(\d\d)/(\d\d)\b(?![/-])", text) if int(b) == int(a) + 1}
         asked |= {current - 1} if re.search(r"\blast season\b", text, re.I) else set()
         asked |= {current} if re.search(r"\bthis season\b", text, re.I) else set()
+        if SEASON_RANGE.search(text):
+            return None
         if asked:
             return asked
-        if re.search(r"\b(?:seasons?|career|ever|all[- ]time|since|last|first|20\d\d)\b", text, re.I):
+        if re.search(r"\b(?:seasons?|career|ever|history|all[- ]time|since|last|first|20\d\d)\b", text, re.I):
             return None
     return set()
 

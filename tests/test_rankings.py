@@ -206,7 +206,7 @@ def test_where_one_player_ranks_keeps_his_row_and_the_cutoff(ask):
     ("Cameo's goals per 90 in the Premier League", f"select player, goals_per90 from player_seasons_ai where {LEAGUE} and player = 'Cameo'"),
     ("Compare Star and Cameo by goals per 90", f"select player, goals_per90 from player_seasons_ai where {LEAGUE} and player in ('Star', 'Cameo') order by goals_per90 desc"),
     ("Star's best season by goals per 90", "select player, season, competition, goals_per90 from player_seasons_ai where player ilike 'star' order by goals_per90 desc limit 1"),
-    ("Which team has the best goals per shot?", f"select team, sum(goals) / sum(shots) as rate from player_seasons_ai where {LEAGUE} group by team order by rate desc"),
+    ("Which team has the best goals per shot?", f"select team, sum(goals) / sum(shots) as rate from player_matches_ai where {LEAGUE} group by team order by rate desc"),
     ("Best goals per shot in a single match", f"select player, match_date, goals, shots, goals / shots as rate from player_matches_ai where {LEAGUE} and shots > 5 order by rate desc fetch first 5 rows with ties"),
     ("Star's goals season by season", "select season, sum(goals) as goals from player_seasons_ai where player = 'Star' group by season order by season"),
     ("Who has the highest share of his team's goals?", f"select player, goals * 100.0 / sum(goals) over (partition by team) as share_pct from player_seasons_ai where {LEAGUE} order by share_pct desc"),
@@ -342,7 +342,7 @@ def test_best_finisher_is_answered_as_goals_per_shot_and_says_so(ask):
     ("Best finishers", BY_HAND.format(f"{LEAGUE} and {QUALIFIED_IN}"), "Best finishers = goals per shot"),
     ("How clinical is Star?", f"select player, goals, shots, goals_per_shot from player_seasons_ai where {LEAGUE} and player = 'Star'", "Clinical = goals per shot"),
     ("Who is the best passer?", PASSING, "Best passer = pass completion %"),
-    ("Which team is the most clinical?", f"select team, sum(goals) / sum(shots) as rate from player_seasons_ai where {LEAGUE} group by team order by rate desc", "Most clinical = goals per shot"),
+    ("Which team is the most clinical?", f"select team, sum(goals) / sum(shots) as rate from player_matches_ai where {LEAGUE} group by team order by rate desc", "Most clinical = goals per shot"),
 ])
 def test_an_everyday_word_is_labelled_with_the_stat_that_ran(ask, question, sql, label):
     assert label in accepted(ask, question, sql)["assumptions"]
@@ -511,3 +511,63 @@ def test_a_ranking_by_a_recorded_stat_is_never_a_dead_end(ask, pick):
 def test_the_proof_leaves_out_the_player_id(ask):
     body = accepted(ask, "Star's goals this season", "select player_id, player, sum(goals) as goals from player_seasons_ai where player = 'Star' and season = 2026 group by player_id, player")
     assert body["proof"] == [{"player": "Star", "goals": 11}]
+
+
+@pytest.mark.parametrize("question,headline", [
+    ("Which players hit 20+ league goals in at least two separate seasons in the top 5 leagues?", "Players with 20+ goals in at least two seasons in the top five leagues"),
+    ("How many games have Reds won by exactly one goal?", "Reds won {1.goals} games by exactly one goal"),
+    ("Which team had the most red cards?", "{1.team} led the top-five leagues in games where one of their players was sent off"),
+    ("How many 0-0 draws were there?", "{1.goals} 0-0 draws"),
+    ("Who has the most goals since 2022/23?", "Most goals since the 2022 season"),
+    ("Who has the most own goals since the 2022/23 season began?", "Most own goals since 2022/23"),
+    ("Teams in all four seasons from 2022/23 to 2025/26", "Across the four seasons from 2022/23 to 2025/26"),
+])
+def test_a_number_that_sets_the_terms_of_the_question_can_be_repeated(question, headline):
+    assert answer.typed_numbers(headline, question, range(2022, 2027)) == set()
+
+
+@pytest.mark.parametrize("question,headline", [
+    ("Did Star score at least 20 goals?", "Yes, Star scored 20 goals"),
+    ("Did Star score 20 goals?", "Yes, Star scored more than 20 goals"),
+    ("Who has 20+ goals?", "Star has 30+ goals"),
+])
+def test_a_number_that_claims_a_result_is_still_typed(question, headline):
+    assert answer.typed_numbers(headline, question, range(2022, 2027))
+
+
+@pytest.mark.parametrize("question", ["Star's goals since 2025/26", "Star's goals from 2024/25 to 2026/27", "Star's goals since the start of the 2025/26 season"])
+def test_a_range_of_seasons_is_not_read_as_its_first_season(ask, question):
+    accepted(ask, question, "select sum(goals) as goals from player_matches_ai where player = 'Star' and season >= 2025")
+
+
+def test_goals_from_a_team_in_one_season_still_needs_that_season(ask):
+    rejected(ask, "Goals from Star in 2025/26", GOALS_OF_STAR, "season 2025")
+
+
+def test_an_all_time_question_is_not_narrowed_to_this_season(ask):
+    rejected(ask, "Most goals in Premier League history", GOALS.format("season = 2026"), "every season")
+    rejected(ask, "Most goals in Premier League history", GOALS.format("season >= 2022"), "history or all time", headline="Most goals in history")
+
+
+def test_the_headline_names_the_season_the_query_read(ask):
+    rejected(ask, "Star's goals in 2025/26", GOALS_OF_STAR.replace("2026", "2025"), "says this season", headline="{1.goals} this season")
+
+
+def test_a_team_total_is_not_read_from_a_players_latest_team(ask):
+    sql = "select player, sum(goals) as goals from {} where season = 2026 and team = 'Reds' group by player_id, player order by goals desc, player"
+    rejected(ask, "Most goals for Reds this season", sql.format("player_seasons_ai"), "latest team")
+    accepted(ask, "Most goals for Reds this season", sql.format("player_matches_ai"))
+
+
+def test_players_with_no_value_do_not_lead_a_ranking(ask):
+    goals = "select player, case when player = 'Star' then null else goals end as goals from player_seasons_ai where competition = 'eng.1' and season = 2026"
+    sql = f"select player, goals from ({goals}) t order by goals desc"
+    rejected(ask, "Most goals in the Premier League", sql, "no value", headline="{1.player}")
+    assert "tie" not in ask.problems()[0]
+    accepted(ask, "Most goals in the Premier League", f"select player, goals from ({goals}) t where goals is not null order by goals desc", headline="Twins are tied")
+
+
+def test_a_tied_team_run_is_not_given_to_one_team(ask):
+    sql = ("with t as (select team, count(*) as run from (select distinct match_id, team from player_matches_ai where season = 2026) m group by team), "
+           "l as (select team, 1 as run, sum(run) over (partition by team) as s from t) select rank() over (order by run desc) as rank, team, run from l order by run desc")
+    rejected(ask, "Which team has the longest unbeaten run this season?", sql, "tie for first", headline="{1.team}: {1.run}")
