@@ -168,9 +168,13 @@ Keep ties: use fetch first n rows with ties, never limit, and order by the ranke
 
 If the message has "follow_up_of", the question may be a follow-up to that earlier question, such as "And assists?". "request" is that question's structured request, and "sql" is the query that answered it. Keep what the earlier question asked unless the question changes it. If the question stands on its own, ignore it.
 
-If the message has a "problem", your query in "previous_sql" failed a check. Write a new query that fixes the problem."""
+If the message has a "problem", your query in "previous_sql" failed a check. Write a new query that fixes the problem.
 
-COULDNT_VERIFY = "I couldn't verify an answer to that. Try asking it another way."
+Only if the views cannot answer the question at all, because it needs a competition not listed above (such as the World Cup or a domestic cup) or a fact with no column and no way to work it out from the columns (such as goal minutes, penalties, positions, ages, managers, possession or saves), return "sql" and "headline" as empty strings. Never answer with a different stat or competition instead. Team results, points, streaks and records can be worked out from goals_for and goals_against, one row per match_id and team."""
+
+COVERS = "the last 5 seasons of the Premier League, La Liga, Bundesliga, Serie A, Ligue 1 and Champions League"
+OUTSIDE_DATA = f"I can't answer that from my data. It only covers {COVERS}."
+COULDNT_VERIFY = f"I couldn't verify an answer to that. My data only covers {COVERS}. Try asking it another way."
 
 PROMPT_VERSION = hashlib.sha256((FIND + PICK + COMPUTE).encode()).hexdigest()[:12]
 
@@ -198,6 +202,8 @@ def computed_answer(conn, question, client, run_sql, probe, follow_up=None, foun
     previous = (follow_up or {}).get("question", "")
     for effort in ("low", "medium"):
         reply = ask_ai(client, COMPUTE, json.dumps(sent), Computed, effort)
+        if not reply.sql.strip():
+            return {"message": OUTSIDE_DATA}
         if "{0." in reply.headline:
             reply.headline = PLACEHOLDER.sub(lambda m: f"{{{int(m[1]) + 1}.{m[2]}}}", reply.headline)
         try:
