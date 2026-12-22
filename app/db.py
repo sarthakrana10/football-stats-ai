@@ -56,7 +56,26 @@ create index if not exists questions_asked_at_idx on questions (asked_at);
 alter table questions add column if not exists verdict_note text;
 """
 
-TABLES = ASKS + EXAMPLES + SYNC_RUNS + QUESTIONS + """
+TEST_RUNS = """
+create table if not exists test_runs (
+    id bigint generated always as identity primary key,
+    finished_at timestamptz not null default now(),
+    setup text not null,
+    prompt_version text not null,
+    passes int not null,
+    cost_usd numeric(12, 6) not null,
+    verified_questions int not null,
+    verified_correct_pct numeric(5, 2) not null,
+    verified_wrong_pct numeric(5, 2) not null,
+    verified_bar_met boolean not null,
+    computed_questions int not null,
+    computed_correct_pct numeric(5, 2) not null,
+    computed_wrong_pct numeric(5, 2) not null,
+    computed_bar_met boolean not null
+);
+"""
+
+TABLES = ASKS + EXAMPLES + SYNC_RUNS + QUESTIONS + TEST_RUNS + """
 create table if not exists teams (id text primary key, name text not null);
 create table if not exists players (id text primary key, name text not null);
 create table if not exists matches (
@@ -614,11 +633,18 @@ def database_bytes(conn):
     return conn.execute("select pg_database_size(current_database()) as n").fetchone()["n"]
 
 
-def save_question(conn, row):
-    row = {**row, "trace": Jsonb(row["trace"])}
+def insert_row(conn, table, row):
     columns = ", ".join(row)
     values = ", ".join(f"%({k})s" for k in row)
-    return conn.execute(f"insert into questions ({columns}) values ({values}) returning id", row).fetchone()["id"]
+    return conn.execute(f"insert into {table} ({columns}) values ({values}) returning id", row).fetchone()["id"]
+
+
+def save_question(conn, row):
+    return insert_row(conn, "questions", {**row, "trace": Jsonb(row["trace"])})
+
+
+def save_test_run(conn, row):
+    return insert_row(conn, "test_runs", row)
 
 
 def spend_yesterday(conn):
@@ -637,8 +663,7 @@ def prune_questions(conn):
 
 
 def export_tables(conn):
-    tables = ["questions"] + (["test_runs"] if conn.execute("select to_regclass('test_runs')").fetchone()["to_regclass"] else [])
-    return {t: conn.execute(sql.SQL("select * from {}").format(sql.Identifier(t))).fetchall() for t in tables}
+    return {t: conn.execute(f"select * from {t}").fetchall() for t in ("questions", "test_runs")}
 
 
 def flag_question(conn, question_id):
@@ -718,6 +743,20 @@ def admin_overview(conn):
         "spend": {k: tiles[k] for k in ("today", "week", "total")},
         "last_sync": data_as_of(conn),
         "days": days,
+    }
+
+
+def admin_accuracy(conn):
+    return {
+        "runs": conn.execute("select * from test_runs order by finished_at desc, id desc").fetchall(),
+        "verdicts": conn.execute(
+            """select coalesce(answer_type, 'no type') as answer_type,
+                      count(*) filter (where verdict = 'correct') as correct,
+                      count(*) filter (where verdict = 'wrong') as wrong,
+                      count(*) filter (where verdict is null) as no_verdict
+               from questions where not from_preview and asked_at > now() - interval '30 days'
+               group by 1 order by 1 desc"""
+        ).fetchall(),
     }
 
 

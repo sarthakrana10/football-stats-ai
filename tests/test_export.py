@@ -4,7 +4,8 @@ import subprocess
 
 import pytest
 
-from app import sync
+from app import db, sync
+from tests.test_accuracy_page import TEST_RUN
 from tests.test_sync import TODAY, ask_logged, conn
 
 
@@ -37,12 +38,12 @@ def test_export_commits_every_question_to_the_private_repo(conn, private_repo, t
     assert run["passed"] is True
 
 
-def test_export_includes_test_runs_when_the_table_exists(conn, private_repo, tmp_path):
+def test_export_includes_test_runs(conn, private_repo, tmp_path):
     remote, checkout = private_repo
-    conn.execute("create table test_runs (id int, passed boolean)")
-    conn.execute("insert into test_runs values (1, true)")
+    db.save_test_run(conn, TEST_RUN)
     sync.job(conn, ["export", str(checkout)], TODAY)
-    assert exported(remote, tmp_path)["test_runs"] == [{"id": 1, "passed": True}]
+    [run] = exported(remote, tmp_path)["test_runs"]
+    assert (run["setup"], run["verified_bar_met"]) == ("model a, low effort", True)
 
 
 def test_a_failed_push_records_a_failed_export(conn, tmp_path):
