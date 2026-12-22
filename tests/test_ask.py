@@ -86,6 +86,13 @@ def test_own_goal_is_not_credited_to_the_player(ask):
     assert neto["headline"] == "Pedro Neto (Chelsea): 2 assists in his last 1 game"
 
 
+def test_every_default_a_verified_answer_applied_is_labelled(ask):
+    assert ask("Haaland goals last 5")["assumptions"] == []
+    assert ask("City form")["assumptions"] == ["Last 5 matches"]
+    assert ask("Top 2 scorers")["assumptions"] == ["Season: 2026/27"]
+    assert ask("Haaland v Foden")["assumptions"] == ["Season: 2026/27", "All competitions", "Stat: goals and assists"]
+
+
 def test_unused_substitute_is_not_an_appearance(ask):
     body = ask("Foden last 3")
     assert [r["date"] for r in body["proof"]] == ["2026-12-05", "2026-11-29", "2026-11-21"]
@@ -341,12 +348,14 @@ def test_ai_client_goes_to_runware_with_the_runware_key(monkeypatch):
     assert client.auth_headers == {"Authorization": "Bearer rw-test-key"}
 
 
-def test_both_ai_calls_use_the_runware_haiku_model(conn):
+def test_both_ai_calls_use_the_runware_haiku_model_and_a_cached_prompt(conn):
     models = []
+    systems = []
 
     class RecordingAI(StandInAI):
         def create(self, **kwargs):
             models.append(kwargs["model"])
+            systems.append(kwargs["system"])
             return super().create(**kwargs)
 
     conn.execute("savepoint models")
@@ -358,3 +367,4 @@ def test_both_ai_calls_use_the_runware_haiku_model(conn):
         app.dependency_overrides.clear()
         conn.execute("rollback to savepoint models")
     assert models == ["anthropic:claude@haiku-5.5", "anthropic:claude@haiku-5.5"]
+    assert [[b["cache_control"] for b in system] for system in systems] == [[{"type": "ephemeral"}]] * 2
