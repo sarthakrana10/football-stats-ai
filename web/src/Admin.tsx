@@ -56,6 +56,7 @@ export default function Admin() {
   const [questions, setQuestions] = useState<Question[]>([])
   const [detail, setDetail] = useState<Detail | null>(null)
   const [note, setNote] = useState('')
+  const [failed, setFailed] = useState(false)
 
   function read(response: Response) {
     if (response.status === 401) {
@@ -66,7 +67,13 @@ export default function Admin() {
     return response.ok ? response.json() : null
   }
 
-  const load = useCallback((path: string) => api(path, token).then(read), [token])
+  const load = useCallback((path: string) => api(path, token).then((response) => {
+    setFailed(!response.ok && response.status !== 401)
+    return read(response)
+  }).catch(() => {
+    setFailed(true)
+    return null
+  }), [token])
   const nav = (
     <nav className="examples">
       <a href="/admin">Questions</a>
@@ -88,7 +95,8 @@ export default function Admin() {
       <main>
         {nav}
         <h1>{page}</h1>
-        {page === 'Overview' ? <Overview load={load} /> : page === 'Accuracy' ? <Accuracy load={load} /> : <DataHealth load={load} />}
+        {failed ? <p className="message" role="alert">This page couldn't load. Try again in a few minutes.</p>
+          : page === 'Overview' ? <Overview load={load} /> : page === 'Accuracy' ? <Accuracy load={load} /> : <DataHealth load={load} />}
       </main>
     )
   }
