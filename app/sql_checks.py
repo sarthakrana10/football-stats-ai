@@ -219,8 +219,8 @@ def row_problems(query, raw, names, question):
             break
 
 
-def check_query(sql, raw, seasons, question, previous, current, covered, probe):
-    problems = [season_problem(sql, seasons, question, previous, current, covered)]
+def check_query(sql, raw, seasons, question, previous, current, covered, probe, every_season=False):
+    problems = [] if every_season else [season_problem(sql, seasons, question, previous, current, covered)]
     try:
         query = Query(sql)
         rankings, names = list(query.rate_rankings()), list(raw[0])
@@ -229,7 +229,7 @@ def check_query(sql, raw, seasons, question, previous, current, covered, probe):
         tied = query.with_ties()
     except SqlglotError:
         rate = "qualified_" not in sql and re.search(r"_per90|_per_shot|_pct|/|\bavg\b", sql, re.I) and re.search(r"\border by\b|\bmax\b", sql, re.I)
-        return "The query could not be checked for the qualified filter. Write a simpler SELECT." if rate else problems[0], None
+        return "The query could not be checked for the qualified filter. Write a simpler SELECT." if rate else next(iter(problems), None), None
     try:
         if tied and len(probe(tied)) > len(raw):
             problems.append("The limit drops players who are tied with the last row. Order by the ranked number only and use fetch first n rows with ties.")

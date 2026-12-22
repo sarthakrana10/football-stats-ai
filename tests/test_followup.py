@@ -85,3 +85,9 @@ def test_a_candidates_pick_skips_interpretation(ask, ai):
 def test_an_oversized_previous_request_is_not_sent_to_the_ai(ask, ai):
     ask("Haaland goals last 5", previous={**GOALS, "player": "x" * 1000})
     assert [(p["question"], "previous_request" in p) for p in picks_sent(ai)] == [("Haaland goals last 5", False)]
+
+
+@pytest.mark.parametrize("copied", ["Erling Haaland (Manchester City)", "Erling Haaland"])
+def test_a_matching_record_copied_into_a_blank_is_read_as_the_typed_name(ask, ai, copied):
+    ai.requests = lambda question, previous: {**GOALS, "player": copied if len(ai.sent) == 2 else "Haaland"}
+    assert ask("Haaland goals last 5")["request"] == GOALS

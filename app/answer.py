@@ -139,7 +139,7 @@ player_matches_ai: one row per player per match. Columns: player_id, player, tea
 player_seasons_ai: one row per player per competition per season. Columns: player_id, player, team_id, team, competition, season, apps, starts, detailed_apps, team_matches, {", ".join(db.MATCH_STATS)}, {", ".join(f"{c}_per90" for c in db.PER90)}, {", ".join(db.RATIOS)}, {", ".join(db.QUALIFIED)}.
 competition is one of {json.dumps(COMPETITIONS)} (code to name), written as the code. If the question names none, count every competition.
 
-season is the year a season starts: 2026 is 2026/27. The message's "current_season" is this season, so last season is one less. If the question names no season, use the current one. Write the season as a number, never look it up with max(season).
+season is the year a season starts: 2026 is 2026/27. The message's "current_season" is this season, so last season is one less. If the question names no season, use the current one, except for a question about matches against one opponent, which covers every season. Write the season as a number, never look it up with max(season).
 
 Coverage: these columns have values only from the season given: {json.dumps(rules.COVERAGE)}. All other columns cover every season. If the question asks for one of them in an earlier season, answer with the same stat for its first season instead, and do not name the earlier season in the headline. Leave them out of a query about an earlier season that does not ask for them. They can also be null in a covered match; never count null as zero.
 
@@ -163,7 +163,7 @@ Rankings by a total such as most goals, questions about named players, team rank
 
 Keep ties: use fetch first n rows with ties, never limit, and order by the ranked number only. "Top n" returns n rows, and a question for each season returns one row per season. Never return the same player twice unless a column such as season or competition tells the rows apart: add his rows up with group by player_id, player.
 
-"headline" is one sentence that answers the question. Never type a number in it: quote every value from the rows as {{row.column}}, such as {{1.goals}} for the goals column of the first row.
+"headline" is one sentence that answers the question. Never type a number in it: quote every value from the rows as {{row.column}}, such as {{1.goals}} for the goals column of the first row. "per 90" is the one number you may write. Rows count from 1.
 
 If the message has "follow_up_of", the question may be a follow-up to that earlier question, such as "And assists?". "request" is that question's structured request, and "sql" is the query that answered it. Keep what the earlier question asked unless the question changes it. If the question stands on its own, ignore it.
 
@@ -197,6 +197,8 @@ def computed_answer(conn, question, client, run_sql, probe, follow_up=None, foun
     previous = (follow_up or {}).get("question", "")
     for effort in ("low", "medium"):
         reply = ask_ai(client, COMPUTE, json.dumps(sent), Computed, effort)
+        if "{0." in reply.headline:
+            reply.headline = PLACEHOLDER.sub(lambda m: f"{{{int(m[1]) + 1}.{m[2]}}}", reply.headline)
         try:
             raw = run_sql(reply.sql)
         except psycopg.Error as e:
@@ -204,18 +206,21 @@ def computed_answer(conn, question, client, run_sql, probe, follow_up=None, foun
         else:
             rows = [{k: shown(v) for k, v in r.items()} for r in raw]
             seasons = seasons_in(reply, rows)
-            problem, note = check_computed(reply, rows, f"{question} {previous}", seasons, covered), None
+            every_season = not seasons and rules.asked_seasons(question, previous, current) == set() and re.search(r"\bopponent\s*=", reply.sql, re.I)
+            problem, note = check_computed(reply, rows, f"{question} {previous}", seasons, covered) or tie_problem(raw, reply.headline, question), None
             if not problem:
-                problem, note = sql_checks.check_query(reply.sql, raw, seasons, question, previous, current, covered, probe)
+                problem, note = sql_checks.check_query(reply.sql, raw, seasons, question, previous, current, covered, probe, every_season)
             if not problem and word and not sql_checks.reads_stat(reply.sql, word[1]):
                 problem = f'"{word[0]}" means {word[1]}. Answer with {word[1]}.'
             if not problem:
-                rows = [{k: quoted(v) if k == "season" or v is None else v for k, v in r.items()} for r in rows]
+                rows = [{k: quoted(v) if k == "season" or v is None else COMPETITIONS.get(v, v) if k == "competition" else v for k, v in r.items()} for r in rows]
                 headline = PLACEHOLDER.sub(lambda m: str(rows[int(m[1]) - 1][m[2]]), reply.headline)
                 result = {"headline": headline, "proof": sql_checks.trimmed(rows) if note else rows, "answer_type": "computed", "read_as": sql_read_as(reply.sql), "sql": reply.sql}
                 if note:
                     result["cutoff_note"] = note
                 result["assumptions"] = computed_assumptions(reply.sql, question, previous, seasons, current, note)
+                if every_season:
+                    result["assumptions"].insert(0, f"Seasons: {season_name(covered[0])} to {season_name(covered[-1])}")
                 if coverage := rules.coverage_note(reply.sql, question, previous, seasons, covered):
                     result["coverage_note"] = coverage
                 return result
@@ -253,11 +258,21 @@ def seasons_in(reply, rows):
 
 
 def typed_numbers(headline, question, covered):
-    text = PLACEHOLDER.sub("", headline)
+    text = re.sub(rf"\bper[- ]90\b|{'|'.join(COMPETITIONS.values())}", "", PLACEHOLDER.sub("", headline), flags=re.I)
     for phrase in REPEATABLE.findall(question):
         if not phrase[:4].isdigit() or int(phrase[:4]) in covered:
             text = re.sub(rf"(?<!\w){re.escape(phrase)}(?![\w/])", "", text, flags=re.I)
     return numbers_in(text)
+
+
+def tie_problem(raw, headline, question):
+    if len(raw) < 2 or "{1." not in headline or "{2." in headline or not re.search(r"\b(?:most|best|highest|fewest|lowest|worst)\b", question, re.I):
+        return None
+    quoted_numbers = [c for c in re.findall(r"\{1\.(\w+)\}", headline) if isinstance(raw[0].get(c), (int, Decimal))]
+    columns = ["rank"] if "rank" in raw[0] else quoted_numbers
+    if columns and all(raw[0][c] == raw[1][c] for c in columns) and not re.search(r"\b(?:tied|joint|level|shares?)\b", headline, re.I):
+        return "Several rows tie for first, but the headline names only one. Name them, or say it is tied."
+    return None
 
 
 def check_computed(reply, rows, question, seasons, covered):
@@ -354,6 +369,8 @@ def interpret(conn, question, client=None, previous=None):
         "teams": {n: [c["name"] for c in db.find_teams(conn, n)[:5]] for n in names.teams[:4]},
     }
     request = ask_ai(client, PICK, json.dumps(sent), Request)
+    written = {name: k for names in sent["found"].values() for k, records in names.items() for r in records for name in (r, r.split(" (")[0])}
+    request = request.model_copy(update={f: written.get(getattr(request, f), getattr(request, f)) for f in ("player", "opponent", "team")})
     request._found = {k: v for k, v in sent["found"].items() if v}
     return request
 

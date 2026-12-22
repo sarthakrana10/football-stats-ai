@@ -406,3 +406,38 @@ def test_a_per_90_question_answered_without_per_90_says_so(ask):
 def test_covered_questions_have_no_coverage_note(ask):
     assert "coverage_note" not in accepted(ask, "Best goals per 90 this season", PER90)
     assert "coverage_note" not in accepted(ask, "Star's goals last season", GOALS.format("season = 2025"))
+
+
+def test_per_90_and_a_league_name_are_not_typed_numbers(ask):
+    assert accepted(ask, "Best goals per 90", PER90, headline="{1.player} leads Ligue 1 per 90")["headline"] == "Star leads Ligue 1 per 90"
+    rejected(ask, "Best goals per 90", PER90, "number typed in", headline="{1.player} has 9 goals per 90")
+
+
+TWINS = f"select {{}}player, goals from player_seasons_ai where {LEAGUE} and goals = 5 order by goals desc fetch first 10 rows with ties"
+
+
+@pytest.mark.parametrize("rank", ["", "rank() over (order by goals desc) as rank, "])
+def test_a_headline_naming_one_of_several_tied_for_first_is_caught(ask, rank):
+    rejected(ask, "Most goals in the Premier League", TWINS.format(rank), "tie for first", headline="{1.player} leads with {1.goals}")
+    accepted(ask, "Most goals in the Premier League", TWINS.format(rank), headline="{1.player} and {2.player} lead with {1.goals}")
+    accepted(ask, "Most goals in the Premier League", TWINS.format(rank), headline="{1.player} is tied for the lead with {1.goals}")
+
+
+def test_a_question_about_one_opponent_covers_every_season_and_says_so(ask):
+    sql = "select player, sum(goals) as goals from player_matches_ai where player = 'Star' and opponent = 'Blues' group by player_id, player"
+    body = accepted(ask, "How many goals has Star scored against Blues?", sql)
+    assert body["proof"] == [{"player": "Star", "goals": 13}]
+    assert "Seasons: 2022/23 to 2026/27" in body["assumptions"]
+    rejected(ask, "How many goals has Star scored against Blues this season?", sql, "season 2026")
+
+
+def test_competitions_are_shown_by_name(ask):
+    sql = "select player, competition, goals from player_seasons_ai where player = 'Star' and season = 2026 order by goals desc"
+    body = accepted(ask, "Star's goals by competition", sql, headline="{1.player} in the {1.competition}: {1.goals}")
+    assert body["headline"] == "Star in the Premier League: 9"
+    assert [r["competition"] for r in body["proof"]] == ["Premier League", "Champions League"]
+
+
+def test_a_headline_that_counts_rows_from_zero_is_read_as_such(ask):
+    body = accepted(ask, "Most goals in the Premier League", TWINS.format(""), headline="{0.player} and {1.player} lead with {0.goals}")
+    assert sorted(body["headline"].removesuffix(" lead with 5").split(" and ")) == ["Twin One", "Twin Two"]
