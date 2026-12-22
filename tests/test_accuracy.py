@@ -1,0 +1,234 @@
+import json
+import os
+import pathlib
+import threading
+import uuid
+from types import SimpleNamespace
+
+import anthropic
+import httpx
+import pytest
+
+from app import accuracy, ai_db, answer, db, espn
+from app.accuracy_set import questions
+from app.check_ai import req
+from tests.stand_in import asked, names, reply
+
+FIXTURES = pathlib.Path(__file__).parent / "fixtures"
+HAALAND = "from player_matches_ai where player = 'Erling Haaland' and season = 2026"
+AWAY = "How many goals has Erling Haaland scored away from home this season?"
+AWAY_CASE = {"answer_type": "computed", "question": AWAY, "names": {"player": "Haaland"},
+             "reference": "select sum(goals) as goals from player_matches_ai where player_id = %(player)s and season = %(season)s and not at_home"}
+SEASON = "How many goals has Haaland scored this season?"
+SEASON_CASE = {"answer_type": "verified", "question": SEASON, "names": {"player": "Haaland"},
+               "reference": {"query": "player_season_stat", "player": "{player}", "stat": "goals"}}
+GONE = {**SEASON_CASE, "question": "How many goals has Nobodyatall scored this season?", "names": {"player": "Nobodyatall"}}
+GOOD_SQL = {"sql": f"select player, sum(goals) as goals {HAALAND} and not at_home group by player_id, player", "headline": "{1.player}: {1.goals}"}
+WRONG_SQL = {**GOOD_SQL, "sql": GOOD_SQL["sql"].replace("sum(goals)", "sum(goals) + 1")}
+GOOD_PICK = req("player_season_stat", player="Haaland", stat="goals")
+USAGE = SimpleNamespace(input_tokens=1000, output_tokens=100, cache_read_input_tokens=0)
+CALL_COST = 1000 * 0.10 / 1e6 + 100 * 0.50 / 1e6
+
+
+class ScriptedAI:
+    def __init__(self):
+        self.messages = self
+        self.lock = threading.Lock()
+        self.sent = []
+        self.picks = {SEASON: GOOD_PICK, AWAY: req("none")}
+        self.sql = GOOD_SQL
+        self.failures = []
+
+    def with_options(self, **options):
+        assert options == {"max_retries": 0, "timeout": 120}
+        return self
+
+    def create(self, **kwargs):
+        with self.lock:
+            self.sent.append(kwargs)
+            if self.failures:
+                raise self.failures.pop(0)
+        system = kwargs["system"][0]["text"]
+        pick = self.picks[asked(kwargs)[0]]
+        if system == answer.COMPUTE:
+            return reply(json.dumps(self.sql), USAGE)
+        return reply(json.dumps(names(pick) if system == answer.FIND else pick), USAGE)
+
+
+@pytest.fixture(scope="module")
+def schema():
+    if not os.environ.get("DATABASE_URL"):
+        pytest.skip("DATABASE_URL is not set")
+    name = f"test_accuracy_{uuid.uuid4().hex[:8]}"
+    with db.connect() as conn:
+        conn.execute(f"create schema {name}")
+        conn.execute(f"set search_path to {name}")
+        db.create_tables(conn)
+        for f in FIXTURES.glob("*.json"):
+            db.save_match(conn, *espn.parse_match(json.loads(f.read_text())))
+        db.refresh_ai_views(conn)
+        conn.commit()
+    yield name
+    with db.connect() as conn:
+        conn.execute(f"drop schema {name} cascade")
+        conn.commit()
+
+
+@pytest.fixture
+def ai(schema, monkeypatch):
+    client = ScriptedAI()
+
+    def run_sql(sql):
+        with db.connect() as conn:
+            return ai_db.run(conn, sql, schema=schema)
+
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setenv("PGOPTIONS", f"-c search_path={schema}")
+    monkeypatch.setattr(accuracy, "WAITS", (0, 0, 0))
+    monkeypatch.setattr(accuracy, "questions", lambda season: [SEASON_CASE, AWAY_CASE, GONE])
+    monkeypatch.setattr(answer, "ai_client", lambda: client)
+    monkeypatch.setattr(ai_db, "query", run_sql)
+    with db.connect() as conn:
+        conn.execute("truncate test_runs")
+    return client
+
+
+def saved():
+    with db.connect() as conn:
+        return conn.execute("select * from test_runs").fetchall()
+
+
+def test_a_full_run_asks_everything_three_times_and_saves_one_row(ai, capsys):
+    assert accuracy.main(["--spend", "1"]) == 0
+    assert len(ai.sent) == 3 * (2 + 3)
+    [row] = saved()
+    assert row["setup"] == "anthropic:claude@haiku-5.5, low effort"
+    assert row["prompt_version"] == answer.PROMPT_VERSION
+    assert row["passes"] == 3
+    assert float(row["cost_usd"]) == pytest.approx(15 * CALL_COST)
+    for answer_type in ("verified", "computed"):
+        assert [row[f"{answer_type}_{k}"] for k in ("questions", "correct_pct", "wrong_pct", "bar_met")] == [1, 100, 0, True]
+    assert GONE["question"] in capsys.readouterr().out
+
+
+def test_a_different_number_is_wrong_and_misses_the_bar(ai, capsys):
+    ai.sql = WRONG_SQL
+    ai.picks[SEASON] = {**GOOD_PICK, "stat": "assists"}
+    accuracy.main(["--spend", "1"])
+    [row] = saved()
+    for answer_type in ("verified", "computed"):
+        assert [row[f"{answer_type}_{k}"] for k in ("correct_pct", "wrong_pct", "bar_met")] == [0, 100, False]
+    assert f"WRONG (computed): {AWAY}" in capsys.readouterr().out
+
+
+def test_an_answer_that_could_not_be_verified_is_neither_correct_nor_wrong(ai):
+    ai.sql = {"sql": "select nothing", "headline": "x"}
+    accuracy.main(["--spend", "1"])
+    [row] = saved()
+    assert [row[f"computed_{k}"] for k in ("correct_pct", "wrong_pct", "bar_met")] == [0, 0, False]
+
+
+def test_without_the_spend_flag_it_only_prints_the_expected_cost(ai, capsys):
+    assert accuracy.main([]) == 0
+    assert ai.sent == [] and saved() == []
+    out = capsys.readouterr().out
+    assert "2 questions x 3" in out and "$" in out and "--spend" in out
+
+
+def test_it_refuses_to_run_in_ci(ai, monkeypatch):
+    monkeypatch.setenv("CI", "true")
+    with pytest.raises(SystemExit, match="never runs in CI"):
+        accuracy.main(["--spend", "1"])
+    assert ai.sent == [] and saved() == []
+
+
+def test_a_sample_asks_fewer_questions_once_and_is_not_saved(ai):
+    assert accuracy.main(["--spend", "1", "--sample", "1"]) == 0
+    assert len(ai.sent) == 2 and saved() == []
+
+
+def test_the_cap_stops_the_run_before_it_is_passed_and_nothing_is_saved(ai, capsys):
+    assert accuracy.main(["--spend", "0.004"]) == 1
+    assert 0 < len(ai.sent) < 15
+    assert len(ai.sent) * CALL_COST <= 0.004
+    assert saved() == []
+    assert "not saved" in capsys.readouterr().out
+
+
+def test_the_setup_is_chosen_on_the_command_line(ai):
+    args = ["--spend", "1", "--model", "other-model", "--effort", "high"]
+    with pytest.raises(SystemExit):
+        accuracy.main(args)
+    assert ai.sent == []
+    accuracy.main([*args, "--prices", "1", "5", "0.1", "1.25"])
+    assert {(k["model"], k["output_config"]["effort"]) for k in ai.sent} == {("other-model", "high")}
+    [row] = saved()
+    assert row["setup"] == "other-model, high effort"
+    assert float(row["cost_usd"]) == pytest.approx(150 * CALL_COST)
+
+
+def status_error(code):
+    request = httpx.Request("POST", "https://example.com")
+    return anthropic.APIStatusError(f"status {code}", response=httpx.Response(code, request=request), body=None)
+
+
+def test_a_passing_provider_failure_is_retried(ai):
+    ai.failures = [status_error(429), status_error(500)]
+    assert accuracy.main(["--spend", "1"]) == 0
+    assert saved()[0]["verified_correct_pct"] == 100
+
+
+@pytest.mark.parametrize("failures", [[status_error(401)], [status_error(500)] * 100])
+def test_a_provider_that_keeps_failing_stops_the_run_unsaved(ai, failures):
+    ai.failures = list(failures)
+    assert accuracy.main(["--spend", "1"]) == 1
+    assert saved() == []
+
+
+def test_every_reference_runs_on_the_local_schema(schema):
+    with db.connect() as conn:
+        conn.execute(f"set search_path to {schema}")
+        found = [accuracy.expected(conn, case) is not None for case in questions(2026)]
+        for sql in {c["reference"] for c in questions(2026) if c["answer_type"] == "computed"}:
+            conn.execute(sql, {"season": 2026, "player": "1", "second": "2", "third": "3", "team": "1", "opponent": "x", "competition": "eng.1"})
+    assert sum(found) > 20
+
+
+def test_the_set_has_about_100_verified_and_200_computed_questions():
+    cases = list(questions(2026))
+    assert len({c["question"] for c in cases}) == len(cases)
+    assert 95 <= sum(c["answer_type"] == "verified" for c in cases) <= 115
+    assert 190 <= sum(c["answer_type"] == "computed" for c in cases) <= 215
+
+
+def computed(proof, headline="Done"):
+    return {"answer_type": "computed", "headline": headline, "proof": proof}
+
+
+@pytest.mark.parametrize("want, ranked, given, correct", [
+    ([{"goals": 7}], False, computed([{"player": "A", "away_goals": 7}]), True),
+    ([{"goals": 7}], False, computed([{"player": "A", "goals": 5, "apps": 7}]), False),
+    ([{"goals": 7}], False, computed([{"player": "A", "goals": 7}, {"player": "B", "goals": 2}], "A has 7"), True),
+    ([{"goals": 7}], False, computed([{"player": "A", "goals": 7}, {"player": "B", "goals": 2}], "B has 2"), False),
+    ([{"shots_on_target_pct": 45.283}], False, computed([{"pct": 0.45}]), True),
+    ([{"goals_per90": 0.87}], False, computed([{"rate": 0.78}]), False),
+    ([{"player": "A", "goals": 7}], True, computed([{"rank": 1, "player": "A", "goals": 7}, {"rank": 2, "player": "B", "goals": 6}]), True),
+    ([{"player": "B", "goals": 7}], True, computed([{"rank": 1, "player": "A", "goals": 8}, {"rank": 2, "player": "B", "goals": 7}]), False),
+    ([{"player": "A", "goals": 7}, {"player": "B", "goals": 7}], True, computed([{"player": "B", "goals": 7}]), False),
+    ([{"season": 2025, "goals": 3}, {"season": 2026, "goals": 1}], False, computed([{"season": "2026/27", "goals": 1}, {"season": "2025/26", "goals": 3}]), True),
+    ([{"goals": 1}], False, {"answer_type": "verified", "headline": "A: 8 goals (7 Premier League, 1 Champions League)",
+                             "request": req("player_season_stat", player="A", stat="goals"), "proof": [{"goals": 7}, {"goals": 1}]}, False),
+    ([{"goals": 3}], False, computed([{"player": "A", "total_goals": 7, "games": 3}]), False),
+    ([{"games_scored_in": 3}], False, computed([{"player": "A", "matches": 3}]), True),
+    ([{"player": "Haaland", "goals": 9}], True, computed([{"player": "Haaland", "goals": 9}, {"player": "Isak", "goals": 8}], "Isak leads with 8"), False),
+])
+def test_scoring_compares_values_not_wording(want, ranked, given, correct):
+    assert accuracy.is_correct({"rows": want, "ranked": ranked}, given) is correct
+
+
+@pytest.mark.parametrize("stat, correct", [("goals", True), ("goals_and_assists", True), ("assists", False)])
+def test_the_same_proof_for_another_stat_is_wrong(stat, correct):
+    want = req("player_recent_form", player="A", stat="goals", games=5)
+    proof = [{"goals": 4, "assists": 1}]
+    given = {"answer_type": "verified", "headline": "x", "request": {**want, "stat": stat}, "proof": proof}
+    assert accuracy.is_correct({"request": want, "proof": proof}, given) is correct

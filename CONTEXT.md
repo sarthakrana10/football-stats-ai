@@ -40,6 +40,18 @@ _Avoid_: Template, saved query, trusted asset, question type
 The line under an Answer that says how the app read the question, built by code from the Verified query and its filled blanks (or from the SQL that ran), never from the AI's wording.
 _Avoid_: Interpretation, understood as
 
+**Everyday word**:
+A word such as "finisher" that stands for one named stat (goals per shot). The Answer says which stat it used.
+_Avoid_: Synonym, alias
+
+**Assumption label**:
+A short label on an Answer for one default the app applied: the season, the stat an Everyday word stands for, the cutoff or the competitions.
+_Avoid_: Tag, hint
+
+**Coverage note**:
+The line on an Answer that says the data covers only part of what was asked, and what the Answer uses instead.
+_Avoid_: Warning, disclaimer
+
 **Verified Answer**:
 An Answer produced by a Verified query with only its blanks filled in.
 _Avoid_: Official answer, certified answer
@@ -69,8 +81,12 @@ What the app did with a question, set when the Answer is sent and never changed:
 _Avoid_: Outcome, result, state
 
 **Verdict**:
-Whether an answered question was Correct or wrong, judged after the fact by the test run or the owner. Usually empty; a visitor's thumbs down flags the question for review but does not set it.
+Whether an answered question was Correct or wrong, judged after the fact by a Test run or the owner. Usually empty; a visitor's thumbs down flags the question for review but does not set it.
 _Avoid_: Grade, score, rating
+
+**Test run**:
+The owner's paid check of one setup (model and effort): the whole test set asked three times and given Verdicts, set against the bar for Verified and Computed Answers.
+_Avoid_: Benchmark, eval
 
 ### Data
 
@@ -133,7 +149,7 @@ A stat divided by the minutes the player played and multiplied by 90, using the 
 _Avoid_: Per game, per match, rate
 
 **Qualified player**:
-A player who has played at least 30 minutes for each match his team has played in that competition. Only Qualified players appear in a ranking by a Per 90 or a percentage, and the Answer states the cutoff.
+A player who has done enough for a rate to mean something: at least 30 minutes for each match his team has played in that competition or, for a rate per shot, 0.395 shots (0.111 shots on target for goals per shot on target). Only Qualified players appear in a ranking by a Per 90 or a percentage, and the Answer states the cutoff.
 _Avoid_: Eligible, regular, minimum minutes
 
 **Season total**:

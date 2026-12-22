@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import Accuracy from './Accuracy.tsx'
 import DataHealth from './DataHealth.tsx'
 import Overview from './Overview.tsx'
 import { STATUSES } from './statuses.ts'
@@ -40,7 +41,7 @@ function api(path: string, token: string, body?: unknown) {
   return fetch(path, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 }
 
-const PAGES: Record<string, string> = { '/admin/overview': 'Overview', '/admin/data-health': 'Data health' }
+const PAGES: Record<string, string> = { '/admin/overview': 'Overview', '/admin/data-health': 'Data health', '/admin/accuracy': 'Accuracy' }
 
 function jsonBlock(value: unknown) {
   return <pre className="table-scroll">{JSON.stringify(value, null, 2)}</pre>
@@ -71,6 +72,7 @@ export default function Admin() {
       <a href="/admin">Questions</a>
       <a href="/admin/overview">Overview</a>
       <a href="/admin/data-health">Data health</a>
+      <a href="/admin/accuracy">Accuracy</a>
     </nav>
   )
 
@@ -86,7 +88,7 @@ export default function Admin() {
       <main>
         {nav}
         <h1>{page}</h1>
-        {page === 'Overview' ? <Overview load={load} /> : <DataHealth load={load} />}
+        {page === 'Overview' ? <Overview load={load} /> : page === 'Accuracy' ? <Accuracy load={load} /> : <DataHealth load={load} />}
       </main>
     )
   }

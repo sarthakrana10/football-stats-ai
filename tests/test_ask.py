@@ -54,8 +54,8 @@ def ask(conn):
     app.dependency_overrides[get_client] = lambda: StandInAI(lambda question, previous: QUESTIONS[question])
     client = TestClient(app)
 
-    def post(question, ip="203.0.113.7"):
-        return without_id(client.post("/api/ask", json={"question": question}, headers={"x-forwarded-for": ip}).json())
+    def post(question, ip="203.0.113.7", **extra):
+        return without_id(client.post("/api/ask", json={"question": question, **extra}, headers={"x-forwarded-for": ip}).json())
 
     yield post
     app.dependency_overrides.clear()
@@ -84,6 +84,13 @@ def test_own_goal_is_not_credited_to_the_player(ask):
     assert colwill["proof"][0]["score"] == "3-3"
     neto = ask("Neto assists last game")
     assert neto["headline"] == "Pedro Neto (Chelsea): 2 assists in his last 1 game"
+
+
+def test_every_default_a_verified_answer_applied_is_labelled(ask):
+    assert ask("Haaland goals last 5")["assumptions"] == []
+    assert ask("City form")["assumptions"] == ["Last 5 matches"]
+    assert ask("Top 2 scorers")["assumptions"] == ["Season: 2026/27"]
+    assert ask("Haaland v Foden")["assumptions"] == ["Season: 2026/27", "All competitions", "Stat: goals and assists"]
 
 
 def test_unused_substitute_is_not_an_appearance(ask):
@@ -321,7 +328,7 @@ def test_comparison_on_one_stat_lists_only_that_stat(ask):
 
 
 def test_comparison_on_an_unsupported_stat_gives_a_message(ask):
-    assert "Comparisons work for" in ask("Haaland v Foden xg")["message"]
+    assert "Comparisons work for" in ask("Haaland v Foden xg", request=QUESTIONS["Haaland v Foden xg"])["message"]
 
 
 def test_comparison_needs_two_different_players(ask):
@@ -341,12 +348,14 @@ def test_ai_client_goes_to_runware_with_the_runware_key(monkeypatch):
     assert client.auth_headers == {"Authorization": "Bearer rw-test-key"}
 
 
-def test_both_ai_calls_use_the_runware_haiku_model(conn):
+def test_both_ai_calls_use_the_runware_haiku_model_and_a_cached_prompt(conn):
     models = []
+    systems = []
 
     class RecordingAI(StandInAI):
         def create(self, **kwargs):
             models.append(kwargs["model"])
+            systems.append(kwargs["system"])
             return super().create(**kwargs)
 
     conn.execute("savepoint models")
@@ -358,3 +367,4 @@ def test_both_ai_calls_use_the_runware_haiku_model(conn):
         app.dependency_overrides.clear()
         conn.execute("rollback to savepoint models")
     assert models == ["anthropic:claude@haiku-5.5", "anthropic:claude@haiku-5.5"]
+    assert [[b["cache_control"] for b in system] for system in systems] == [[{"type": "ephemeral"}]] * 2

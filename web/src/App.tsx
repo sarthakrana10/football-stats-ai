@@ -13,7 +13,9 @@ type Answer = {
   answer_type?: string
   read_as?: string
   sql?: string
+  assumptions?: string[]
   coverage_note?: string
+  cutoff_note?: string
   season?: string
   source?: string
   data_as_of?: string | null
@@ -30,6 +32,10 @@ function columns(proof: Row[] = []) {
   return Object.keys(proof[0] ?? {}).filter((key) => key !== 'url')
 }
 
+function top(proof: Row[] = []) {
+  return proof.filter((row, i) => (typeof row.rank === 'number' ? row.rank <= 10 : i < 10))
+}
+
 function linked(row: Row) {
   return row.url && Object.keys(row).find((key) => typeof row[key] === 'string')
 }
@@ -39,6 +45,7 @@ export default function App() {
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [loading, setLoading] = useState(false)
   const [examples, setExamples] = useState<Example[]>([])
+  const [showAll, setShowAll] = useState(false)
   const [changing, setChanging] = useState(false)
   const [previous, setPrevious] = useState<object>()
   const [followUpOf, setFollowUpOf] = useState<number>()
@@ -71,6 +78,7 @@ export default function App() {
   async function send(body: { question: string; [key: string]: unknown }) {
     setLoading(true)
     setChanging(false)
+    setShowAll(false)
     try {
       const response = await fetch('/api/ask', {
         method: 'POST',
@@ -102,6 +110,10 @@ export default function App() {
       </ul>
     ))
   }
+
+  const proof = answer?.proof ?? []
+  const short = answer?.cutoff_note && proof.length > 10 && !showAll ? top(proof) : proof
+  const rows = short.length ? short : proof
 
   return (
     <main>
@@ -162,6 +174,11 @@ export default function App() {
           <h2>{answer.headline}</h2>
           {answer.coverage_note && <p className="source">{answer.coverage_note}</p>}
           {answer.read_as && <p className="source">{answer.answer_type === 'verified' && <strong>Verified. </strong>}{answer.answer_type === 'computed' && <strong>Computed. </strong>}Read as: {answer.read_as}</p>}
+          {answer.assumptions && answer.assumptions.length > 0 && (
+            <ul className="examples" aria-label="Assumptions">
+              {answer.assumptions.map((label) => <li key={label} className="source">{label}</li>)}
+            </ul>
+          )}
           {answer.sql && <details><summary>Query</summary><pre className="table-scroll"><code>{answer.sql}</code></pre></details>}
           <div className="table-scroll" role="region" aria-label="Proof table" tabIndex={0}>
             <table>
@@ -173,7 +190,7 @@ export default function App() {
                 </tr>
               </thead>
               <tbody>
-                {answer.proof?.map((row, i) => (
+                {rows.map((row, i) => (
                   <tr key={i}>
                     {columns(answer.proof).map((key) => (
                       <td key={key}>
@@ -189,6 +206,8 @@ export default function App() {
               </tbody>
             </table>
           </div>
+          {rows.length < proof.length && <button type="button" className="link" onClick={() => setShowAll(true)}>Show all {proof.length}</button>}
+          {answer.cutoff_note && <p className="source">{answer.cutoff_note}</p>}
           {answer.summary && <p>{answer.summary}</p>}
           {answer.candidates && (
             <>

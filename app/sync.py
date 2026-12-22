@@ -8,10 +8,10 @@ import traceback
 from datetime import date, datetime, timedelta, timezone
 
 from app import answer, db, espn, reconcile
+from app.db import DETAILED_FROM_SEASON
 
 RECENT_DAYS = 45
 CORRECTION_DAYS = 7
-DETAILED_FROM_SEASON = 2026
 DETAILED_MATCHES_PER_RUN = 3
 MAX_DAILY_SPEND_USD = 1
 COMPETITIONS = ["eng.1", "esp.1", "ger.1", "ita.1", "fra.1", "uefa.champions"]

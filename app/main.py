@@ -14,10 +14,11 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app import ai_db, db
-from app.sync import COMPETITIONS, DETAILED_FROM_SEASON
+from app.db import DETAILED_FROM_SEASON
+from app.sync import COMPETITIONS
 from app.answer import (
-    COMPUTE, FIND, MODEL, PROMPT_VERSION, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, build_answer,
-    computed_answer, interpret,
+    COMPUTE, FIND, MODEL, PROMPT_VERSION, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, another_way,
+    build_answer, computed_answer, interpret,
 )
 
 MAX_QUESTION = 300
@@ -67,7 +68,7 @@ class RecordingAI:
         self.step = None
 
     def create(self, **kwargs):
-        self.step = {FIND: "find", COMPUTE: "compute"}.get(kwargs["system"], "pick")
+        self.step = {FIND: "find", COMPUTE: "compute"}.get(kwargs["system"][0]["text"], "pick")
         started = datetime.now(timezone.utc)
         response = self.client.messages.create(**kwargs)
         usage = response.usage
@@ -310,6 +311,11 @@ def admin_overview(conn=Depends(get_conn)):
     return db.admin_overview(conn)
 
 
+@admin_api.get("/accuracy")
+def admin_accuracy(conn=Depends(get_conn)):
+    return db.admin_accuracy(conn)
+
+
 class VerdictBody(BaseModel):
     verdict: Literal["correct", "wrong"]
     note: str | None = None
@@ -340,6 +346,8 @@ def respond(body, conn, ai, state, run_sql):
         previous = None
     request = state["request"] = body.request or interpret(conn, body.question, ai, previous)
     state["step"] = "answer"
+    if not body.request and another_way(conn, request, body.question):
+        request = state["request"] = request.model_copy(update={"query": "none", "rephrasings": None})
     if request.query == "none" and len(request.rephrasings or []) < 2:
         state["step"] = "compute"
         follow_up = {}
@@ -349,9 +357,9 @@ def respond(body, conn, ai, state, run_sql):
             follow_up["question"] = body.previous_question
             if body.previous_sql and len(body.previous_sql) <= MAX_PREVIOUS_SQL:
                 follow_up["sql"] = body.previous_sql
-        answer = computed_answer(conn, body.question, ai, lambda sql: state["sql"].append(sql) or run_sql(sql), follow_up, request._found)
+        answer = computed_answer(conn, body.question, ai, lambda sql: state["sql"].append(sql) or run_sql(sql), run_sql, follow_up, request._found)
     else:
-        answer = build_answer(conn, request, body.picks)
+        answer = build_answer(conn, request, body.picks, body.question)
     if "message" not in answer or "candidates" in answer:
         answer["request"] = request.model_dump()
     if "candidates" in answer:
