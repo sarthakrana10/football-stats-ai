@@ -151,7 +151,7 @@ def test_ai_role_cannot_write_or_create(ai, schema, statement):
 
 def test_ai_role_is_read_only_by_default(ai):
     assert ai.execute("show default_transaction_read_only").fetchone()["default_transaction_read_only"] == "on"
-    assert ai.execute("show statement_timeout").fetchone()["statement_timeout"] == "5s"
+    assert ai.execute("show statement_timeout").fetchone()["statement_timeout"] == "10s"
 
 
 def test_slow_query_is_stopped_by_the_time_limit(ai, schema):

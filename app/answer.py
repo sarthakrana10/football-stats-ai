@@ -140,9 +140,10 @@ player_matches_ai: one row per player per match. Columns: player_id, player, tea
 player_seasons_ai: one row per player per competition per season. Columns: player_id, player, team_id, team, competition, season, apps, starts, detailed_apps, team_matches, {", ".join(db.MATCH_STATS)}, {", ".join(f"{c}_per90" for c in db.PER90)}, {", ".join(db.RATIOS)}, {", ".join(db.QUALIFIED)}.
 competition is one of {json.dumps(COMPETITIONS)} (code to name), written as the code. If the question names none, count every competition: player_seasons_ai has a row for each, so add them up with group by player_id, player, and show no competition column.
 
-season is the year a season starts: 2026 is 2026/27. The message's "current_season" is this season, so last season is one less. If the question names no season, use the current one, except for a question about matches against one opponent, which covers every season. Write the season as a number, never look it up with max(season).
+season is the year a season starts: 2026 is 2026/27. The message's "current_season" is this season, so last season is one less. If the question names no season, use the current one, except for a question about matches against one opponent or one that says ever, history, career or all time, which covers every season. Write the season as a number, never look it up with max(season).
 
-Coverage: these columns have values only from the season given: {json.dumps(rules.COVERAGE)}. All other columns cover every season. If the question asks for one of them in an earlier season, answer with the same stat for its first season instead, and do not name the earlier season in the headline. Leave them out of a query about an earlier season that does not ask for them. They can also be null in a covered match; never count null as zero.
+Coverage: these columns have values only from the season given: {json.dumps(rules.COVERAGE)}. All other columns cover every season. If the question asks for one of them in an earlier season, answer with the same stat for its first season instead, and do not name the earlier season in the headline. Leave them out of a query about an earlier season that does not ask for them. They can also be null in a covered match; never count null as zero, and leave nulls out of a ranking, as they sort first.
+player_seasons_ai counts a player's whole season under his latest team, so for totals by team, or a team's top scorer, use player_matches_ai.
 
 Per 90 is a stat divided by minutes played, times 90, over matches with known minutes only.
 Qualified: {", ".join(f"{flag} is true for {rate}+ {stat} per match the player's team has played in that competition" for flag, (stat, rate) in db.QUALIFIED.items())}.
@@ -168,9 +169,13 @@ Keep ties: use fetch first n rows with ties, never limit, and order by the ranke
 
 If the message has "follow_up_of", the question may be a follow-up to that earlier question, such as "And assists?". "request" is that question's structured request, and "sql" is the query that answered it. Keep what the earlier question asked unless the question changes it. If the question stands on its own, ignore it.
 
-If the message has a "problem", your query in "previous_sql" failed a check. Write a new query that fixes the problem."""
+If the message has a "problem", your query in "previous_sql" failed a check. Write a new query that fixes the problem.
 
-COULDNT_VERIFY = "I couldn't verify an answer to that. Try asking it another way."
+Only if the views cannot answer the question at all, because it needs a competition not listed above (such as the World Cup or a domestic cup) or a fact with no column and no way to work it out from the columns (such as goal minutes, penalties, positions, ages, managers, possession or saves), return "sql" and "headline" as empty strings. Never answer with a different stat or competition instead. Team results, points, streaks and records can be worked out from goals_for and goals_against, one row per match_id and team."""
+
+COVERS = "the last 5 seasons of the Premier League, La Liga, Bundesliga, Serie A, Ligue 1 and Champions League"
+OUTSIDE_DATA = f"I can't answer that from my data. It only covers {COVERS}."
+COULDNT_VERIFY = f"I couldn't verify an answer to that. My data only covers {COVERS}. Try asking it another way."
 
 PROMPT_VERSION = hashlib.sha256((FIND + PICK + COMPUTE).encode()).hexdigest()[:12]
 
@@ -182,7 +187,7 @@ class Computed(BaseModel):
 
 
 PLACEHOLDER = re.compile(r"\{(\d+)\.(\w+)\}")
-REPEATABLE = re.compile(r"\b(?:top|last|first|at least|more than|minimum) \w+\b|\b\w+ or more\b|\bsince (?:\d+ )?[a-z]+ 20\d\d\b|\b(?:20)?\d\d/\d\d\b|\b20\d\d\b", re.I)
+REPEATABLE = re.compile(r"\b(?:top|last|first|at least|more than|minimum) \w+\b|\b\w+ or more\b|\bsince (?:\d+ )?[a-z]+ 20\d\d\b(?!/)|\b(?:20)?\d\d/\d\d\b|\b20\d\d\b|\b\d-\d\b", re.I)
 
 
 def computed_answer(conn, question, client, run_sql, probe, follow_up=None, found=None):
@@ -198,6 +203,8 @@ def computed_answer(conn, question, client, run_sql, probe, follow_up=None, foun
     previous = (follow_up or {}).get("question", "")
     for effort in ("low", "medium"):
         reply = ask_ai(client, COMPUTE, json.dumps(sent), Computed, effort)
+        if not reply.sql.strip():
+            return {"message": OUTSIDE_DATA}
         if "{0." in reply.headline:
             reply.headline = PLACEHOLDER.sub(lambda m: f"{{{int(m[1]) + 1}.{m[2]}}}", reply.headline)
         try:
@@ -264,11 +271,15 @@ def seasons_in(reply, rows):
 
 
 def typed_numbers(headline, question, covered):
-    text = re.sub(rf"\bper[- ]90\b|{'|'.join(COMPETITIONS.values())}", "", PLACEHOLDER.sub("", headline), flags=re.I)
+    text = re.sub(rf"\bper[- ]90\b|\b(?:top|big)[- ](?:5|five)\b|\bone of\b|{'|'.join(COMPETITIONS.values())}", "", PLACEHOLDER.sub("", headline), flags=re.I)
+    asked = numbers_in(" ".join(m[0] for m in THRESHOLD.finditer(question)))
+    text = THRESHOLD.sub(lambda m: "" if numbers_in(m[0]) <= asked else m[0], text)
     for phrase in REPEATABLE.findall(question):
         season = re.match(r"(?:20)?(\d\d)(?:/\d\d)?$", phrase)
         if not season or 2000 + int(season[1]) in covered:
             text = re.sub(rf"(?<!\w){re.escape(phrase)}(?![\w/])", "", text, flags=re.I)
+            if season and "/" in phrase:
+                text = re.sub(rf"\b20{season[1]}\b(?![/-])", "", text)
     return numbers_in(text)
 
 
@@ -285,8 +296,11 @@ def check_computed(reply, rows, question, seasons, covered):
     empty = [c for c in rows[0] if sum(r[c] is None for r in rows) * 2 > len(rows)]
     if empty:
         return f"These columns are mostly null, as the stat was not recorded: {', '.join(empty)}. Answer from columns that have values, or leave out rows where they are null."
-    if covered[-1] - 1 not in usable and re.search(r"\blast season\b", reply.headline, re.I):
-        return f"The headline says last season, but the query reads season {first}. Name no season, or quote it from the rows."
+    for words, season in (("last season", covered[-1] - 1), ("this season", covered[-1])):
+        if (season not in usable or seasons and season not in seasons) and re.search(rf"\b{words}\b", reply.headline, re.I):
+            return f"The headline says {words}, but the query reads season {', '.join(map(str, sorted(seasons))) or first}. Name no season, or quote it from the rows."
+    if re.search(r"\b(?:history|all[- ]time)\b", reply.headline, re.I):
+        return f"The data starts in season {covered[0]}, so the headline cannot speak of history or all time."
     if typed_numbers(reply.headline, question, usable):
         return "The headline has a number typed in. Write every number as a {row.column} placeholder."
     missing = [m[0] for m in PLACEHOLDER.finditer(reply.headline) if not 0 < int(m[1]) <= len(rows) or m[2] not in rows[0]]
@@ -409,7 +423,7 @@ def another_way(conn, request, question):
     if request.query in ("top_players", "player_comparison") and request.stat not in (None, "goals", "assists") \
             and (request.query, request.stat) != ("player_comparison", "goals_and_assists"):
         return True
-    if request.query == "none" and not re.search(r"\b(?:will|should|could)\b", question, re.I):
+    if (request.query == "none" or request.query == "top_players" and not request.stat) and not re.search(r"\b(?:will|should|could)\b", question, re.I):
         return any(re.search(rf"\b{re.escape(rules.stat_name(c))}\b", question, re.I) for c in db.MATCH_STATS)
     current = db.current_season(conn)
     return request.query != "none" and bool((rules.asked_seasons(question, "", current) or {current}) - {current})
@@ -912,6 +926,8 @@ TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
 UNITS = "one|two|three|four|five|six|seven|eight|nine"
 COMPOUND = re.compile(rf"\b({TENS})[- ]({UNITS})\b", re.I)
 WORD = re.compile(r"\b(" + "|".join(NUMBER_WORDS) + r")\b", re.I)
+NUMBER = rf"(?:\d+|{'|'.join(NUMBER_WORDS)})"
+THRESHOLD = re.compile(rf"\b(?:at least|more than|fewer than|less than|exactly|over|under|minimum|min|all|the) {NUMBER}\b|\b{NUMBER}(?:\+| or (?:more|fewer|less)\b| (?:different|separate|seperate)\b)", re.I)
 
 
 def numbers_in(text):

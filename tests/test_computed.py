@@ -35,6 +35,7 @@ QUESTIONS = {
     "Most goals in 2019/20": [{"sql": TOP_SCORER, "headline": "Most goals in 2019/20: {1.player}"}, GOOD],
     "Season as text": [{"sql": "select player, season::text as season, null::int as x, true as y, array[1.5] as z from player_seasons_ai where goals = 4 union all select 'A', '2026', 1, false, null union all select 'B', '2026', 2, null, array[2.5]", "headline": "{1.player}"}],
     "Broken reply": [{}],
+    "Which World Cup had the most goals?": [{"sql": "", "headline": ""}, GOOD],
     "Only away games?": [{"sql": TOP_SCORER, "headline": "{1.player} in his last 5 games: {1.goals}"}, GOOD],
     "Top scorer by season": [{"sql": TOP_SCORER.replace("player, goals", "player, season"), "headline": "{1.player} leads in {1.season}"}],
 }
@@ -127,6 +128,17 @@ def test_sql_that_reads_a_base_table_fails_and_is_retried_once(ask, ai):
     retry = computes(ai)[1]
     assert retry["previous_sql"] == "select * from appearances"
     assert "permission denied" in retry["problem"]
+
+
+def test_a_question_the_data_cannot_answer_says_what_the_data_covers(ask, ai, conn):
+    body = ask("Which World Cup had the most goals?")
+    assert body["message"] == (
+        "I can't answer that from my data. It only covers the last 5 seasons of the "
+        "Premier League, La Liga, Bundesliga, Serie A, Ligue 1 and Champions League."
+    )
+    assert "headline" not in body and "sql" not in body
+    assert len(computes(ai)) == 1
+    assert logged(conn, body["question_id"])["answer_status"] == "declined"
 
 
 def test_sql_that_tries_to_write_changes_nothing_and_gives_couldnt_verify(ask, ai, conn):
