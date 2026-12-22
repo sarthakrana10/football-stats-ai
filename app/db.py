@@ -104,6 +104,7 @@ create table if not exists sync_state (
 """
 
 
+DETAILED_FROM_SEASON = 2026
 MATCH_STATS = {
     "minutes": ("d", "minutes"),
     "goals": ("a", "totalGoals"),

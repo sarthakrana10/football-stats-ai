@@ -10,7 +10,8 @@ import anthropic
 import psycopg
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
-from app import db, sql_checks
+from app import db, rules, sql_checks
+from app.rules import season_name, season_names
 
 MODEL = "anthropic:claude@haiku-5.5"
 USD_PER_MILLION_TOKENS = {"input": 0.10, "output": 0.50, "cached": 0.01, "cache_write": 0.125}
@@ -125,22 +126,33 @@ player_comparison: two players' goals, assists, or goals and assists this season
 
 opponent is null for every other query.
 
-If no Verified query fits, the question asks for something a query's blanks can't express (such as "away games only", "against top 6 teams" or "since January"), or the question names more than two players, the query is "none" with every blank null. "rephrasings" is null too: a question match records could answer, such as "Haaland's goals in away games this season" or "Who has the most goals across all seasons?", is never an opinion, even when no Verified query fits it.
+If no Verified query fits, the question asks for something a query's blanks can't express (such as "away games only", "against top 6 teams", "since January" or any season but this one), or the question names more than two players, the query is "none" with every blank null. "rephrasings" is null too: a question match records could answer, such as "Haaland's goals in away games this season" or "Who has the most goals across all seasons?", is never an opinion, even when no Verified query fits it.
+
+These everyday words mean a stat, so a question that uses one is never an opinion: {json.dumps(rules.GLOSSARY)}. If no Verified query has that stat, the query is "none" and "rephrasings" is null.
 
 Only if the question asks for an opinion or a prediction, such as "Who is the most underrated player?", "Who is the most important player at Arsenal?" or "Who will win the league?", the query is "none" and "rephrasings" lists exactly two questions that ask for a number one of the Verified queries can measure, such as "Top 10 players by assists in the Premier League". For every other question "rephrasings" is null.
 
 If there is a "previous_request", the question may be a follow-up to it, such as "And assists?" or "Compare him with Saka". Keep the previous request's player, team, competition and games unless the question changes them, and pick the query that fits. "him" and "them" refer to the previous request's player or team. If the question stands on its own, ignore the previous request."""
 
-COMPUTE = f"""You answer a football stats question that no Verified query fits by writing one PostgreSQL SELECT, as JSON: "sql" and "headline".
-
-The query may read only these two views:
+RULES = f"""You may read only these two views:
 player_matches_ai: one row per player per match. Columns: player_id, player, team_id, team, match_id, competition, season, match_date, at_home, opponent, goals_for, goals_against, started, {", ".join(db.MATCH_STATS)}.
 player_seasons_ai: one row per player per competition per season. Columns: player_id, player, team_id, team, competition, season, apps, starts, detailed_apps, team_matches, {", ".join(db.MATCH_STATS)}, {", ".join(f"{c}_per90" for c in db.PER90)}, {", ".join(db.RATIOS)}, {", ".join(db.QUALIFIED)}.
-competition is one of {json.dumps(COMPETITIONS)} (code to name), written as the code. season is the year a season starts: 2026 is 2026/27. The message's "current_season" is this season, so last season is one less. If the question names no season, use the current one. Write the season as a number, never look it up with max(season).
+competition is one of {json.dumps(COMPETITIONS)} (code to name), written as the code. If the question names none, count every competition.
+
+season is the year a season starts: 2026 is 2026/27. The message's "current_season" is this season, so last season is one less. If the question names no season, use the current one. Write the season as a number, never look it up with max(season).
+
+Coverage: these columns have values only from the season given: {json.dumps(rules.COVERAGE)}. All other columns cover every season. If the question asks for one of them in an earlier season, answer with the same stat for its first season instead, and do not name the earlier season in the headline. Leave them out of a query about an earlier season that does not ask for them. They can also be null in a covered match; never count null as zero.
+
+Per 90 is a stat divided by minutes played, times 90, over matches with known minutes only.
+Qualified: {", ".join(f"{flag} is true for {rate}+ {stat} per match the player's team has played in that competition" for flag, (stat, rate) in db.QUALIFIED.items())}.
+Own goals count in goals_for and goals_against but never in a player's goals; own_goals counts them. Penalty shootout kicks are never goals, and a match decided by a shootout is a draw.
+Everyday words and the stat each one means: {json.dumps(rules.GLOSSARY)}. Rank and answer by that stat, unless the question itself names another one."""
+
+COMPUTE = f"""You answer a football stats question that no Verified query fits by writing one PostgreSQL SELECT, as JSON: "sql" and "headline".
+
+{RULES}
 
 The message's "found" lists, for each name in the question, the players (with their club in brackets) and teams it matches in the data. Filter on those full names exactly, without the club, such as player = 'Erling Haaland'. If a name matches several players, return a row for each. For a player not in "found", match the full name with ilike.
-
- Detailed stats such as minutes, xg and shots are null where they were not recorded; never count null as zero.
 
 A rate is a per-90, a per-game average, a ratio or a percentage. A ranking of players by a rate counts only qualified players, so the query that ranks filters on the matching flag:
 - {json.dumps({f"{c}_per90": "qualified_minutes" for c in db.PER90} | {c: sql_checks.FLAG_FOR[bottom] for c, (_, bottom, _) in db.RATIOS.items()})}
@@ -181,7 +193,8 @@ def computed_answer(conn, question, client, run_sql, probe, follow_up=None, foun
         context["follow_up_of"] = follow_up
     sent = {"question": question, **context}
     covered = range(current - 4, current + 1)
-    outside = []
+    word = rules.everyday_word(question)
+    previous = (follow_up or {}).get("question", "")
     for effort in ("low", "medium"):
         reply = ask_ai(client, COMPUTE, json.dumps(sent), Computed, effort)
         try:
@@ -191,35 +204,39 @@ def computed_answer(conn, question, client, run_sql, probe, follow_up=None, foun
         else:
             rows = [{k: shown(v) for k, v in r.items()} for r in raw]
             seasons = seasons_in(reply, rows)
-            previous = (follow_up or {}).get("question", "")
             problem, note = check_computed(reply, rows, f"{question} {previous}", seasons, covered), None
             if not problem:
                 problem, note = sql_checks.check_query(reply.sql, raw, seasons, question, previous, current, covered, probe)
+            if not problem and word and not sql_checks.reads_stat(reply.sql, word[1]):
+                problem = f'"{word[0]}" means {word[1]}. Answer with {word[1]}.'
             if not problem:
                 rows = [{k: quoted(v) if k == "season" or v is None else v for k, v in r.items()} for r in rows]
                 headline = PLACEHOLDER.sub(lambda m: str(rows[int(m[1]) - 1][m[2]]), reply.headline)
                 result = {"headline": headline, "proof": sql_checks.trimmed(rows) if note else rows, "answer_type": "computed", "read_as": sql_read_as(reply.sql), "sql": reply.sql}
                 if note:
                     result["cutoff_note"] = note
-                if outside and seasons:
-                    result["coverage_note"] = (
-                        f"{season_names(outside)} is outside the data, which covers {season_name(covered[0])} to "
-                        f"{season_name(covered[-1])}, so this uses {season_names(seasons)} instead."
-                    )
+                result["assumptions"] = computed_assumptions(reply.sql, question, previous, seasons, current, note)
+                if coverage := rules.coverage_note(reply.sql, question, previous, seasons, covered):
+                    result["coverage_note"] = coverage
                 return result
-            outside = [s for s in seasons if s not in covered]
         sent = {"question": question, **context, "previous_sql": reply.sql, "problem": problem}
     return {"message": COULDNT_VERIFY, "answer_type": "computed"}
+
+
+def computed_assumptions(sql, question, previous, seasons, current, note):
+    word = next((w for w in map(rules.everyday_word, (question, previous)) if w and sql_checks.reads_stat(sql, w[1])), None)
+    return [label for label in (
+        rules.asked_seasons(question, previous, current) == set() and seasons and f"Season: {season_names(seasons)}",
+        not re.search(r"\bcompetition\b", sql, re.I) and "All competitions",
+        word and f"{word[0][0].upper()}{word[0][1:]} = {rules.stat_name(word[1])}",
+        note and note.split(". ")[0].rstrip("."),
+    ) if label]
 
 
 def quoted(value):
     if value is None:
         return "n/a"
     return season_name(value) if isinstance(value, int) else value
-
-
-def season_names(seasons):
-    return ", ".join(season_name(s) for s in sorted(seasons))
 
 
 def shown(value):
@@ -246,12 +263,19 @@ def typed_numbers(headline, question, covered):
 def check_computed(reply, rows, question, seasons, covered):
     if any(s not in covered for s in seasons):
         return f"The data covers the seasons {covered[0]} to {covered[-1]} only. Use a season in that range."
+    first = rules.first_season(reply.sql)
+    if seasons and max(seasons) < first:
+        limited = ", ".join(rules.limited_stats(reply.sql))
+        return f"These columns have no values before season {first}: {limited}. If the question asks for them, answer for season {first} instead. If not, leave them out."
+    usable = {s for s in covered if s >= first or s in seasons}
     if not rows:
         return "The query returned no rows. Check the names, competition codes and seasons it filters on, and return the rows the question asks for."
     empty = [c for c in rows[0] if sum(r[c] is None for r in rows) * 2 > len(rows)]
     if empty:
         return f"These columns are mostly null, as the stat was not recorded: {', '.join(empty)}. Answer from columns that have values, or leave out rows where they are null."
-    if typed_numbers(reply.headline, question, covered):
+    if covered[-1] - 1 not in usable and re.search(r"\blast season\b", reply.headline, re.I):
+        return f"The headline says last season, but the query reads season {first}. Name no season, or quote it from the rows."
+    if typed_numbers(reply.headline, question, usable):
         return "The headline has a number typed in. Write every number as a {row.column} placeholder."
     missing = [m[0] for m in PLACEHOLDER.finditer(reply.headline) if not 0 < int(m[1]) <= len(rows) or m[2] not in rows[0]]
     if missing:
@@ -279,7 +303,7 @@ def compute_examples(conn):
     synced = db.data_as_of(conn)
     examples = []
     for question, fields in example_requests():
-        result = build_answer(conn, Request(**fields))
+        result = build_answer(conn, Request(**fields), question=question)
         if "message" in result:
             continue
         result.pop("candidates", None)
@@ -292,10 +316,6 @@ def compute_examples(conn):
 
 def today():
     return date.today()
-
-
-def season_name(season):
-    return f"{season}/{(season + 1) % 100:02d}"
 
 
 def ai_client():
@@ -312,7 +332,7 @@ def ask_ai(client, system, content, schema, effort="low"):
     response = client.messages.create(
         model=MODEL,
         max_tokens=4000,
-        system=system,
+        system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": content}],
         output_config={
             "effort": effort,
@@ -368,7 +388,30 @@ STAT_WORDS = {"goals_and_assists": "goals and assists", "xg": "xG", "xa": "xA", 
 TEAM_QUERIES = ("team_recent_form", "team_season_record", "head_to_head")
 
 
-def build_answer(conn, request, picks=None):
+def another_way(conn, request, question):
+    word = rules.everyday_word(question)
+    if word and (request.query == "none" or "stat" in VERIFIED[request.query][1] and request.stat != word[1]):
+        return True
+    current = db.current_season(conn)
+    return request.query != "none" and bool((rules.asked_seasons(question, "", current) or {current}) - {current})
+
+
+def verified_assumptions(request, question, season):
+    blanks = VERIFIED[request.query][1]
+    numbers = numbers_in(question)
+    default_stat = request.stat == DEFAULT_STAT.get(request.query, "goals") and not re.search(r"goal|scor|assist|g\+a", question, re.I)
+    word = rules.everyday_word(question)
+    return [label for label in (
+        "games" not in blanks and not rules.asked_seasons(question, "", 0) and f"Season: {season}",
+        "competition" in blanks and not request.competition and "All competitions",
+        "games" in blanks and request.games == 5 and "5" not in numbers and f"Last 5 {'matches' if request.query in TEAM_QUERIES else 'games'}",
+        "limit" in blanks and request.limit == 10 and "10" not in numbers and "Top 10",
+        "stat" in blanks and default_stat and f"Stat: {STAT_WORDS.get(request.stat, request.stat)}",
+        word and word[1] == request.stat and f"{word[0][0].upper()}{word[0][1:]} = {rules.stat_name(word[1])}",
+    ) if label]
+
+
+def build_answer(conn, request, picks=None, question=""):
     request = request.model_copy(update={
         "games": min(max(request.games or 5, 1), 50),
         "limit": min(max(request.limit or 10, 1), 50),
@@ -378,6 +421,7 @@ def build_answer(conn, request, picks=None):
     if "headline" in result:
         result["answer_type"] = "verified"
         result["read_as"] = read_as(conn, request, picks)
+        result["assumptions"] = verified_assumptions(request, question, result.get("season"))
         result["summary"] = summary(request, result["proof"])
     return result
 
@@ -470,6 +514,8 @@ def run_query(conn, request, picks):
     rows = db.recent_appearances(conn, player["id"], games)
     if stat in DETAILED_STATS:
         result = recent_detailed(player_label(player), rows, stat, games)
+        if rows and rows[-1]["season"] < rules.COVERAGE[stat]:
+            result["coverage_note"] = rules.stats_note([stat], rules.COVERAGE[stat])
     else:
         result = recent_form(player_label(player), rows, stat, games)
     return with_candidates(with_season(conn, result, rows), alternatives)

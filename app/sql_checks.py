@@ -8,7 +8,7 @@ from sqlglot.errors import SqlglotError
 from sqlglot.optimizer.qualify import qualify
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
-from app import db
+from app import db, rules
 
 LABELS = {"player_id", "player", "team_id", "team", "match_id", "competition", "season", "match_date", "at_home", "opponent", "started"}
 PLAYER, SCOPING, GAMES = {"player", "player_id"}, {"competition", "season", "team_id", "team"}, {"apps", "detailed_apps", "team_matches", "starts"}
@@ -156,21 +156,26 @@ class Query:
 
 
 def season_problem(sql, seasons, question, previous, current, covered):
-    for text in (question, previous):
-        asked = {int(y) for y in re.findall(r"\b(20\d\d)[/-](?:20)?\d\d\b", text)}
-        asked |= {current - 1} if re.search(r"\blast season\b", text, re.I) else set()
-        asked |= {current} if re.search(r"\bthis season\b", text, re.I) else set()
-        if asked:
-            wrong = seasons and not asked <= seasons
-            break
-        if re.search(r"\b(?:seasons?|career|ever|all[- ]time|since|last|first|20\d\d)\b", text, re.I):
-            return None
-    else:
-        asked, wrong = {current}, seasons and seasons != {current}
+    named = rules.asked_seasons(question, previous, current)
+    if named is None:
+        return None
+    asked = {max(s, rules.first_season(sql)) for s in named or {current}}
+    wrong = seasons and (not asked <= seasons if named else seasons != asked)
     missing = not seasons and not re.search(r"season\b|match_date", sql.replace(SEASONS, ""), re.I)
-    if asked <= set(covered) and (wrong or missing):
+    if named <= set(covered) and (wrong or missing):
         return f"The question is about season {' and '.join(map(str, sorted(asked)))}. Filter on that season."
     return None
+
+
+def reads_stat(sql, stat):
+    try:
+        query = Query(sql)
+        for e in [k for s in query.scopes for k in query.ranking_keys(s)] or query.shown:
+            if RATES.get(stat) in rates(e) or any(stat in {c, *RATES.get(c, (0, ()))[1]} for c in columns_in(e)):
+                return True
+    except SqlglotError:
+        pass
+    return False
 
 
 def rate_problems(query, rankings, names, question):

@@ -90,9 +90,9 @@ def ask(schema):
         app.dependency_overrides[get_client] = lambda: ai
         app.dependency_overrides[get_run_sql] = lambda: lambda sql: ai_db.run(ai_conn, sql, schema=schema)
 
-        def post(question, *sqls, headline="Done", **extra):
+        def post(question, *sqls, headline="Done", pick=NONE, **extra):
             ai.sent.clear()
-            ai.requests = lambda q, previous: {**NONE, "computed": [{"sql": s, "headline": headline} for s in sqls]}
+            ai.requests = lambda q, previous: {**pick, "computed": [{"sql": s, "headline": headline} for s in sqls]}
             post.conn = conn
             conn.execute("delete from asks")
             return TestClient(app).post("/api/ask", json={"question": question, **extra}, headers={"x-forwarded-for": "203.0.113.30"}).json()
@@ -324,3 +324,85 @@ def test_impossible_values_are_caught(ask, sql, problem):
 def test_real_minutes_pass(ask):
     accepted(ask, "Most minutes", f"select player, minutes, apps from player_seasons_ai where {LEAGUE} order by minutes desc")
     accepted(ask, "Most minutes", f"select player, sum(minutes) as minutes, count(*) as games from player_matches_ai where {LEAGUE} group by player_id, player order by minutes desc")
+
+
+PASSING = ("select rank() over (order by pass_completion_pct desc) as rank, player, accurate_passes, passes, pass_completion_pct from player_seasons_ai "
+           f"where {LEAGUE} and qualified_minutes order by pass_completion_pct desc fetch first 10 rows with ties")
+GOALS_OF_STAR = f"select player, goals from player_seasons_ai where {LEAGUE} and player = 'Star'"
+
+
+def test_best_finisher_is_answered_as_goals_per_shot_and_says_so(ask):
+    body = ask("Who is the best finisher in the Premier League?", TOTALS, PER_SHOT, headline="{1.player}: {1.goals_per_shot}")
+    assert "goals_per_shot" in ask.problems()[0]
+    assert body["headline"] == "Star: 0.3"
+    assert body["assumptions"] == ["Season: 2026/27", "Best finisher = goals per shot", "Qualified: 6 to 7+ shots (0.395 per squad game)"]
+
+
+@pytest.mark.parametrize("question, sql, label", [
+    ("Best finishers", BY_HAND.format(f"{LEAGUE} and {QUALIFIED_IN}"), "Best finishers = goals per shot"),
+    ("How clinical is Star?", f"select player, goals, shots, goals_per_shot from player_seasons_ai where {LEAGUE} and player = 'Star'", "Clinical = goals per shot"),
+    ("Who is the best passer?", PASSING, "Best passer = pass completion %"),
+    ("Which team is the most clinical?", f"select team, sum(goals) / sum(shots) as rate from player_seasons_ai where {LEAGUE} group by team order by rate desc", "Most clinical = goals per shot"),
+])
+def test_an_everyday_word_is_labelled_with_the_stat_that_ran(ask, question, sql, label):
+    assert label in accepted(ask, question, sql)["assumptions"]
+
+
+def test_a_word_the_question_defines_itself_gets_no_label(ask):
+    assert accepted(ask, "Best finishers by goals per 90", PER90)["assumptions"] == ["Season: 2026/27", "Qualified: 450 to 480+ min (30 per squad game)"]
+
+
+def test_a_follow_up_keeps_the_everyday_word_only_while_its_stat_runs(ask):
+    previous = {"previous_question": "Who is the best finisher?"}
+    assert "Best finisher = goals per shot" in accepted(ask, "And the top 10?", PER_SHOT, **previous)["assumptions"]
+    assert accepted(ask, "And most goals?", TOTALS, **previous)["assumptions"] == ["Season: 2026/27"]
+
+
+@pytest.mark.parametrize("pick", [
+    {**NONE, "rephrasings": ["Top 10 scorers", "Top 10 assists"]},
+    {**NONE, "query": "top_players", "stat": "goals", "competition": "eng.1", "limit": 10},
+])
+def test_an_everyday_word_is_never_declined_or_given_another_stat(ask, pick):
+    body = accepted(ask, "Who is the best finisher in the Premier League?", PER_SHOT, pick=pick)
+    assert body["answer_type"] == "computed"
+
+
+def test_a_past_season_never_gets_this_seasons_verified_answer(ask):
+    pick = {**NONE, "query": "player_season_stat", "player": "Star", "stat": "goals"}
+    assert accepted(ask, "Star's goals last season", GOALS_OF_STAR.replace("2026", "2025"), pick=pick)["proof"][0]["goals"] == 4
+
+
+def test_defaults_are_labelled_only_when_the_question_leaves_them_out(ask):
+    assert accepted(ask, "Star's Premier League goals", GOALS_OF_STAR)["assumptions"] == ["Season: 2026/27"]
+    assert accepted(ask, "Star's Premier League goals this season", GOALS_OF_STAR)["assumptions"] == []
+    assert accepted(ask, "Star's goals this season", GOALS.format("season = 2026"))["assumptions"] == ["All competitions"]
+
+
+NOTE = "The data has goals per 90 from 2026/27 on, so this uses 2026/27 only."
+
+
+@pytest.mark.parametrize("question", ["Best goals per 90 last season", "Best goals per 90 in 2025/26", "Best goals per 90 in 2025", "Best goals per 90 ever"])
+def test_a_per_90_question_before_coverage_gets_the_first_covered_season_and_a_note(ask, question):
+    body = accepted(ask, question, PER90, headline="{1.player}: {1.goals_per90}")
+    assert (body["headline"], body["coverage_note"]) == ("Star: 0.9", NOTE)
+
+
+def test_a_stat_read_before_its_first_season_is_retried(ask):
+    body = ask("Best goals per 90 last season", PER90.replace("2026", "2025"), PER90)
+    assert "season 2026" in ask.problems()[0]
+    assert body["coverage_note"] == NOTE
+
+
+@pytest.mark.parametrize("headline", ["Best last season: {1.player}", "Best in 2025/26: {1.player}"])
+def test_a_fallback_headline_cannot_name_the_season_it_left(ask, headline):
+    assert ask("Best goals per 90 last season (2025/26)", PER90, headline=headline)["message"] == answer.COULDNT_VERIFY
+
+
+def test_a_per_90_question_answered_without_per_90_says_so(ask):
+    body = accepted(ask, "Star's goals per 90 last season", GOALS_OF_STAR.replace("2026", "2025"))
+    assert body["coverage_note"] == "The data has goals per 90 from 2026/27 on, so this has none for earlier seasons."
+
+
+def test_covered_questions_have_no_coverage_note(ask):
+    assert "coverage_note" not in accepted(ask, "Best goals per 90 this season", PER90)
+    assert "coverage_note" not in accepted(ask, "Star's goals last season", GOALS.format("season = 2025"))

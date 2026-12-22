@@ -36,12 +36,13 @@ class StandInAI:
         self.efforts = []
 
     def create(self, **kwargs):
-        self.sent.append((kwargs["system"], kwargs["messages"][0]["content"]))
+        system = kwargs["system"][0]["text"]
+        self.sent.append((system, kwargs["messages"][0]["content"]))
         self.efforts.append(kwargs["output_config"]["effort"])
         request = self.requests(*asked(kwargs))
-        if kwargs["system"] == answer.FIND:
+        if system == answer.FIND:
             return reply(json.dumps(names(request)))
-        if kwargs["system"] == answer.COMPUTE:
+        if system == answer.COMPUTE:
             tries = request.get("computed") or [{"sql": "select 1 where false", "headline": "Nothing"}]
             return reply(json.dumps(tries[min(len([s for s, _ in self.sent if s == answer.COMPUTE]), len(tries)) - 1]))
         return reply(json.dumps({k: v for k, v in request.items() if k != "computed"}))

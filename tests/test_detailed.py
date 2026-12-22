@@ -92,3 +92,13 @@ def test_season_stat_with_no_detailed_stats_is_na(ask):
 
 def test_summary_quotes_the_best_known_row(ask):
     assert ask("Haaland xG last 5")["summary"] == "Most expected goals in a game: 1.98, against Chelsea (H) on 2026-12-12."
+
+
+def test_recent_games_reaching_before_detailed_stats_get_a_coverage_note(ask, conn):
+    body = ask("Haaland xG last 5")
+    assert "coverage_note" not in body
+    oldest = body["proof"][-1]["url"].split("/")[-1]
+    conn.execute("savepoint older")
+    conn.execute("update matches set season = 2025 where id = %s", (oldest,))
+    assert ask("Haaland xG last 5")["coverage_note"] == "The data has xG from 2026/27 on, so this has none for earlier seasons."
+    conn.execute("rollback to savepoint older")

@@ -24,7 +24,7 @@ class PricedAI(StandInAI):
         self.fail_pick = False
 
     def create(self, **kwargs):
-        if kwargs["system"] == answer.FIND:
+        if kwargs["system"][0]["text"] == answer.FIND:
             response = super().create(**kwargs)
             response.usage = SimpleNamespace(input_tokens=1000, output_tokens=100, cache_read_input_tokens=2000, cache_creation_input_tokens=4000)
             return response
