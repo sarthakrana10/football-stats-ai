@@ -16,12 +16,17 @@ COVERAGE = dict.fromkeys(
 )
 EVERYDAY = re.compile(rf"\b(?:(?:best|worst|most|least) )?({'|'.join(GLOSSARY)})s?\b", re.I)
 OWN_STAT = re.compile(r"\b(?:by|using|based on|in terms of)\b(?! (?:season|league|competition|team|club)\b)", re.I)
+ALL_TIME = re.compile(r"\b(?:career|ever|all[- ]time)\b", re.I)
 MANY_SEASONS = re.compile(r"\b(?:seasons|(?:by|each|every|per) season|career|ever|all[- ]time)\b", re.I)
 
 
 def everyday_word(text):
     found = EVERYDAY.search(text)
     return (found[0], GLOSSARY[found[1].lower()]) if found and not OWN_STAT.search(text) else None
+
+
+def word_label(word):
+    return f"{word[0][0].upper()}{word[0][1:]} = {stat_name(word[1])}"
 
 
 def stat_name(column):
@@ -48,6 +53,7 @@ def first_season(sql):
 def asked_seasons(question, previous, current):
     for text in (question, previous):
         asked = {int(y) for y in re.findall(r"\b(20\d\d)[/-](?:20)?\d\d\b", text)}
+        asked |= {2000 + int(a) for a, b in re.findall(r"(?<![\d/-])(\d\d)/(\d\d)\b(?![/-])", text) if int(b) == int(a) + 1}
         asked |= {current - 1} if re.search(r"\blast season\b", text, re.I) else set()
         asked |= {current} if re.search(r"\bthis season\b", text, re.I) else set()
         if asked:
@@ -59,7 +65,7 @@ def asked_seasons(question, previous, current):
 
 def coverage_note(sql, question, previous, seasons, covered):
     text = question if asked_seasons(question, "", covered[-1]) != set() else previous
-    years = {int(y) for y in re.findall(r"(?<![/-])\b20\d\d\b", text)} | ({covered[-1] - 1} if re.search(r"\blast season\b", text, re.I) else set())
+    years = {int(y) for y in re.findall(r"(?<![/-])\b20\d\d\b", text)} | (asked_seasons(text, "", covered[-1]) or set())
     outside = {y for y in years if y < covered[0]}
     if outside and seasons:
         return (f"{season_names(outside)} is outside the data, which covers {season_name(covered[0])} to "
@@ -67,13 +73,13 @@ def coverage_note(sql, question, previous, seasons, covered):
     stats = limited_stats(sql) or [c for c in COVERAGE if re.search(rf"\b{re.escape(stat_name(c))}(?!\w)", question, re.I)]
     stats = [c for c in stats if c.endswith("_per90") or c in db.RATIOS] or [c for c in stats if c not in db.QUALIFIED]
     first = max((COVERAGE[c] for c in stats), default=0)
-    if MANY_SEASONS.search(text) or any(y < first for y in years):
+    if stats and (MANY_SEASONS.search(text) or any(y < first for y in years)):
         return stats_note(stats, first, seasons)
+    if outside or ALL_TIME.search(text):
+        return f"The data covers {season_name(covered[0])} to {season_name(covered[-1])} only."
     return None
 
 
 def stats_note(stats, first, seasons=()):
-    if not stats or first <= 0:
-        return None
     then = f"this uses {season_names(seasons)} only" if seasons and min(seasons) >= first else "this has none for earlier seasons"
     return f"The data has {', '.join(map(stat_name, stats))} from {season_name(first)} on, so {then}."

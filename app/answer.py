@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 import os
 import re
 from datetime import date, timezone
@@ -126,7 +127,7 @@ player_comparison: two players' goals, assists, or goals and assists this season
 
 opponent is null for every other query.
 
-If no Verified query fits, the question asks for something a query's blanks can't express (such as "away games only", "against top 6 teams", "since January" or any season but this one), or the question names more than two players, the query is "none" with every blank null. "rephrasings" is null too: a question match records could answer, such as "Haaland's goals in away games this season" or "Who has the most goals across all seasons?", is never an opinion, even when no Verified query fits it.
+If no Verified query fits, the question asks for something a query's blanks can't express (such as "away games only", "against top 6 teams", "since January" or any season but this one), its stat is not one a query lists word for word (big chances, cards, tackles and fouls are not listed, and big chances are not chances), it counts games rather than a stat ("In how many games has he scored?"), or the question names more than two players, the query is "none" with every blank null. "rephrasings" is null too: a question match records could answer, such as "Haaland's goals in away games this season" or "Who has the most goals across all seasons?", is never an opinion, even when no Verified query fits it.
 
 These everyday words mean a stat, so a question that uses one is never an opinion: {json.dumps(rules.GLOSSARY)}. If no Verified query has that stat, the query is "none" and "rephrasings" is null.
 
@@ -137,7 +138,7 @@ If there is a "previous_request", the question may be a follow-up to it, such as
 RULES = f"""You may read only these two views:
 player_matches_ai: one row per player per match. Columns: player_id, player, team_id, team, match_id, competition, season, match_date, at_home, opponent, goals_for, goals_against, started, {", ".join(db.MATCH_STATS)}.
 player_seasons_ai: one row per player per competition per season. Columns: player_id, player, team_id, team, competition, season, apps, starts, detailed_apps, team_matches, {", ".join(db.MATCH_STATS)}, {", ".join(f"{c}_per90" for c in db.PER90)}, {", ".join(db.RATIOS)}, {", ".join(db.QUALIFIED)}.
-competition is one of {json.dumps(COMPETITIONS)} (code to name), written as the code. If the question names none, count every competition.
+competition is one of {json.dumps(COMPETITIONS)} (code to name), written as the code. If the question names none, count every competition: player_seasons_ai has a row for each, so add them up with group by player_id, player, and show no competition column.
 
 season is the year a season starts: 2026 is 2026/27. The message's "current_season" is this season, so last season is one less. If the question names no season, use the current one, except for a question about matches against one opponent, which covers every season. Write the season as a number, never look it up with max(season).
 
@@ -181,7 +182,7 @@ class Computed(BaseModel):
 
 
 PLACEHOLDER = re.compile(r"\{(\d+)\.(\w+)\}")
-REPEATABLE = re.compile(r"\b(?:top|last|first) \w+\b|\b20\d\d(?:/\d\d)?\b", re.I)
+REPEATABLE = re.compile(r"\b(?:top|last|first|at least|more than|minimum) \w+\b|\b\w+ or more\b|\bsince (?:\d+ )?[a-z]+ 20\d\d\b|\b(?:20)?\d\d/\d\d\b|\b20\d\d\b", re.I)
 
 
 def computed_answer(conn, question, client, run_sql, probe, follow_up=None, found=None):
@@ -206,22 +207,27 @@ def computed_answer(conn, question, client, run_sql, probe, follow_up=None, foun
         else:
             rows = [{k: shown(v) for k, v in r.items()} for r in raw]
             seasons = seasons_in(reply, rows)
-            every_season = not seasons and rules.asked_seasons(question, previous, current) == set() and re.search(r"\bopponent\s*=", reply.sql, re.I)
-            problem, note = check_computed(reply, rows, f"{question} {previous}", seasons, covered) or tie_problem(raw, reply.headline, question), None
+            every_season = not re.search(r"\bseason\b", reply.sql, re.I) and rules.asked_seasons(question, previous, current) == set() and re.search(r"\bopponent\s*=", reply.sql, re.I)
+            problem, note = check_computed(reply, rows, f"{question} {previous}", seasons, covered), None
             if not problem:
-                problem, note = sql_checks.check_query(reply.sql, raw, seasons, question, previous, current, covered, probe, every_season)
+                problem, note = sql_checks.check_query(reply.sql, raw, reply.headline, seasons, question, previous, current, covered, probe, every_season)
             if not problem and word and not sql_checks.reads_stat(reply.sql, word[1]):
                 problem = f'"{word[0]}" means {word[1]}. Answer with {word[1]}.'
             if not problem:
                 rows = [{k: quoted(v) if k == "season" or v is None else COMPETITIONS.get(v, v) if k == "competition" else v for k, v in r.items()} for r in rows]
                 headline = PLACEHOLDER.sub(lambda m: str(rows[int(m[1]) - 1][m[2]]), reply.headline)
+                rows = [{k: v for k, v in r.items() if k != "player_id" or "player" not in r} for r in rows]
                 result = {"headline": headline, "proof": sql_checks.trimmed(rows) if note else rows, "answer_type": "computed", "read_as": sql_read_as(reply.sql), "sql": reply.sql}
                 if note:
                     result["cutoff_note"] = note
                 result["assumptions"] = computed_assumptions(reply.sql, question, previous, seasons, current, note)
+                coverage = rules.coverage_note(reply.sql, question, previous, seasons, covered)
                 if every_season:
-                    result["assumptions"].insert(0, f"Seasons: {season_name(covered[0])} to {season_name(covered[-1])}")
-                if coverage := rules.coverage_note(reply.sql, question, previous, seasons, covered):
+                    first = max(covered[0], rules.first_season(reply.sql))
+                    result["assumptions"].insert(0, f"Seasons: {season_name(first)} to {season_name(current)}" if first < current else f"Season: {season_name(current)}")
+                    if first > covered[0]:
+                        coverage = rules.stats_note(rules.limited_stats(reply.sql), first, {first})
+                if coverage:
                     result["coverage_note"] = coverage
                 return result
         sent = {"question": question, **context, "previous_sql": reply.sql, "problem": problem}
@@ -233,7 +239,7 @@ def computed_assumptions(sql, question, previous, seasons, current, note):
     return [label for label in (
         rules.asked_seasons(question, previous, current) == set() and seasons and f"Season: {season_names(seasons)}",
         not re.search(r"\bcompetition\b", sql, re.I) and "All competitions",
-        word and f"{word[0][0].upper()}{word[0][1:]} = {rules.stat_name(word[1])}",
+        word and rules.word_label(word),
         note and note.split(". ")[0].rstrip("."),
     ) if label]
 
@@ -248,7 +254,7 @@ def shown(value):
     if isinstance(value, bool):
         return "yes" if value else "no"
     if isinstance(value, (int, float, Decimal)):
-        return number(float(value))
+        return number(float(value)) if math.isfinite(value) else None
     return value if value is None else str(value)
 
 
@@ -260,19 +266,10 @@ def seasons_in(reply, rows):
 def typed_numbers(headline, question, covered):
     text = re.sub(rf"\bper[- ]90\b|{'|'.join(COMPETITIONS.values())}", "", PLACEHOLDER.sub("", headline), flags=re.I)
     for phrase in REPEATABLE.findall(question):
-        if not phrase[:4].isdigit() or int(phrase[:4]) in covered:
+        season = re.match(r"(?:20)?(\d\d)(?:/\d\d)?$", phrase)
+        if not season or 2000 + int(season[1]) in covered:
             text = re.sub(rf"(?<!\w){re.escape(phrase)}(?![\w/])", "", text, flags=re.I)
     return numbers_in(text)
-
-
-def tie_problem(raw, headline, question):
-    if len(raw) < 2 or "{1." not in headline or "{2." in headline or not re.search(r"\b(?:most|best|highest|fewest|lowest|worst)\b", question, re.I):
-        return None
-    quoted_numbers = [c for c in re.findall(r"\{1\.(\w+)\}", headline) if isinstance(raw[0].get(c), (int, Decimal))]
-    columns = ["rank"] if "rank" in raw[0] else quoted_numbers
-    if columns and all(raw[0][c] == raw[1][c] for c in columns) and not re.search(r"\b(?:tied|joint|level|shares?)\b", headline, re.I):
-        return "Several rows tie for first, but the headline names only one. Name them, or say it is tied."
-    return None
 
 
 def check_computed(reply, rows, question, seasons, covered):
@@ -369,7 +366,7 @@ def interpret(conn, question, client=None, previous=None):
         "teams": {n: [c["name"] for c in db.find_teams(conn, n)[:5]] for n in names.teams[:4]},
     }
     request = ask_ai(client, PICK, json.dumps(sent), Request)
-    written = {name: k for names in sent["found"].values() for k, records in names.items() for r in records for name in (r, r.split(" (")[0])}
+    written = {name: k for names in sent["found"].values() for k, records in names.items() for r in records for name in (r, r.split(" (")[0]) if name not in names}
     request = request.model_copy(update={f: written.get(getattr(request, f), getattr(request, f)) for f in ("player", "opponent", "team")})
     request._found = {k: v for k, v in sent["found"].items() if v}
     return request
@@ -409,6 +406,11 @@ def another_way(conn, request, question):
     word = rules.everyday_word(question)
     if word and (request.query == "none" or "stat" in VERIFIED[request.query][1] and request.stat != word[1]):
         return True
+    if request.query in ("top_players", "player_comparison") and request.stat not in (None, "goals", "assists") \
+            and (request.query, request.stat) != ("player_comparison", "goals_and_assists"):
+        return True
+    if request.query == "none" and not re.search(r"\b(?:will|should|could)\b", question, re.I):
+        return any(re.search(rf"\b{re.escape(rules.stat_name(c))}\b", question, re.I) for c in db.MATCH_STATS)
     current = db.current_season(conn)
     return request.query != "none" and bool((rules.asked_seasons(question, "", current) or {current}) - {current})
 
@@ -420,11 +422,11 @@ def verified_assumptions(request, question, season):
     word = rules.everyday_word(question)
     return [label for label in (
         "games" not in blanks and not rules.asked_seasons(question, "", 0) and f"Season: {season}",
-        "competition" in blanks and not request.competition and "All competitions",
+        ("competition" in blanks or request.query == "team_season_record") and not request.competition and "All competitions",
         "games" in blanks and request.games == 5 and "5" not in numbers and f"Last 5 {'matches' if request.query in TEAM_QUERIES else 'games'}",
         "limit" in blanks and request.limit == 10 and "10" not in numbers and "Top 10",
         "stat" in blanks and default_stat and f"Stat: {STAT_WORDS.get(request.stat, request.stat)}",
-        word and word[1] == request.stat and f"{word[0][0].upper()}{word[0][1:]} = {rules.stat_name(word[1])}",
+        word and word[1] == request.stat and rules.word_label(word),
     ) if label]
 
 

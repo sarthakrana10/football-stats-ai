@@ -54,8 +54,8 @@ def ask(conn):
     app.dependency_overrides[get_client] = lambda: StandInAI(lambda question, previous: QUESTIONS[question])
     client = TestClient(app)
 
-    def post(question, ip="203.0.113.7"):
-        return without_id(client.post("/api/ask", json={"question": question}, headers={"x-forwarded-for": ip}).json())
+    def post(question, ip="203.0.113.7", **extra):
+        return without_id(client.post("/api/ask", json={"question": question, **extra}, headers={"x-forwarded-for": ip}).json())
 
     yield post
     app.dependency_overrides.clear()
@@ -328,7 +328,7 @@ def test_comparison_on_one_stat_lists_only_that_stat(ask):
 
 
 def test_comparison_on_an_unsupported_stat_gives_a_message(ask):
-    assert "Comparisons work for" in ask("Haaland v Foden xg")["message"]
+    assert "Comparisons work for" in ask("Haaland v Foden xg", request=QUESTIONS["Haaland v Foden xg"])["message"]
 
 
 def test_comparison_needs_two_different_players(ask):

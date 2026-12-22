@@ -248,7 +248,7 @@ def test_a_limit_that_drops_no_tie_passes(ask):
 def test_duplicate_player_rows_are_caught(ask):
     rejected(ask, "Most goals this season", "select player, goals from player_seasons_ai where season = 2026 order by goals desc", "more than one row")
     accepted(ask, "Most goals this season", "select player, sum(goals) as goals from player_seasons_ai where season = 2026 group by player_id, player order by goals desc")
-    accepted(ask, "Most goals this season", "select player, competition, goals from player_seasons_ai where season = 2026 order by goals desc")
+    accepted(ask, "Most goals this season in each competition", "select player, competition, goals from player_seasons_ai where season = 2026 order by goals desc")
 
 
 TOTALS = f"select player, goals from player_seasons_ai where {LEAGUE} order by goals desc"
@@ -441,3 +441,73 @@ def test_competitions_are_shown_by_name(ask):
 def test_a_headline_that_counts_rows_from_zero_is_read_as_such(ask):
     body = accepted(ask, "Most goals in the Premier League", TWINS.format(""), headline="{0.player} and {1.player} lead with {0.goals}")
     assert sorted(body["headline"].removesuffix(" lead with 5").split(" and ")) == ["Twin One", "Twin Two"]
+
+
+STAR = "select player, sum({}) as {} from player_matches_ai where player = 'Star'{} group by player_id, player"
+
+
+def test_a_short_season_name_is_read_as_that_season(ask):
+    accepted(ask, "How many goals did Star score in 25/26?", STAR.format("goals", "goals", " and season = 2025"), headline="{1.goals} in 25/26")
+    rejected(ask, "How many goals did Star score in 25/26?", STAR.format("goals", "goals", " and season = 2026"), "season 2025")
+
+
+def test_the_seasons_label_matches_what_ran(ask):
+    body = accepted(ask, "Star's shots against Blues", STAR.format("shots", "shots", " and opponent = 'Blues'"))
+    assert "Season: 2026/27" in body["assumptions"] and "from 2026/27 on" in body["coverage_note"]
+    body = accepted(ask, "Star's goals against Blues", STAR.format("goals", "goals", " and opponent = 'Blues' and season >= 2026"))
+    assert not [a for a in body["assumptions"] if a.startswith("Seasons")]
+
+
+@pytest.mark.parametrize("question", ["Star's career goals", "Star's goals since 2015"])
+def test_a_question_reaching_past_the_data_says_what_is_covered(ask, question):
+    assert accepted(ask, question, STAR.format("goals", "goals", ""))["coverage_note"] == "The data covers 2022/23 to 2026/27 only."
+
+
+def test_an_extra_column_never_moves_a_total_to_another_season(ask):
+    sql = "select player, goals, minutes from player_seasons_ai where competition = 'eng.1' and season = 2026 order by goals desc fetch first 1 rows with ties"
+    rejected(ask, "Most goals in the Premier League last season", sql, "season 2025")
+
+
+def test_a_tie_is_caught_whatever_the_headline_quotes(ask):
+    sql = TWINS.format("").replace("player, goals", "player, goals, apps")
+    rejected(ask, "Most goals in the Premier League", sql, "tie for first", headline="{1.player} has the most goals")
+    rejected(ask, "Most goals in the Premier League", sql, "says the only", headline="{1.player} and {2.player} are the only leaders")
+
+
+def test_first_in_each_group_is_not_a_tie(ask):
+    sql = (f"select * from (select rank() over (partition by team order by goals desc) as rank, player, team, goals from player_seasons_ai where {LEAGUE}) r "
+           "where rank = 1 and player in (select player from player_seasons_ai where player = 'Star' or player = 'Filler 01') order by team desc")
+    accepted(ask, "Most goals in each team", sql, headline="{1.player} leads {1.team}")
+
+
+def test_sound_answers_are_not_rejected(ask):
+    accepted(ask, "Star's minutes by month this season", "select player, date_trunc('month', match_date) as month, sum(minutes) as minutes from player_matches_ai "
+             f"where player = 'Star' and {LEAGUE} group by player, date_trunc('month', match_date)")
+    accepted(ask, "How many times has Star scored two or more goals this season?",
+             f"select count(*) as games from player_matches_ai where player = 'Star' and {LEAGUE} and goals >= 2", headline="Two or more goals {1.games} times")
+    accepted(ask, "Star's goals since 1 October 2026", STAR.format("goals", "goals", " and match_date >= '2026-08-01'"), headline="{1.goals} since 1 October 2026")
+    accepted(ask, "Who has the fewest goals in the Premier League?",
+             f"select player, goals from player_seasons_ai where {LEAGUE} and goals = (select min(goals) from player_seasons_ai where {LEAGUE})", headline="{1.player} is tied")
+
+
+def test_a_season_total_is_not_split_by_competition_unasked(ask):
+    split = "select player, competition, goals from player_seasons_ai where player = 'Star' and season = 2026 order by goals desc"
+    rejected(ask, "Star's goals this season", split, "add up every competition")
+    rejected(ask, "Star's goals by season", "select season, competition, sum(goals) as goals from player_seasons_ai where player = 'Star' group by season, competition", "add up every competition")
+    accepted(ask, "Star's goals this season in each competition", split)
+    accepted(ask, "And goals?", split, previous_question="Star's assists by competition")
+
+
+@pytest.mark.parametrize("pick", [
+    {**NONE, "query": "top_players", "stat": "shots_on_target", "competition": "eng.1"},
+    {**NONE, "query": "player_comparison", "player": "Star", "opponent": "Cameo", "stat": "shots_on_target"},
+    {**NONE, "rephrasings": ["Top scorers in the Premier League", "Top assist providers in the Premier League"]},
+])
+def test_a_ranking_by_a_recorded_stat_is_never_a_dead_end(ask, pick):
+    sql = f"select player, shots_on_target from player_seasons_ai where {LEAGUE} order by shots_on_target desc fetch first 1 rows with ties"
+    assert accepted(ask, "Most shots on target in the Premier League", sql, pick=pick)["proof"] == [{"player": "Star", "shots_on_target": 9}]
+
+
+def test_the_proof_leaves_out_the_player_id(ask):
+    body = accepted(ask, "Star's goals this season", "select player_id, player, sum(goals) as goals from player_seasons_ai where player = 'Star' and season = 2026 group by player_id, player")
+    assert body["proof"] == [{"player": "Star", "goals": 11}]

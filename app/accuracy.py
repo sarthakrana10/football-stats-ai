@@ -11,7 +11,6 @@ import psycopg
 
 from app import ai_db, answer, db
 from app.accuracy_set import questions
-from app.check_ai import req
 from app.main import Ask, respond
 from app.rules import season_name
 
@@ -21,6 +20,7 @@ EFFORTS = ("low", "medium", "high")
 WAITS = (2, 10, 30)
 CALLS = {"verified": 2, "computed": 3.3}
 OUTPUT_TOKENS = 400
+BLANKS = dict.fromkeys(set(answer.Request.model_fields) - {"query"})
 BAR = {"verified": (0.95, 0), "computed": (0.85, 0.03)}
 
 
@@ -76,7 +76,7 @@ def expected(conn, case):
     names = case["names"]
     if case["answer_type"] == "verified":
         fields = {k: v.format(**names) if isinstance(v, str) else v for k, v in case["reference"].items()}
-        result = answer.build_answer(conn, answer.Request(**req(**fields)), question=case["question"])
+        result = answer.build_answer(conn, answer.Request(**{**BLANKS, **fields}), question=case["question"])
         return {"request": fields, "proof": result["proof"]} if "headline" in result else None
     params = {"season": db.current_season(conn), "competition": names.get("competition")}
     for slot, name in names.items():
@@ -127,9 +127,27 @@ def same(column, want, got):
     return abs(wanted - given) <= 0.0051
 
 
+def candidates(column, got):
+    if column in got:
+        return [got[column]]
+    stat = column.removeprefix("away_")
+    named = [v for k, v in got.items() if stat in db.MATCH_STATS and stat in k]
+    return named or [v for k, v in got.items() if k != "rank"]
+
+
 def row_matches(want, got):
-    others = [v for k, v in got.items() if k != "rank"]
-    return all(any(same(c, v, g) for g in ([got[c]] if c in got else others)) for c, v in want.items())
+    return all(any(same(c, v, g) for g in candidates(c, got)) for c, v in want.items())
+
+
+def stats_asked(request):
+    return set((request["stat"] or answer.DEFAULT_STAT.get(request["query"], "goals")).split("_and_"))
+
+
+def names_another(rows, got, headline):
+    lead = [v for k, v in rows[0].items() if k != "player"]
+    leaders = {r["player"] for r in rows if [v for k, v in r.items() if k != "player"] == lead}
+    named = {r["player"] for r in got if r.get("player") and r["player"].casefold() in headline.casefold()}
+    return bool(named) and not named & leaders
 
 
 def in_headline(row, headline):
@@ -143,12 +161,15 @@ def is_correct(want, given):
     if "request" in want:
         ranked = want["request"]["query"] == "top_players"
         if request and not ranked:
-            return without_links(want["proof"]) == without_links(given["proof"])
+            same_stat = "stat" not in want["request"] or stats_asked(want["request"]) <= stats_asked(request)
+            return same_stat and without_links(want["proof"]) == without_links(given["proof"])
     got = totals(request, given["proof"]) if request else given["proof"]
     rows = want["rows"] if "rows" in want else totals(want["request"], want["proof"])
     if "request" in want and want["request"]["query"] == "team_season_record" and got:
         rows = [{k: v for k, v in rows[0].items() if k in got[0]} or rows[0]]
     if ranked:
+        if names_another(rows, got, given["headline"]):
+            return False
         got = got[:len(rows)]
     elif len(rows) == 1 and len(got) > 1:
         return in_headline(rows[0], given["headline"]) and any(row_matches(rows[0], g) for g in got)
@@ -166,12 +187,12 @@ def ask_once(connect, run_sql, ai, case):
         except Exception as e:
             given = {"message": repr(e)}
         if "headline" not in given:
-            return {"case": case, "outcome": "neither", "given": given, "want": want}
+            return {"case": case, "verdict": "neither", "given": given, "want": want}
         for attempt in range(2):
             if want and is_correct(want, given):
-                return {"case": case, "outcome": "correct", "given": given, "want": want}
+                return {"case": case, "verdict": "correct", "given": given, "want": want}
             want = expected(conn, case)
-        return {"case": case, "outcome": "wrong" if want else "neither", "given": given, "want": want}
+        return {"case": case, "verdict": "wrong" if want else "neither", "given": given, "want": want}
 
 
 def ask(connect, run_sql, ai, case):
@@ -197,11 +218,11 @@ def run(connect, run_sql, ai, cases, passes):
     return results, None
 
 
-def score(results, answer_type):
+def summarise(results, answer_type):
     asked = [r for r in results if r["case"]["answer_type"] == answer_type]
     if not asked:
         return None
-    correct, wrong = (sum(r["outcome"] == o for r in asked) / len(asked) for o in ("correct", "wrong"))
+    correct, wrong = (sum(r["verdict"] == o for r in asked) / len(asked) for o in ("correct", "wrong"))
     least, most = BAR[answer_type]
     return {
         "questions": len({r["case"]["question"] for r in asked}),
@@ -221,18 +242,18 @@ def expected_cost(ai, cases, passes):
 
 
 def report(results):
-    for r in sorted(results, key=lambda r: (r["outcome"], r["case"]["question"])):
-        if r["outcome"] == "correct":
+    for r in sorted(results, key=lambda r: (r["verdict"], r["case"]["question"])):
+        if r["verdict"] == "correct":
             continue
         want = r["want"] and (r["want"].get("rows") or totals(r["want"]["request"], r["want"]["proof"]))
-        print(f"\n{r['outcome'].upper()} ({r['case']['answer_type']}): {r['case']['question']}")
+        print(f"\n{r['verdict'].upper()} ({r['case']['answer_type']}): {r['case']['question']}")
         print(f"  got:      {r['given'].get('headline') or r['given'].get('message')}")
         print(f"  expected: {[{k: str(v) for k, v in row.items()} for row in want[:5]] if want else 'no longer in the data'}")
         if r["given"].get("sql"):
             print(f"  sql:      {r['given']['sql']}")
     print()
     for answer_type in BAR:
-        if s := score(results, answer_type):
+        if s := summarise(results, answer_type):
             print(f"{answer_type}: {s['correct_pct']}% correct, {s['wrong_pct']}% wrong, {s['questions']} questions, bar {'met' if s['bar_met'] else 'missed'}")
 
 
@@ -303,7 +324,7 @@ def main(argv=None):
             "prompt_version": answer.PROMPT_VERSION,
             "passes": passes,
             "cost_usd": round(ai.spent, 6),
-            **{f"{t}_{k}": v for t in BAR for k, v in score(results, t).items()},
+            **{f"{t}_{k}": v for t in BAR for k, v in summarise(results, t).items()},
         })
     print("Saved to test_runs.")
     return 0

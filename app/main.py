@@ -14,7 +14,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app import ai_db, db
-from app.sync import COMPETITIONS, DETAILED_FROM_SEASON
+from app.db import DETAILED_FROM_SEASON
+from app.sync import COMPETITIONS
 from app.answer import (
     COMPUTE, FIND, MODEL, PROMPT_VERSION, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, another_way,
     build_answer, computed_answer, interpret,

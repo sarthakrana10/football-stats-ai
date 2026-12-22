@@ -218,6 +218,17 @@ def computed(proof, headline="Done"):
     ([{"season": 2025, "goals": 3}, {"season": 2026, "goals": 1}], False, computed([{"season": "2026/27", "goals": 1}, {"season": "2025/26", "goals": 3}]), True),
     ([{"goals": 1}], False, {"answer_type": "verified", "headline": "A: 8 goals (7 Premier League, 1 Champions League)",
                              "request": req("player_season_stat", player="A", stat="goals"), "proof": [{"goals": 7}, {"goals": 1}]}, False),
+    ([{"goals": 3}], False, computed([{"player": "A", "total_goals": 7, "games": 3}]), False),
+    ([{"games_scored_in": 3}], False, computed([{"player": "A", "matches": 3}]), True),
+    ([{"player": "Haaland", "goals": 9}], True, computed([{"player": "Haaland", "goals": 9}, {"player": "Isak", "goals": 8}], "Isak leads with 8"), False),
 ])
 def test_scoring_compares_values_not_wording(want, ranked, given, correct):
     assert accuracy.is_correct({"rows": want, "ranked": ranked}, given) is correct
+
+
+@pytest.mark.parametrize("stat, correct", [("goals", True), ("goals_and_assists", True), ("assists", False)])
+def test_the_same_proof_for_another_stat_is_wrong(stat, correct):
+    want = req("player_recent_form", player="A", stat="goals", games=5)
+    proof = [{"goals": 4, "assists": 1}]
+    given = {"answer_type": "verified", "headline": "x", "request": {**want, "stat": stat}, "proof": proof}
+    assert accuracy.is_correct({"request": want, "proof": proof}, given) is correct
