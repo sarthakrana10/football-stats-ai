@@ -516,6 +516,7 @@ def test_the_proof_leaves_out_the_player_id(ask):
 @pytest.mark.parametrize("question,headline", [
     ("Which players hit 20+ league goals in at least two separate seasons in the top 5 leagues?", "Players with 20+ goals in at least two seasons in the top five leagues"),
     ("How many games have Reds won by exactly one goal?", "Reds won {1.goals} games by exactly one goal"),
+    ("Which team had the most red cards?", "{1.team} led the top-five leagues in games where one of their players was sent off"),
     ("How many 0-0 draws were there?", "{1.goals} 0-0 draws"),
     ("Who has the most goals since 2022/23?", "Most goals since the 2022 season"),
     ("Who has the most own goals since the 2022/23 season began?", "Most own goals since 2022/23"),
@@ -561,7 +562,8 @@ def test_a_team_total_is_not_read_from_a_players_latest_team(ask):
 def test_players_with_no_value_do_not_lead_a_ranking(ask):
     goals = "select player, case when player = 'Star' then null else goals end as goals from player_seasons_ai where competition = 'eng.1' and season = 2026"
     sql = f"select player, goals from ({goals}) t order by goals desc"
-    rejected(ask, "Most goals in the Premier League", sql, "no value")
+    rejected(ask, "Most goals in the Premier League", sql, "no value", headline="{1.player}")
+    assert "tie" not in ask.problems()[0]
     accepted(ask, "Most goals in the Premier League", f"select player, goals from ({goals}) t where goals is not null order by goals desc", headline="Twins are tied")
 
 

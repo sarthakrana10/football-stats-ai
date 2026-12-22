@@ -271,7 +271,7 @@ def seasons_in(reply, rows):
 
 
 def typed_numbers(headline, question, covered):
-    text = re.sub(rf"\bper[- ]90\b|\b(?:top|big) (?:5|five)\b|{'|'.join(COMPETITIONS.values())}", "", PLACEHOLDER.sub("", headline), flags=re.I)
+    text = re.sub(rf"\bper[- ]90\b|\b(?:top|big)[- ](?:5|five)\b|\bone of\b|{'|'.join(COMPETITIONS.values())}", "", PLACEHOLDER.sub("", headline), flags=re.I)
     asked = numbers_in(" ".join(m[0] for m in THRESHOLD.finditer(question)))
     text = THRESHOLD.sub(lambda m: "" if numbers_in(m[0]) <= asked else m[0], text)
     for phrase in REPEATABLE.findall(question):

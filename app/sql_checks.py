@@ -222,6 +222,7 @@ def row_problems(query, raw, names, headline, question):
     column = next((name for name, e in zip(names, query.shown) if key and e == key[1]), "rank" if "rank" in names else None)
     if any(e.args.get("desc") and raw[0].get(e.this.name, 0) is None for e in (query.outer.expression.args.get("order") or exp.Order(expressions=[])).expressions):
         yield "The first row has no value for the number it is ranked by. Leave out rows where it is null."
+        return
     split = any(w.args.get("partition_by") for e in query.shown for w in e.find_all(exp.Window))
     if column and not split and len(raw) > 1 and raw[0][column] == raw[1][column] and SUPERLATIVE.search(question) \
             and "{1." in headline and "{2." not in headline and not re.search(r"\b(?:tied|joint|level|shares?)\b", headline, re.I):
