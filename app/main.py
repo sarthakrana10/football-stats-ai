@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 import psycopg
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -18,7 +18,7 @@ from app.db import DETAILED_FROM_SEASON
 from app.sync import COMPETITIONS
 from app.answer import (
     COMPUTE, FIND, MODEL, PROMPT_VERSION, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, another_way,
-    build_answer, computed_answer, interpret,
+    build_answer, chosen_picks, computed_answer, interpret,
 )
 
 MAX_QUESTION = 300
@@ -33,6 +33,7 @@ class Ask(BaseModel):
     question: str = Field(min_length=1)
     request: AnswerRequest | None = None
     picks: dict[str, str] | None = None
+    chosen: dict[str, str] | None = None
     previous: AnswerRequest | None = None
     follow_up_of: int | None = None
     previous_question: str | None = None
@@ -174,6 +175,12 @@ def health(connect=Depends(get_connect)):
 @app.get("/api/examples")
 def examples(conn=Depends(get_conn)):
     return db.examples(conn)
+
+
+@app.get("/api/names")
+def names(response: Response, conn=Depends(get_conn)):
+    response.headers["cache-control"] = "public, s-maxage=3600"
+    return [[r["id"], r["name"], r["club"]] for r in db.names(conn)]
 
 
 @app.post("/api/ask")
@@ -344,7 +351,7 @@ def respond(body, conn, ai, state, run_sql):
     previous = body.previous
     if previous and len(previous.model_dump_json()) > MAX_QUESTION:
         previous = None
-    request = state["request"] = body.request or interpret(conn, body.question, ai, previous)
+    request = state["request"] = body.request or interpret(conn, body.question, ai, previous, body.chosen)
     state["step"] = "answer"
     if not body.request and another_way(conn, request, body.question):
         request = state["request"] = request.model_copy(update={"query": "none", "rephrasings": None})
@@ -359,11 +366,12 @@ def respond(body, conn, ai, state, run_sql):
                 follow_up["sql"] = body.previous_sql
         answer = computed_answer(conn, body.question, ai, lambda sql: state["sql"].append(sql) or run_sql(sql), run_sql, follow_up, request._found)
     else:
-        answer = build_answer(conn, request, body.picks, body.question)
+        picks = {**chosen_picks(conn, request, body.chosen), **(body.picks or {})}
+        answer = build_answer(conn, request, picks, body.question)
     if "message" not in answer or "candidates" in answer:
         answer["request"] = request.model_dump()
     if "candidates" in answer:
-        answer["picks"] = body.picks or {}
+        answer["picks"] = picks
     if "message" in answer:
         return answer
     answer["source"] = "ESPN"

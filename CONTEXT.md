@@ -15,8 +15,12 @@ The match-by-match or row-by-row breakdown that the Answer's numbers are compute
 _Avoid_: Evidence, breakdown, receipts
 
 **Summary**:
-The short text in an Answer that puts the numbers in context. It may only mention numbers that appear in the Proof.
+The short text in an Answer that puts the numbers in context. It may only mention numbers that appear in the Proof. Kept with the Answer for the owner; the page shows the Card's sentence instead.
 _Avoid_: Commentary, explanation
+
+**Card**:
+The short version of an Answer that the page draws: one plain sentence, and where it fits one big number, a side-by-side score, a row of games or bars. Built by code from the same rows as the Proof, never by the AI.
+_Avoid_: Widget, tile, headline
 
 **Correct**:
 An Answer is correct when every number in it matches the Source. Disagreement with another site (FotMob, the official league site) is not an error.
@@ -37,15 +41,15 @@ A hand-checked query with typed blanks (player, team, stat, competition, season,
 _Avoid_: Template, saved query, trusted asset, question type
 
 **Read as line**:
-The line under an Answer that says how the app read the question, built by code from the Verified query and its filled blanks (or from the SQL that ran), never from the AI's wording.
+The line under an Answer that says how the app read the question, built by code from the Verified query and its filled blanks (or from the SQL that ran), never from the AI's wording. Kept with the Answer for the owner; the page does not show it to visitors.
 _Avoid_: Interpretation, understood as
 
 **Everyday word**:
-A word such as "finisher" that stands for one named stat (goals per shot). The Answer says which stat it used.
+A word such as "finisher" that stands for one named stat (goals per shot). An Assumption label records which stat was used, and the page says it in plain words with the full numbers.
 _Avoid_: Synonym, alias
 
 **Assumption label**:
-A short label on an Answer for one default the app applied: the season, the stat an Everyday word stands for, the cutoff or the competitions.
+A short label on an Answer for one default the app applied: the season, the stat an Everyday word stands for, the cutoff or the competitions. Kept with the Answer for the owner; visitors see only the one for an Everyday word.
 _Avoid_: Tag, hint
 
 **Coverage note**:
@@ -57,11 +61,11 @@ An Answer produced by a Verified query with only its blanks filled in.
 _Avoid_: Official answer, certified answer
 
 **Computed Answer**:
-An Answer produced by a query the AI wrote for this question, because no Verified query fits. It is labelled as such and shows its query.
+An Answer produced by a query the AI wrote for this question, because no Verified query fits. Its query is kept for the owner; the page does not label it or show the query to visitors.
 _Avoid_: Best effort, fallback, guess
 
 **Follow-up**:
-A question that only makes sense with the one before it ("And assists?", "Compare him with Saka"). It is read together with the previous question, its structured request and, after a Computed Answer, its query, and nothing else. Nothing is kept once the page is closed.
+A question that only makes sense with the one before it ("And assists?", "Compare him with Saka"). It is read together with the previous question, its structured request and, after a Computed Answer, its query, along with any players or teams the visitor picked, and nothing else. Nothing is kept once the page is closed.
 _Avoid_: Context, conversation, thread
 
 **Example question**:
@@ -125,8 +129,12 @@ A player with at least one Appearance in the current season.
 _Avoid_: Current player, playing
 
 **Candidates**:
-The players whose names match what the user typed, drawn only from players with an Appearance in the Covered seasons. If exactly one Candidate is an Active player, the app answers for him and names him in the Answer. Otherwise it shows the Candidates and lets the user pick.
-_Avoid_: Suggestions, matches, results
+The players or teams whose names match what the user typed, drawn only from those with a match in the Covered seasons. For players, a Candidate whose name has the typed word whole ("Saka") comes before one that only contains it ("Wan-Bissaka"). The app answers for a Candidate at least twice as well known as the next, or for the only Active player, and names him in the Answer. Otherwise it shows the Candidates and lets the user pick. How well known a player is comes from his games, goals and assists in the Covered seasons, with the current season counted three times. For teams, only the Active rule applies.
+_Avoid_: Matches, results
+
+**Suggestions**:
+The players and teams listed under the ask box while a visitor types, best known first. Picking one fixes who the question is about, so the app doesn't guess or ask.
+_Avoid_: Autocomplete, Candidates (those come after the question is sent)
 
 **Goal**:
 A goal credited to a player by the Source. Own goals count for the team but not for any player, and penalty-shootout kicks are never goals.

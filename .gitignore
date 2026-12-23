@@ -2,6 +2,7 @@
 __pycache__/
 .venv/
 node_modules/
+test-results/
 .claude/
 .vercel
 .DS_Store

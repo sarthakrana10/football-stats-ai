@@ -340,14 +340,16 @@ def find_players(conn, name):
     return conn.execute(
         f"""select p.id, p.name,
                    coalesce(bool_or(m.season = (select max(season) from matches)), false) as active,
-                   (array_agg(t.name order by m.kickoff desc))[1] as club
+                   (array_agg(t.name order by m.kickoff desc))[1] as club,
+                   sum((2 + 3 * (coalesce((a.stats->>'totalGoals')::float, 0) + coalesce((a.stats->>'goalAssists')::float, 0)))
+                       * case when m.season = (select max(season) from matches) then 3 else 1 end) as fame
             from players p
             join appearances a on a.player_id = p.id
             join matches m on m.id = a.match_id
             join teams t on t.id = a.team_id
             where {clause}
             group by p.id, p.name
-            order by active desc, p.name""",
+            order by active desc, fame desc, p.name""",
         params,
     ).fetchall()
 
@@ -363,6 +365,30 @@ def find_teams(conn, name):
             group by t.id, t.name
             order by active desc, t.name""",
         params,
+    ).fetchall()
+
+
+def names(conn):
+    """Everyone the page can suggest while a visitor types, best known first, scored as in find_players. A team has no club."""
+    return conn.execute(
+        """with now as (select max(season) as season from player_seasons_ai),
+           famous as (
+               select player_id as id, max(player) as name,
+                      (array_agg(team_id order by s.season desc, apps desc))[1] as team_id,
+                      (array_agg(team order by s.season desc, apps desc))[1] as club,
+                      sum((2 * apps + 3 * (coalesce(goals, 0) + coalesce(assists, 0))) * case when s.season = now.season then 3 else 1 end) as fame
+               from player_seasons_ai s, now
+               group by player_id
+               -- Everyone from this season, plus anyone with about a full season of games before it.
+               having bool_or(s.season = now.season) or sum(apps) >= 38
+           )
+           select id, name, club from (
+               select id, name, club, fame from famous
+               union all
+               -- A team sits just below its best-known player.
+               select team_id, club, null, max(fame) / 2 from famous group by team_id, club
+           ) everyone
+           order by fame desc, name"""
     ).fetchall()
 
 

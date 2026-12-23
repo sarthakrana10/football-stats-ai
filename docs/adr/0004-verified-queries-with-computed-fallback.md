@@ -1,3 +1,7 @@
+---
+status: superseded in part by ADR-0006 (visitors no longer see the Computed label or the query)
+---
+
 # Verified queries first, AI-written SQL as a labelled fallback
 
 The goal changed from "answer a fixed set of Question types" to "no factual stats question gets I can't". The AI now picks a Verified query and fills its blanks, and when none fits it writes its own SQL, which gives a Computed Answer that is labelled as such and shows its query. Code still produces every number: the AI writes placeholders that code fills from the rows, the Read as line is built from the SQL that ran, and the Summary comes from a code template. This replaces the fixed Question types in ADR 0002. ADR 0002's rule that the AI never produces a number still stands.

@@ -1,3 +1,4 @@
+import './admin.css'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import Accuracy from './Accuracy.tsx'
 import DataHealth from './DataHealth.tsx'
@@ -187,6 +188,7 @@ export default function Admin() {
           {notice && <p className="message" role="status">{notice}</p>}
           {!detail.trace && <p>The trace has been removed.</p>}
           {typeof answer?.read_as === 'string' && <p>Read as: {answer.read_as}</p>}
+          {Array.isArray(answer?.assumptions) && answer.assumptions.length > 0 && <p>Assumed: {answer.assumptions.join(', ')}</p>}
           <h3>Answer as shown</h3>
           {answer ? jsonBlock(answer) : <p>None</p>}
           <h3>Structured request</h3>

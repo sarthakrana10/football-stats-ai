@@ -1,0 +1,195 @@
+"""The short version of an Answer that the page draws: one sentence, one big number, no jargon."""
+import re
+
+STRIP_GAMES = 10
+# What a big number may count, with a competition or a few plain words before it.
+UNIT = re.compile(
+    r" ((?:[A-Z]\w+ ){0,3}(?:(?:league|home|away|big|key|own|yellow|red) )*"
+    r"(?:goal(?: involvement| contribution)?s?|assists?|xG|xA|shots?|chances?|touch(?:es)?|pass(?:es)?|tackles?|interceptions?|fouls?|cards?|minutes?"
+    r"|games?|match(?:es)?|appearances?|starts?|wins?|draws?|loss(?:es)?|defeats?|points?|clean sheets?)"
+    r"(?: on target| created| won| committed| suffered| conceded| and assists)?(?: per (?:90|game|match|shot on target|shot|goal))?)(?![\w-])")
+STAT_WORDS = {"goals_and_assists": "goals and assists", "xg": "xG", "xa": "xA", "chances_created": "chances created", "shots_on_target": "shots on target"}
+
+
+def the(competition):
+    return f"the {competition}" if competition.endswith(("League", "Bundesliga")) else competition
+
+
+def count(n, word):
+    return f"{n or 'no'} {word}{'' if n == 1 else 's'}"
+
+
+def surname(name):
+    return name.split(" ", 1)[-1]
+
+
+def natural(text):
+    text = re.sub(r"\b(?<!\.)0 (?=[a-z])", "no ", text)
+    text = re.sub(r"\bin the (?=La Liga|Serie A|Ligue 1)", "in ", text)
+    text = re.sub(r"\blast 1 (game|match|meeting)\b", r"last \1", text)
+    return re.sub(r"^no\b", "No", text) + "."
+
+
+def split_note(text):
+    """Takes the bracketed split or shortfall off the end of a headline and words it as sentences."""
+    m = re.search(r" \(([^()]*)\)$", text)
+    if not m:
+        return text, ""
+    if m[1].startswith("only"):
+        return text[:m.start()], f"Only {m[1][5:]}."
+    parts = ", ".join(re.sub(r"^(\S+) (.+)$", lambda p: f"{'not available' if p[1] == 'n/a' else p[1]} in {the(p[2])}", part) for part in m[1].split(", "))
+    return text[:m.start()], parts[0].upper() + parts[1:] + "."
+
+
+def card(request, result, question=""):
+    return CARDS[request.query](request, result, question)
+
+
+def player_card(request, result, question):
+    name, rest = re.match(r"(.*?) \([^()]*\): (.*)", result["headline"]).groups()
+    rest, note = split_note(re.sub(r"^1 (shot|minute|chance)s\b", r"1 \1", rest))
+    recent = request.query == "player_recent_form"
+    proof, stat = result["proof"], request.stat
+    stats = ("goals", "assists") if stat == "goals_and_assists" else (stat,)
+    made = {
+        "tab": f"{surname(name)} {STAT_WORDS.get(stat, stat)}" + (f", last {len(proof)}" if recent else ""),
+        "line": " ".join(x for x in ("" if recent else f"In {count(len(proof), 'game')}.", note) if x),
+        "chips": [
+            "And assists?" if stat == "goals" else "And goals?",
+            "What about this season?" if recent else "And in his last 5 games?",
+            f"Compare him with {'Erling Haaland' if name == 'Kylian Mbappé' else 'Kylian Mbappé'}",
+        ],
+    }
+    if " is n/a " in rest:
+        return {**made, "say": natural(f"{name}'s " + rest.replace(" is n/a ", " isn't available "))}
+    made["say"] = natural(f"{name} has {rest}")
+    if len(stats) == 2:
+        made["number"], made["unit"] = sum(r[s] for r in proof for s in stats), STAT_WORDS[stat]
+    else:
+        number, made["unit"] = re.match(r"([\d.]+) (.+?) (?:from|in|this)\b", rest).groups()
+        made["number"] = float(number) if "." in number else int(number)
+    if recent and len(proof) <= STRIP_GAMES:
+        column = {"xg": "expected goals", "xa": "expected assists"}.get(stat, STAT_WORDS.get(stat, stat))
+        values = [sum(r[s] for s in stats) if len(stats) == 2 else r[column] for r in proof]
+        made["strip"] = [
+            {"value": "–" if v == "n/a" else v, "name": r["opponent"][:-4], "note": r["score"] + (", not available" if v == "n/a" else ""), "hit": v not in (0, "n/a")} for v, r in zip(values, proof)
+        ][::-1]
+    return made
+
+
+def team_form_card(request, result, question):
+    name, rest = result["headline"].split(": ", 1)
+    rest, note = split_note(rest)
+    words = {"Win": "Won", "Draw": "Drew", "Loss": "Lost"}
+    made = {"tab": name, "say": natural(f"{name} have {rest}"), "line": note, "chips": ["What about this season?", "How many clean sheets this season?"]}
+    won = sum(r["result"] == "Win" for r in result["proof"])
+    made["number"], made["unit"] = won, "win" if won == 1 else "wins"
+    if len(result["proof"]) <= STRIP_GAMES:
+        made["strip"] = [
+            {"value": words[r["result"].split(" ")[0]], "name": r["opponent"], "hit": r["result"] == "Win",
+             "note": r["score"] + "".join(f", {pens}" for pens in re.findall(r"\((.*)\)", r["result"]))}
+            for r in result["proof"]
+        ][::-1]
+    return made
+
+
+def team_season_card(request, result, question):
+    name, rest = result["headline"].split(": ", 1)
+    record, goals, sheets = rest.rsplit(", ", 2)
+    made = {"tab": f"{name}, season", "chips": ["And in their last 5 games?"]}
+    if re.search(r"clean[- ]sheet", question, re.I):
+        number, unit = sheets.split(" ", 1)
+        return {**made, "number": int(number), "unit": unit, "say": natural(f"{name} have kept {sheets} this season"), "line": natural(f"{record[0].upper()}{record[1:]}")}
+    won = result["proof"][-1]["won"]
+    return {**made, "number": won, "unit": "win" if won == 1 else "wins", "say": natural(f"{name} have {record} this season"), "line": natural(f"{goals}, {sheets}")}
+
+
+def names_list(names):
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def top_card(request, result, question):
+    competition = result["headline"].split(", most ")[0]
+    rows = result["proof"]
+    leaders = [r["player"] for r in rows if r["rank"] == 1]
+    best = rows[0]["total"]
+    who = names_list(leaders) if len(leaders) < 4 else f"{len(leaders)} players"
+    return {
+        "tab": f"{competition} {'scorers' if request.stat == 'goals' else 'assists'}",
+        "number": best, "unit": request.stat[:-1] if best == 1 else request.stat,
+        "say": f"{who} {'leads' if len(leaders) == 1 else 'lead'} {the(competition)} with {count(best, request.stat[:-1])} this season.",
+        "bars": [{"name": r["player"], "value": r["total"]} for r in rows],
+        "chips": ["And assists?" if request.stat == "goals" else "And goals?", f"{leaders[0]} last 5 games", f"{competition} table"],
+    }
+
+
+def table_card(request, result, question):
+    competition = result["headline"].removesuffix(" table")
+    rows = result["proof"]
+    made = {"tab": result["headline"], "chips": [f"{rows[0]['team']} last 5 games", f"Top scorers in {the(competition)}"]}
+    points = [str(r["points"]) for r in rows]
+    if len(rows) < 2 or "group" in rows[0] or not all(p.isdigit() for p in points):
+        return {**made, "say": f"Here's {the(competition)} table."}
+    first, gap = rows[0]["team"], int(points[0]) - int(points[1])
+    lead = f"{count(gap, 'point')} clear" if gap > 0 else f"level on points with {rows[1]['team']}"
+    return {
+        **made, "number": int(points[0]), "unit": "points", "say": f"{first} are top of {the(competition)}, {lead}.",
+        "bars": [{"name": r["team"], "value": int(p)} for r, p in zip(rows, points)],
+    }
+
+
+def meetings_card(request, result, question):
+    text, note = split_note(result["headline"])
+    one, won, two, lost, draws, last = re.match(r"(.*) (\d+) wins?, (.*) (\d+) wins? and (\d+) draws? in their (last .*)", text).groups()
+    won, lost = int(won), int(lost)
+    ahead = f"{one} and {two} are level" if won == lost else f"{one if won > lost else two} have the edge over {two if won > lost else one}"
+    made = {
+        "tab": f"{one} v {two}", "versus": [{"name": one, "value": won}, {"name": two, "value": lost}],
+        "say": natural(f"{ahead} in their {last}") if len(result["proof"]) > 1 else f"{one if won else two} won their last meeting." if won != lost else "They drew their last meeting.",
+        "line": f"{one} {count(won, 'win')}, {two} {count(lost, 'win')}, {count(int(draws), 'draw')}." + (f" {note}" if note else ""),
+        "chips": [f"{one} last 5 games", f"{two} last 5 games"],
+    }
+    if len(result["proof"]) <= STRIP_GAMES:
+        made["strip"] = [{"value": r["score"], "name": f"{r['home']} v {r['away']}", "note": r["date"][:4], "hit": False} for r in result["proof"]][::-1]
+    return made
+
+
+def comparison_card(request, result, question):
+    parts, _, season = result["headline"].rpartition(" this season")
+    pair = []
+    for part in parts.split("; "):
+        name, counts = re.match(r"(.*?) \([^()]*\): (.*)", part).groups()
+        pair.append({"name": name, "value": sum(int(n) for n in re.findall(r"\d+", counts)), "counts": counts})
+    one, two = pair
+    word = STAT_WORDS.get(request.stat, request.stat)
+    if one["value"] == two["value"]:
+        say = f"{one['name']} and {two['name']} are level on {word} this season{season}"
+    else:
+        say = f"{max(pair, key=lambda p: p['value'])['name']} has more {word} this season{season}"
+    return {
+        "tab": f"{surname(one['name'])} v {surname(two['name'])}", "say": natural(say),
+        "versus": [{"name": p["name"], "value": p["value"]} for p in pair],
+        "line": " ".join(natural(f"{p['name']}: {p['counts']}") for p in pair) if request.stat == "goals_and_assists" else "",
+        "chips": [{"goals": "And assists?", "assists": "And goals?"}.get(request.stat, "Just goals?"), f"{one['name']} last 5 games", f"{two['name']} last 5 games"],
+    }
+
+
+CARDS = {
+    "player_recent_form": player_card, "player_season_stat": player_card, "team_recent_form": team_form_card,
+    "team_season_record": team_season_card, "top_players": top_card, "competition_table": table_card,
+    "head_to_head": meetings_card, "player_comparison": comparison_card,
+}
+
+
+def computed_card(template, headline, rows):
+    """A big number only when the sentence is about one number and says what it counts."""
+    say = headline.replace("n/a", "unavailable")
+    made = {"say": say if say.endswith((".", "!", "?")) else f"{say}."}
+    numbers = [(m, rows[int(m[1]) - 1][m[2]]) for m in re.finditer(r"\{(\d+)\.(\w+)\}", template)]
+    numbers = [(m, v) for m, v in numbers if isinstance(v, (int, float)) or v == "n/a"]
+    if len(numbers) == 1 and numbers[0][1] != "n/a":
+        m, value = numbers[0]
+        unit = UNIT.match(template[m.end():])
+        if unit and len(unit[1]) <= 24:
+            made.update(number=value, unit=unit[1])
+    return made

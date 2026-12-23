@@ -5,7 +5,7 @@ from psycopg import sql
 from app import db
 
 ROLE = "stats_preview"
-READABLE = ("teams", "players", "matches", "appearances", "detailed_stats", "standings", "examples", "sync_state", "asks")
+READABLE = ("teams", "players", "matches", "appearances", "detailed_stats", "standings", "examples", "sync_state", "asks", "player_seasons_ai")
 
 
 def grant(conn, schema="public"):
