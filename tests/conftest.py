@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 
-from app import db, espn
+from app import db, espn, names
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
@@ -24,3 +24,9 @@ def conn():
     yield conn
     conn.rollback()
     conn.close()
+
+
+@pytest.fixture(autouse=True)
+def fresh_names(monkeypatch):
+    """Tests add players as they go, so names are read again for each question."""
+    monkeypatch.setattr(names, "RELOAD_SECONDS", 0)

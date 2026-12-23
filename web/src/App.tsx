@@ -8,9 +8,10 @@ import { clubColour, type Name } from './clubs.ts'
 import { Cross, House, Pitch } from './drawings.tsx'
 import Loading from './Loading.tsx'
 
-/** What a follow-up is read together with. */
-type Context = { previous: object; previous_question: string; previous_sql?: string; follow_up_of?: number; chosen: Chosen }
-type Tab = { id: number; question: string; chosen: Chosen; context?: Context; answer?: Answer; request?: AbortController }
+/** What a follow-up is read together with: up to three questions, each with what the page showed for it. */
+type Context = { earlier: { question: string; headline: string }[]; follow_up_of?: number; chosen: Chosen }
+/** The context is what this tab's own follow-ups are asked in. "from" is what its question was asked in. */
+type Tab = { id: number; question: string; chosen: Chosen; from?: Context; context?: Context; answer?: Answer; request?: AbortController }
 type Example = { question: string; answer: Answer }
 
 const HOME = 0
@@ -59,7 +60,7 @@ export default function App() {
 
   const change = (id: number, changes: Partial<Tab>) => setTabs((all) => all.map((entry) => (entry.id === id ? { ...entry, ...changes } : entry)))
 
-  async function send(id: number, question: string, chosen: Chosen, context: Context | undefined, extra: object, request: AbortController) {
+  async function send(id: number, question: string, chosen: Chosen, from: Context | undefined, extra: object, request: AbortController) {
     let next: Answer
     try {
       const response = await fetch('/api/ask', {
@@ -73,29 +74,31 @@ export default function App() {
       if (request.signal.aborted) return
       next = { message: 'Could not reach the server. Please try again.' }
     }
-    change(id, { answer: next, context: contextOf(question, next, chosen) ?? context })
+    change(id, { answer: next, context: contextOf(question, next, chosen, from) })
   }
 
-  function contextOf(question: string, next: Answer, chosen: Chosen): Context | undefined {
-    return next.request && { previous: next.request, previous_question: question, previous_sql: next.sql, follow_up_of: next.question_id, chosen }
+  function contextOf(question: string, next: Answer, chosen: Chosen, from?: Context): Context | undefined {
+    if (!next.request) return from
+    const turn = { question: next.rewritten ?? question, headline: next.card?.say ?? next.headline ?? next.message ?? '' }
+    return { earlier: [...(from?.earlier ?? []), turn].slice(-3), follow_up_of: next.question_id, chosen }
   }
 
-  function ask(question: string, picked: Chosen = {}, context?: Context) {
+  function ask(question: string, picked: Chosen = {}, from?: Context) {
     const id = nextId.current++
-    const chosen = { ...context?.chosen, ...picked }
+    const chosen = { ...from?.chosen, ...picked }
     const request = new AbortController()
-    setTabs((all) => [...all, { id, question, chosen, context, request }])
+    setTabs((all) => [...all, { id, question, chosen, from, context: from, request }])
     setOpenId(id)
-    send(id, question, chosen, context, { ...context, chosen }, request)
+    send(id, question, chosen, from, { ...from, chosen }, request)
   }
 
   function choose(slot: string, option: { id: string }) {
     if (!tab?.answer) return
-    const { request: read, picks } = tab.answer
-    const chosen = { ...tab.chosen, [String(read?.[slot])]: option.id }
+    const { request: read, picks, rewritten } = tab.answer
+    const chosen = { ...tab.chosen, [String(read?.[slot] ?? slot)]: option.id }
     const request = new AbortController()
     change(tab.id, { answer: undefined, chosen, request })
-    send(tab.id, tab.question, chosen, tab.context, { request: read, picks: { ...picks, [slot]: option.id } }, request)
+    send(tab.id, tab.question, chosen, tab.from, { request: read, rewritten, picks: { ...picks, [slot]: option.id } }, request)
   }
 
   function openExample(example: Example) {
@@ -138,6 +141,7 @@ export default function App() {
         <>
           <main key={tab.id}>
             <p className="question">{tab.question}</p>
+            {answer?.rewritten && <p className="full-question">Answering: {answer.rewritten}</p>}
             {answer ? <AnswerView answer={answer} onChoose={choose} onAsk={(rephrased) => ask(rephrased)} /> : <Loading />}
           </main>
           <div className="dock">

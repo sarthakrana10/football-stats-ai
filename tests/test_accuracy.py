@@ -49,7 +49,7 @@ class ScriptedAI:
             if self.failures:
                 raise self.failures.pop(0)
         system = kwargs["system"][0]["text"]
-        pick = self.picks[asked(kwargs)[0]]
+        pick = self.picks[asked(kwargs)]
         if system == answer.COMPUTE:
             return reply(json.dumps(self.sql), USAGE)
         return reply(json.dumps(names(pick) if system == answer.FIND else pick), USAGE)
@@ -100,12 +100,12 @@ def saved():
 
 def test_a_full_run_asks_everything_three_times_and_saves_one_row(ai, capsys):
     assert accuracy.main(["--spend", "1"]) == 0
-    assert len(ai.sent) == 3 * (2 + 3)
+    assert len(ai.sent) == 3 * (1 + 2)
     [row] = saved()
     assert row["setup"] == "anthropic:claude@haiku-5.5, low effort"
     assert row["prompt_version"] == answer.PROMPT_VERSION
     assert row["passes"] == 3
-    assert float(row["cost_usd"]) == pytest.approx(15 * CALL_COST)
+    assert float(row["cost_usd"]) == pytest.approx(9 * CALL_COST)
     for answer_type in ("verified", "computed"):
         assert [row[f"{answer_type}_{k}"] for k in ("questions", "correct_pct", "wrong_pct", "bar_met")] == [1, 100, 0, True]
     assert GONE["question"] in capsys.readouterr().out
@@ -144,12 +144,12 @@ def test_it_refuses_to_run_in_ci(ai, monkeypatch):
 
 def test_a_sample_asks_fewer_questions_once_and_is_not_saved(ai):
     assert accuracy.main(["--spend", "1", "--sample", "1"]) == 0
-    assert len(ai.sent) == 2 and saved() == []
+    assert len(ai.sent) == 1 and saved() == []
 
 
 def test_the_cap_stops_the_run_before_it_is_passed_and_nothing_is_saved(ai, capsys):
     assert accuracy.main(["--spend", "0.004"]) == 1
-    assert 0 < len(ai.sent) < 15
+    assert 0 < len(ai.sent) < 9
     assert len(ai.sent) * CALL_COST <= 0.004
     assert saved() == []
     assert "not saved" in capsys.readouterr().out
@@ -164,7 +164,7 @@ def test_the_setup_is_chosen_on_the_command_line(ai):
     assert {(k["model"], k["output_config"]["effort"]) for k in ai.sent} == {("other-model", "high")}
     [row] = saved()
     assert row["setup"] == "other-model, high effort"
-    assert float(row["cost_usd"]) == pytest.approx(150 * CALL_COST)
+    assert float(row["cost_usd"]) == pytest.approx(90 * CALL_COST)
 
 
 def status_error(code):

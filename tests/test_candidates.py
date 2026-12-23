@@ -55,7 +55,7 @@ def play(conn, number, season, day, home, away, players):
 def ask(conn):
     conn.execute("savepoint test_candidates")
     app.dependency_overrides[get_conn] = lambda: conn
-    app.dependency_overrides[get_client] = lambda: StandInAI(lambda question, previous: QUESTIONS[question])
+    app.dependency_overrides[get_client] = lambda: StandInAI(lambda question: QUESTIONS[question])
     client = TestClient(app)
 
     def post(question, **extra):
@@ -209,3 +209,34 @@ def test_an_active_partial_match_does_not_beat_whole_words(ask, conn):
     body = ask("Kane")
     assert "headline" not in body
     assert [o["name"] for o in body["candidates"][0]["options"]] == ["Harry Kane", "Todd Kane", "Bo Kanelson"]
+
+
+CLUBS = {"spurs": "Tottenham Hotspur", "PSG": "Paris Saint-Germain", "Barça": "Barcelona", "man utd": "Manchester United", "Wolves": "Wolverhampton Wanderers"}
+
+
+@pytest.fixture
+def clubs(conn):
+    for i, club in enumerate([*CLUBS.values(), "Leeds United", "Manchester City", "Hull City"]):
+        play(conn, 80 + i, 2026, 11 + i, (f"c{i}", club), ("905", "Al Nassr"), [(f"q{i}", f"Player {i}", f"c{i}")])
+
+
+@pytest.mark.parametrize("nickname, club", CLUBS.items())
+def test_a_nickname_goes_straight_to_its_club(ask, clubs, nickname, club, monkeypatch):
+    monkeypatch.setitem(QUESTIONS, nickname, team(nickname))
+    body = ask(nickname)
+    assert body["headline"].startswith(f"{club}: ")
+    assert "candidates" not in body
+
+
+@pytest.mark.parametrize("word", ["united", "City"])
+def test_a_word_shared_by_several_clubs_still_shows_candidates(ask, clubs, word, monkeypatch):
+    monkeypatch.setitem(QUESTIONS, word, team(word))
+    assert len(ask(word)["candidates"][0]["options"]) >= 2
+
+
+def test_the_page_gets_the_nicknames_with_the_names(conn, ask, clubs):
+    conn.execute("refresh materialized view player_seasons_ai")
+    listed = {n[1]: n[3:] for n in TestClient(app).get("/api/names").json()}
+    assert listed["Tottenham Hotspur"] == [["spurs"]]
+    assert "man utd" in listed["Manchester United"][0]
+    assert listed["Leeds United"] == []

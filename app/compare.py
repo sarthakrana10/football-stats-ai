@@ -116,7 +116,9 @@ class StandInAI:
             "Request": {**dict.fromkeys(schema["properties"]), "query": "none"},
             "Computed": {"sql": f"select 'Trial Player' as player, 3 as goals, {season and season[1]} as season", "headline": "{1.player} has {1.goals} goals"},
             "Grade": {"reason": "Trial", "verdict": "correct"},
-        }.get(schema["title"], {"headline": "{1.player} has {1.goals} goals", "question": "Trial?"}))
+            "Headline": {"headline": "{1.player} has {1.goals} goals"},
+            "Rewritten": {"question": "Trial goals this season?"},
+        }[schema["title"]])
         usage = SimpleNamespace(input_tokens=1000, output_tokens=100, cache_read_input_tokens=0, cache_creation_input_tokens=0)
         return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], usage=usage)
 
@@ -145,13 +147,15 @@ def ask_turn(client, question, context):
 
 
 def ask_case(client, case):
-    # What the page sends with a follow-up. A version that wants other fields needs them added here.
-    context = {}
+    # What each version's page sends with a follow-up. A version ignores the fields it doesn't know, and one that wants others needs them added here.
+    context, earlier = {}, []
     for question in [*case["previous"], case["question"]]:
         given, spent = ask_turn(client, question, context)
         if given.get("request"):
-            context = {"previous": given["request"], "previous_question": question, "previous_sql": given.get("sql")}
-    shown = {k: given.get(k) for k in ("headline", "message", "error", "candidates", "coverage_note", "assumptions", "sql")}
+            shown = (given.get("card") or {}).get("say") or given.get("headline") or given["message"]
+            earlier = [*earlier, {"question": given.get("rewritten") or question, "headline": shown}][-3:]
+            context = {"earlier": earlier, "previous": given["request"], "previous_question": question, "previous_sql": given.get("sql")}
+    shown = {k: given.get(k) for k in ("rewritten", "headline", "message", "error", "candidates", "coverage_note", "assumptions", "sql")}
     rows = [{k: v for k, v in r.items() if k != "url"} for r in given.get("proof", [])]
     return {"id": case["id"], **spent, **shown, "rows": rows[:20], "row_count": len(rows)}
 

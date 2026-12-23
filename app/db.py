@@ -292,10 +292,19 @@ FOLD = fold_map()
 FOLD_FROM = "".join(FOLD)
 FOLD_TO = "".join(FOLD.values())
 ALIASES = {"jr": "junior", "sr": "senior"}
+# Club nicknames, as name_words gives them, and the one club each means. The page gets the same list with the names.
+NICKNAMES = {
+    "spurs": "Tottenham Hotspur", "man city": "Manchester City", "man utd": "Manchester United", "man united": "Manchester United", "man u": "Manchester United",
+    "wolves": "Wolverhampton Wanderers", "villa": "Aston Villa", "notts forest": "Nottingham Forest",
+    "barca": "Barcelona", "atleti": "Atlético Madrid", "atletico": "Atlético Madrid", "athletic bilbao": "Athletic Club",
+    "bayern": "Bayern Munich", "bvb": "Borussia Dortmund", "gladbach": "Borussia Mönchengladbach", "koln": "FC Cologne",
+    "inter": "Internazionale", "inter milan": "Internazionale", "milan": "AC Milan", "juve": "Juventus", "roma": "AS Roma",
+    "psg": "Paris Saint-Germain", "rennes": "Stade Rennais", "sporting lisbon": "Sporting CP", "copenhagen": "F.C. København",
+}
 
 
 def name_words(name):
-    words = re.findall(r"[^\s.]+", name.translate(str.maketrans(FOLD)).lower())
+    words = re.findall(r"[^\s.-]+", name.translate(str.maketrans(FOLD)).lower())
     return [ALIASES.get(w, w) for w in words]
 
 
@@ -356,6 +365,8 @@ def find_players(conn, name):
 
 def find_teams(conn, name):
     clause, params = name_filter("t.name", name)
+    if club := NICKNAMES.get(" ".join(name_words(name))):
+        clause, params = f"t.name = %s or not exists (select 1 from teams where name = %s) and {clause}", [club, club, *params]
     return conn.execute(
         f"""select t.id, t.name,
                    coalesce(bool_or(m.season = (select max(season) from matches)), false) as active

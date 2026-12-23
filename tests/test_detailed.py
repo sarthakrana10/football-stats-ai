@@ -41,7 +41,7 @@ def detailed(conn):
 @pytest.fixture
 def ask(conn):
     app.dependency_overrides[get_conn] = lambda: conn
-    app.dependency_overrides[get_client] = lambda: StandInAI(lambda question, previous: QUESTIONS[question])
+    app.dependency_overrides[get_client] = lambda: StandInAI(lambda question: QUESTIONS[question])
     client = TestClient(app)
     yield lambda question: client.post("/api/ask", json={"question": question}).json()
     app.dependency_overrides.clear()

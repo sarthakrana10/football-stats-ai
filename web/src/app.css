@@ -60,6 +60,7 @@ main.start { max-width: 760px; gap: 22px; padding-bottom: 14vh; }
 h1 { font-size: clamp(51px, 9vw, 82px); line-height: 1; }
 h2 { font-size: clamp(32px, 4.4vw, 46px); line-height: 1.12; overflow-wrap: anywhere; }
 .question { font-size: 19px; overflow-wrap: anywhere; }
+.full-question { margin-top: -14px; font-size: 15px; overflow-wrap: anywhere; }
 .result { display: flex; align-items: center; gap: 20px 48px; }
 .say { flex: 1; display: grid; gap: 10px; }
 .number b, .score b { display: block; font: 700 clamp(154px, 31vw, 294px)/0.8 var(--headline); font-variant-numeric: lining-nums; }

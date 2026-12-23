@@ -15,22 +15,22 @@ def asked(kwargs):
     try:
         sent = json.loads(content)
     except ValueError:
-        sent = None
-    if isinstance(sent, dict):
-        return sent["question"], sent.get("previous_request")
-    return content, None
+        return content
+    return sent["question"] if isinstance(sent, dict) else content
 
 
 def names(request):
     players = [request.get("player")]
     teams = [request.get("team")]
     (players if request.get("query") == "player_comparison" else teams).append(request.get("opponent"))
-    return {"players": [p for p in players if p], "teams": [t for t in teams if t]}
+    as_read = lambda names: [{"written": n, "usual": n} for n in names if n]
+    return {"players": as_read(players), "teams": as_read(teams)}
 
 
 class StandInAI:
-    def __init__(self, requests):
+    def __init__(self, requests, rewrites=None):
         self.requests = requests
+        self.rewrites = rewrites or {}
         self.messages = self
         self.sent = []
         self.efforts = []
@@ -39,7 +39,10 @@ class StandInAI:
         system = kwargs["system"][0]["text"]
         self.sent.append((system, kwargs["messages"][0]["content"]))
         self.efforts.append(kwargs["output_config"]["effort"])
-        request = self.requests(*asked(kwargs))
+        if system == answer.REWRITE:
+            latest = json.loads(kwargs["messages"][0]["content"])["latest"]
+            return reply(json.dumps({"question": self.rewrites.get(latest, latest)}))
+        request = self.requests(asked(kwargs))
         if system == answer.FIND:
             return reply(json.dumps(names(request)))
         if system == answer.COMPUTE:

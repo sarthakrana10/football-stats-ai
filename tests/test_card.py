@@ -36,7 +36,7 @@ def ask(conn):
     app.dependency_overrides[get_conn] = lambda: conn
 
     def post(request, /, question="Q", **extra):
-        post.ai = StandInAI(lambda *_: request)
+        post.ai = StandInAI(lambda *_: request, extra.pop("rewrites", None))
         app.dependency_overrides[get_client] = lambda: post.ai
         app.dependency_overrides[get_run_sql] = lambda: extra.pop("run_sql", None)
         return TestClient(app).post("/api/ask", json={"question": question, **{k: v for k, v in extra.items() if k != "run_sql"}}).json()
@@ -232,12 +232,13 @@ def test_a_name_picked_while_typing_is_not_asked_about_again(ask, rios):
 def test_a_picked_player_is_kept_when_the_ai_shortens_the_name(ask, rios):
     body = ask(rio(), "Rio Ray goals", chosen={"Rio Ray": "x4"})
     assert body["headline"].startswith("Rio Ray (Ajax): 1 goal")
-    assert sent_players(ask, answer.PICK) == {"Rio": ["Rio Ray (Ajax)"]}
+    assert sent_players(ask, answer.PICK) == {"Rio Ray": ["Rio Ray (Ajax)"]}
 
 
 def test_a_follow_up_keeps_the_picked_player(ask, rios):
-    body = ask({**rio(), "stat": "assists"}, "And assists?", chosen={"Rio": "x4"}, previous=rio(), previous_question="Rio goals")
+    body = ask({**rio(), "stat": "assists"}, "And assists?", chosen={"Rio": "x4"}, earlier=[{"question": "Rio goals", "headline": "Rio Ray has 1 goal"}], rewrites={"And assists?": "Rio assists"})
     assert body["headline"].startswith("Rio Ray (Ajax): ")
+    assert sent_players(ask, answer.PICK) == {"Rio": ["Rio Ray (Ajax)"]}
 
 
 def test_a_player_picked_from_candidates_beats_one_picked_while_typing(ask, rios):
@@ -255,3 +256,46 @@ def test_a_picked_id_that_does_not_match_the_name_is_ignored(ask, rios):
     body = ask(rio(), "Rio goals", chosen={"Rio": "x1"})
     assert "More than one player" in body["message"]
     assert len(sent_players(ask, answer.PICK)["Rio"]) == 2
+
+
+@pytest.fixture
+def martinez(conn, ask):
+    inter, villa = ("803", "Internazionale"), ("804", "Aston Villa")
+    play(conn, 5, 13, inter, villa, (5, 0), [("m1", "Lautaro Martínez", inter, 5, 0), ("m2", "Josef Martínez", villa, 0, 0)], season=2025)
+    play(conn, 6, 14, inter, villa, (0, 0), [("m1", "Lautaro Martínez", inter, 0, 0), ("m2", "Josef Martínez", villa, 0, 0)])
+
+
+AWAY_GOALS = {**q("none", player="Martinez"), "computed": [{"sql": "select player, goals from player_seasons_ai where season = 2026", "headline": "{1.player} has {1.goals} goals"}]}
+
+
+def martinez_goals(ask, name="Lautaro Martínez", **extra):
+    return ask(AWAY_GOALS, "Martinez away goals", run_sql=lambda sql, timeout_ms: [{"player": name, "goals": 5}], **extra)
+
+
+def test_a_computed_answer_is_told_only_about_the_clearly_better_known_player(ask, martinez):
+    body = martinez_goals(ask)
+    assert sent_players(ask, answer.COMPUTE) == {"Martinez": ["Lautaro Martínez (Internazionale)"]}
+    [group] = body["candidates"]
+    assert group["slot"] == "Martinez"
+    assert {"id": "m2", "name": "Josef Martínez", "club": "Aston Villa"} in group["options"]
+
+
+def test_picking_another_candidate_on_a_computed_answer_gives_a_new_answer_for_him(ask, martinez):
+    first = martinez_goals(ask)
+    body = martinez_goals(ask, "Josef Martínez", request=first["request"], chosen={"Martinez": "m2"}, picks={"Martinez": "m2"})
+    assert sent_players(ask, answer.COMPUTE) == {"Martinez": ["Josef Martínez (Aston Villa)"]}
+    assert body["headline"] == "Josef Martínez has 5 goals"
+    assert body["candidates"][0]["options"][0]["id"] == "m1"
+
+
+def test_players_about_as_well_known_all_reach_a_computed_answer(ask, rios):
+    computed = {**AWAY_GOALS, "player": "Rio"}
+    body = ask(computed, "Rio away goals", run_sql=lambda sql, timeout_ms: [{"player": "Rio", "goals": 1}, {"player": "Rio Ray", "goals": 1}])
+    assert len(sent_players(ask, answer.COMPUTE)["Rio"]) == 2
+    assert "candidates" not in body
+
+
+def test_two_players_with_the_same_name_are_told_apart_by_their_id(ask, conn):
+    play(conn, 7, 15, PSV, AJAX, (3, 0), [("v1", "Vitinha", PSV, 3, 0), ("v2", "Vitinha", AJAX, 0, 0)])
+    ask({**AWAY_GOALS, "player": "Vitinha"}, "Vitinha away goals", run_sql=lambda sql, timeout_ms: [{"player": "Vitinha", "goals": 1}])
+    assert sent_players(ask, answer.COMPUTE) == {"Vitinha": ["Vitinha (PSV, player_id v1)"]}

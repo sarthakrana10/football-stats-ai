@@ -11,8 +11,9 @@ from app.main import app, get_client, get_conn
 from tests.stand_in import StandInAI
 
 BLANK = {"player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None}
+# "gaols" is not a word the app knows, so the AI is asked for names too.
 QUESTIONS = {
-    "Haaland goals last 5": {**BLANK, "query": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5},
+    "Haaland gaols last 5": {**BLANK, "query": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5},
     "Most underrated player?": {**BLANK, "query": "none", "rephrasings": ["Top 10 assists", "Top 10 xA"]},
     "Nobody goals last 5": {**BLANK, "query": "player_recent_form", "player": "Nobodyatall", "stat": "goals", "games": 5},
 }
@@ -20,7 +21,7 @@ QUESTIONS = {
 
 class PricedAI(StandInAI):
     def __init__(self):
-        super().__init__(lambda question, previous: QUESTIONS[question])
+        super().__init__(lambda question: QUESTIONS[question])
         self.fail_pick = False
 
     def create(self, **kwargs):
@@ -60,10 +61,10 @@ def logged(conn):
 
 
 def test_an_answered_question_is_logged_with_its_tokens_and_cost(ask, conn):
-    body = ask("Haaland goals last 5").json()
+    body = ask("Haaland gaols last 5").json()
     [row] = logged(conn)
     assert body["question_id"] == row["id"]
-    assert row["question"] == "Haaland goals last 5"
+    assert row["question"] == "Haaland gaols last 5"
     assert row["answer_status"] == "answered"
     assert row["verdict"] is None and row["flagged"] is False and row["from_preview"] is False
     assert row["model"] == answer.MODEL
@@ -93,7 +94,7 @@ def test_a_question_with_nothing_found_is_logged_as_no_data(ask, conn):
 
 def test_a_crash_is_logged_as_errored_with_the_error(ask, conn, ai):
     ai.fail_pick = True
-    assert ask("Haaland goals last 5").status_code == 500
+    assert ask("Haaland gaols last 5").status_code == 500
     [row] = logged(conn)
     assert row["answer_status"] == "errored"
     assert row["failed_step"] == "pick"
@@ -103,13 +104,13 @@ def test_a_crash_is_logged_as_errored_with_the_error(ask, conn, ai):
 
 
 def test_a_follow_up_points_at_the_question_it_follows(ask, conn):
-    first = ask("Haaland goals last 5").json()
-    ask("Most underrated player?", previous=first["request"], follow_up_of=first["question_id"])
+    first = ask("Haaland gaols last 5").json()
+    ask("Most underrated player?", follow_up_of=first["question_id"])
     assert [r["follow_up_of"] for r in logged(conn)] == [None, first["question_id"]]
 
 
 def test_the_log_holds_nothing_that_identifies_the_visitor(ask, conn):
-    ask("Haaland goals last 5")
+    ask("Haaland gaols last 5")
     [row] = logged(conn)
     text = json.dumps(row, default=str)
     assert "203.0.113.9" not in text
@@ -119,14 +120,14 @@ def test_the_log_holds_nothing_that_identifies_the_visitor(ask, conn):
 
 def test_thumbs_down_flags_the_question_without_setting_a_verdict(ask, conn):
     ask("Most underrated player?")
-    asked = ask("Haaland goals last 5").json()["question_id"]
+    asked = ask("Haaland gaols last 5").json()["question_id"]
     response = TestClient(app).post("/api/feedback", json={"question_id": asked})
     assert response.status_code == 200
     assert [(r["flagged"], r["verdict"]) for r in logged(conn)] == [(False, None), (True, None)]
 
 
 def test_thumbs_down_on_a_question_older_than_a_day_is_refused(ask, conn):
-    asked = ask("Haaland goals last 5").json()["question_id"]
+    asked = ask("Haaland gaols last 5").json()["question_id"]
     conn.execute("update questions set asked_at = now() - interval '2 days' where id = %s", (asked,))
     assert TestClient(app).post("/api/feedback", json={"question_id": asked}).status_code == 404
     assert [r["flagged"] for r in logged(conn)] == [False]
@@ -137,7 +138,7 @@ def test_thumbs_down_on_an_unknown_question_is_refused(ask, conn):
 
 
 def test_a_second_thumbs_down_does_not_error(ask, conn):
-    asked = ask("Haaland goals last 5").json()["question_id"]
+    asked = ask("Haaland gaols last 5").json()["question_id"]
     client = TestClient(app)
     assert [client.post("/api/feedback", json={"question_id": asked}).status_code for _ in range(2)] == [200, 200]
     assert [r["flagged"] for r in logged(conn)] == [True]

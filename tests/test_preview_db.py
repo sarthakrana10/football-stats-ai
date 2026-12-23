@@ -71,7 +71,7 @@ def preview(schema):
 
 
 def test_preview_can_ask_and_its_question_is_marked(client, schema):
-    body = client.post("/api/ask", json={"question": "Haaland goals last 5"},
+    body = client.post("/api/ask", json={"question": "Haaland gaols last 5"},
                        headers={"x-forwarded-for": "203.0.113.7"}).json()
     assert body["headline"]
     with db.connect() as conn:
@@ -80,7 +80,7 @@ def test_preview_can_ask_and_its_question_is_marked(client, schema):
 
 
 def test_preview_can_flag_its_answer(client):
-    body = client.post("/api/ask", json={"question": "Haaland goals last 5"},
+    body = client.post("/api/ask", json={"question": "Haaland gaols last 5"},
                        headers={"x-forwarded-for": "203.0.113.8"}).json()
     assert client.post("/api/feedback", json={"question_id": body["question_id"]}).status_code == 200
 
@@ -92,7 +92,7 @@ def test_preview_can_read_examples_and_health(client):
 
 def test_preview_can_read_the_names_to_suggest(client):
     names = client.get("/api/names").json()
-    assert "Erling Haaland" in [name for _, name, _ in names]
+    assert "Erling Haaland" in [name for _, name, *_ in names]
 
 
 @pytest.mark.parametrize("statement", [

@@ -51,7 +51,7 @@ def without_id(body):
 def ask(conn):
     conn.execute("savepoint test_ask")
     app.dependency_overrides[get_conn] = lambda: conn
-    app.dependency_overrides[get_client] = lambda: StandInAI(lambda question, previous: QUESTIONS[question])
+    app.dependency_overrides[get_client] = lambda: StandInAI(lambda question: QUESTIONS[question])
     client = TestClient(app)
 
     def post(question, ip="203.0.113.7", **extra):
@@ -348,7 +348,7 @@ def test_ai_client_goes_to_runware_with_the_runware_key(monkeypatch):
     assert client.auth_headers == {"Authorization": "Bearer rw-test-key"}
 
 
-def test_both_ai_calls_use_the_runware_haiku_model_and_a_cached_prompt(conn):
+def test_every_ai_call_uses_the_runware_haiku_model_and_a_cached_prompt(conn):
     models = []
     systems = []
 
@@ -360,9 +360,9 @@ def test_both_ai_calls_use_the_runware_haiku_model_and_a_cached_prompt(conn):
 
     conn.execute("savepoint models")
     app.dependency_overrides[get_conn] = lambda: conn
-    app.dependency_overrides[get_client] = lambda: RecordingAI(lambda question, previous: QUESTIONS[question])
+    app.dependency_overrides[get_client] = lambda: RecordingAI(lambda question: QUESTIONS["Haaland goals last 5"])
     try:
-        TestClient(app).post("/api/ask", json={"question": "Haaland goals last 5"}, headers={"x-forwarded-for": "203.0.113.9"})
+        TestClient(app).post("/api/ask", json={"question": "Haaland gaols last 5"}, headers={"x-forwarded-for": "203.0.113.9"})
     finally:
         app.dependency_overrides.clear()
         conn.execute("rollback to savepoint models")

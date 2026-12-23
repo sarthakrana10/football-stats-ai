@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import answer, db, espn
-from app.check_ai import CASES, interpret_case
+from app.check_ai import CASES
 from app.main import app, get_client, get_conn, get_run_sql
 from tests.stand_in import StandInAI
 
@@ -49,14 +49,11 @@ EXPECTED = {
     "Arsenal vs Leeds United head to head": "Arsenal and Leeds United have not met in the covered competitions over the last five seasons.",
     "Compare Haaland and Foden in goals and assists": "Erling Haaland (Manchester City): 5 goals and 0 assists; Phil Foden (Manchester City): 0 goals and 0 assists this season",
     "Who will win the league?": answer.COULDNT_VERIFY,
-    "And assists?": "Erling Haaland (Manchester City): 0 assists in his last 5 games",
-    "Compare him with Foden": "Erling Haaland (Manchester City): 5 goals; Phil Foden (Manchester City): 0 goals this season",
-    "And his assists?": "Erling Haaland (Manchester City): 0 assists this season (0 Premier League, 0 Champions League)",
 }
 
 
-def expected_request(question, previous):
-    return next(e for q, p, e in CASES if q == question and p == previous)
+def expected_request(question):
+    return next(e for q, e in CASES if q == question)
 
 
 @pytest.fixture
@@ -76,22 +73,19 @@ def ask(conn, monkeypatch):
     app.dependency_overrides[get_run_sql] = lambda: lambda sql, timeout_ms: []
     client = TestClient(app)
 
-    def post(question, previous=None, on=None):
+    def post(question, on=None):
         if on:
             today["value"] = on
-        body = {"question": question}
-        if previous:
-            body["previous"] = previous
-        return client.post("/api/ask", json=body).json()
+        return client.post("/api/ask", json={"question": question}).json()
 
     yield post
     app.dependency_overrides.clear()
     conn.execute("rollback to savepoint test_question_set")
 
 
-@pytest.mark.parametrize("question,previous,expected", CASES, ids=[q for q, _, _ in CASES])
-def test_question_is_answered_from_the_data(ask, question, previous, expected):
-    body = ask(question, previous)
+@pytest.mark.parametrize("question,expected", CASES, ids=[q for q, _ in CASES])
+def test_question_is_answered_from_the_data(ask, question, expected):
+    body = ask(question)
     shown = body.get("headline") or body["message"]
     assert shown == EXPECTED[question]
     if expected["query"] != "none" and ("message" not in body or "candidates" in body):
@@ -105,10 +99,9 @@ def test_question_is_answered_from_the_data(ask, question, previous, expected):
 
 def test_there_are_about_thirty_questions_covering_every_type():
     assert 30 <= len(CASES) <= 40
-    assert {e["query"] for _, _, e in CASES} == {
+    assert {e["query"] for _, e in CASES} == {
         *answer.VERIFIED, "none",
     }
-    assert any(p for _, p, _ in CASES)
 
 
 def test_the_season_switches_over_with_the_first_match_of_the_new_season(ask, conn):
@@ -123,5 +116,5 @@ def test_the_season_switches_over_with_the_first_match_of_the_new_season(ask, co
 
 
 def test_the_live_check_sends_each_question_the_way_the_page_does(conn):
-    for question, previous, expected in CASES:
-        assert interpret_case(conn, StandInAI(expected_request), question, previous).model_dump() == expected
+    for question, expected in CASES:
+        assert answer.interpret(conn, question, StandInAI(expected_request)).model_dump() == expected

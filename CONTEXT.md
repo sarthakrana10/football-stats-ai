@@ -65,7 +65,7 @@ An Answer produced by a query the AI wrote for this question, because no Verifie
 _Avoid_: Best effort, fallback, guess
 
 **Follow-up**:
-A question that only makes sense with the one before it ("And assists?", "Compare him with Saka"). It is read together with the previous question, its structured request and, after a Computed Answer, its query, along with any players or teams the visitor picked, and nothing else. Nothing is kept once the page is closed.
+A question that only makes sense with the ones before it ("And assists?", "Compare him with Saka"). It is rewritten as a full question from the last three questions and their headlines, and then answered like any other. The page shows the full question above the Answer. Players and teams the visitor picked stay picked. Nothing is kept once the page is closed.
 _Avoid_: Context, conversation, thread
 
 **Example question**:
@@ -129,8 +129,12 @@ A player with at least one Appearance in the current season.
 _Avoid_: Current player, playing
 
 **Candidates**:
-The players or teams whose names match what the user typed, drawn only from those with a match in the Covered seasons. For players, a Candidate whose name has the typed word whole ("Saka") comes before one that only contains it ("Wan-Bissaka"). The app answers for a Candidate at least twice as well known as the next, or for the only Active player, and names him in the Answer. Otherwise it shows the Candidates and lets the user pick. How well known a player is comes from his games, goals and assists in the Covered seasons, with the current season counted three times. For teams, only the Active rule applies.
+The players or teams whose names match what the user typed, drawn only from those with a match in the Covered seasons. For players, a Candidate whose name has the typed word whole ("Saka") comes before one that only contains it ("Wan-Bissaka"). The app answers for a Candidate at least twice as well known as the next, or for the only Active player, and names him in the Answer. Otherwise it shows the Candidates and lets the user pick. How well known a player is comes from his games, goals and assists in the Covered seasons, with the current season counted three times. For teams, only the Active rule applies. A Computed Answer makes the same choice for a player and offers the others too, but if there is no clear choice it covers all of them instead of asking.
 _Avoid_: Matches, results
+
+**Nickname**:
+A short or everyday name that means one club, such as "Spurs", "PSG" or "Wolves". It goes straight to that club, without Candidates. A word several clubs share ("United", "City") is not a Nickname.
+_Avoid_: Alias, abbreviation
 
 **Suggestions**:
 The players and teams listed under the ask box while a visitor types, best known first. Picking one fixes who the question is about, so the app doesn't guess or ask.

@@ -92,7 +92,7 @@ def ask(schema):
 
         def post(question, *sqls, headline="Done", pick=NONE, repair="", **extra):
             ai.sent.clear()
-            ai.requests = lambda q, previous: {**pick, "computed": [{"sql": s, "headline": headline} for s in sqls], "repair": repair}
+            ai.requests = lambda q: {**pick, "computed": [{"sql": s, "headline": headline} for s in sqls], "repair": repair}
             post.conn = conn
             conn.execute("delete from asks")
             return TestClient(app).post("/api/ask", json={"question": question, **extra}, headers={"x-forwarded-for": "203.0.113.30"}).json()
@@ -325,13 +325,6 @@ def test_the_season_before_last_is_the_current_one_minus_two(ask, words):
     rejected(ask, f"Star's goals {words}", sql.format(2025), "season 2024", pick=pick, headline=f"{{1.goals}} {words}")
 
 
-def test_a_follow_up_keeps_the_previous_season(ask):
-    previous = {"previous_question": "Star's assists last season"}
-    accepted(ask, "And goals?", GOALS.format("season = 2025"), **previous)
-    rejected(ask, "And goals?", GOALS.format("season = 2026"), "about season 2025", **previous)
-    accepted(ask, "And this season?", GOALS.format("season = 2026"), **previous)
-
-
 def test_a_date_window_needs_no_season(ask):
     accepted(ask, "Star's goals", "select sum(goals) as goals from player_matches_ai where player = 'Star' and match_date >= '2026-08-01'")
 
@@ -374,12 +367,6 @@ def test_an_everyday_word_is_labelled_with_the_stat_that_ran(ask, question, sql,
 
 def test_a_word_the_question_defines_itself_gets_no_label(ask):
     assert accepted(ask, "Best finishers by goals per 90", PER90)["assumptions"] == ["Season: 2026/27", "Qualified: 450 to 480+ min (30 per squad game)"]
-
-
-def test_a_follow_up_keeps_the_everyday_word_only_while_its_stat_runs(ask):
-    previous = {"previous_question": "Who is the best finisher?"}
-    assert "Best finisher = goals per shot" in accepted(ask, "And the top 10?", PER_SHOT, **previous)["assumptions"]
-    assert accepted(ask, "And most goals?", TOTALS, **previous)["assumptions"] == ["Season: 2026/27"]
 
 
 @pytest.mark.parametrize("pick", [
@@ -520,7 +507,6 @@ def test_a_season_total_is_not_split_by_competition_unasked(ask):
     rejected(ask, "Star's goals this season", split, "add up every competition")
     rejected(ask, "Star's goals by season", "select season, competition, sum(goals) as goals from player_seasons_ai where player = 'Star' group by season, competition", "add up every competition")
     accepted(ask, "Star's goals this season in each competition", split)
-    accepted(ask, "And goals?", split, previous_question="Star's assists by competition")
 
 
 @pytest.mark.parametrize("pick", [
@@ -615,7 +601,7 @@ def test_a_headline_fault_keeps_the_query_and_shows_the_ai_the_rows(ask):
     assert sent["seasons"] == ["2026/27"]
     assert sorted(sent["rows"], key=lambda r: r["player"]) == [{"player": "Twin One", "goals": 5}, {"player": "Twin Two", "goals": 5}]
     trace = ask.conn.execute("select trace from questions where id = %s", (body["question_id"],)).fetchone()["trace"]
-    assert [c["step"] for c in trace["calls"]] == ["find", "pick", "compute", "repair"]
+    assert [c["step"] for c in trace["calls"]] == ["pick", "compute", "repair"]
     assert {"ms", "input_tokens", "output_tokens", "cost_usd"} <= set(trace["calls"][-1])
     assert trace["sql"] == TWINS.format("")
 

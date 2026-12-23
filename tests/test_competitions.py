@@ -43,7 +43,7 @@ def ask(conn, monkeypatch):
     today = {"value": date(2026, 12, 12)}
     monkeypatch.setattr(answer, "today", lambda: today["value"])
     app.dependency_overrides[get_conn] = lambda: conn
-    app.dependency_overrides[get_client] = lambda: StandInAI(lambda question, previous: QUESTIONS[question])
+    app.dependency_overrides[get_client] = lambda: StandInAI(lambda question: QUESTIONS[question])
     client = TestClient(app)
 
     def post(question, on=None):

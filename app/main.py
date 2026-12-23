@@ -20,12 +20,12 @@ from app import ai_db, db, rules
 from app.db import DETAILED_FROM_SEASON
 from app.sync import COMPETITIONS
 from app.answer import (
-    COMPUTE, FIND, FIX, MODEL, NO_PENALTIES, OUT_OF_TIME, PROMPT_VERSION, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, another_way,
-    build_answer, chosen_picks, computed_answer, interpret,
+    COMPUTE, COULDNT_VERIFY, FIND, FIX, MODEL, NO_PENALTIES, OUT_OF_TIME, PROMPT_VERSION, REWRITE, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, another_way,
+    build_answer, chosen_picks, computed_answer, in_full, interpret, with_candidates,
 )
 
 MAX_QUESTION = 300
-MAX_PREVIOUS_SQL = 2000
+MAX_EARLIER = 3
 QUESTION_SECONDS = 20
 CALL_SECONDS = 15
 SQL_SECONDS = 10
@@ -36,15 +36,19 @@ DATABASE_LIMIT_BYTES = 500 * 1024 * 1024
 app = FastAPI()
 
 
+class Turn(BaseModel):
+    question: str
+    headline: str
+
+
 class Ask(BaseModel):
     question: str = Field(min_length=1)
+    earlier: list[Turn] = []
+    rewritten: str | None = None
     request: AnswerRequest | None = None
     picks: dict[str, str] | None = None
     chosen: dict[str, str] | None = None
-    previous: AnswerRequest | None = None
     follow_up_of: int | None = None
-    previous_question: str | None = None
-    previous_sql: str | None = None
 
 
 class Feedback(BaseModel):
@@ -107,7 +111,7 @@ class RecordingAI:
             pool.shutdown(wait=False)
 
     def create(self, **kwargs):
-        self.step = {FIND: "find", COMPUTE: "compute", FIX: "repair"}.get(kwargs["system"][0]["text"], "pick")
+        self.step = {REWRITE: "rewrite", FIND: "find", COMPUTE: "compute", FIX: "repair"}.get(kwargs["system"][0]["text"], "pick")
         started = datetime.now(timezone.utc)
         try:
             response = self.call(**kwargs)
@@ -140,6 +144,8 @@ class RecordingAI:
 def answer_status(request, answer):
     if "headline" in answer:
         return "answered"
+    if request is None:
+        return "couldn't verify"
     if answer.get("answer_type") == "computed":
         return "couldn't verify"
     return "declined" if request.query == "none" else "no data"
@@ -149,8 +155,8 @@ def ms_since(started):
     return round((datetime.now(timezone.utc) - started).total_seconds() * 1000)
 
 
-def log_question(conn, body, ai, started, status, step=None, request=None, shown=None, error=None, sql=()):
-    calls = ai.calls
+def log_question(conn, body, ai, started, status, state, step=None, shown=None, error=None):
+    calls, request = ai.calls, state["request"]
     shown = shown and {k: v for k, v in shown.items() if k not in ("request", "question_id")}
     if shown and "proof" in shown:
         shown["proof"] = shown["proof"][:20]
@@ -171,7 +177,7 @@ def log_question(conn, body, ai, started, status, step=None, request=None, shown
             "time_taken_ms": ms_since(started),
             "prompt_version": PROMPT_VERSION,
             "from_preview": os.environ.get("VERCEL_ENV") == "preview",
-            "trace": {"calls": calls, "request": request and request.model_dump(), "sql": ";\n\n".join(sql) or None, "error": error, "answer": shown},
+            "trace": {"calls": calls, "request": request and request.model_dump(), "rewritten": state["rewritten"], "sql": ";\n\n".join(state["sql"]) or None, "error": error, "answer": shown},
         })
 
 
@@ -226,12 +232,15 @@ def examples(conn=Depends(get_conn)):
 @app.get("/api/names")
 def names(response: Response, conn=Depends(get_conn)):
     response.headers["cache-control"] = "public, s-maxage=3600"
-    return [[r["id"], r["name"], r["club"]] for r in db.names(conn)]
+    nicknames = {}
+    for nickname, club in db.NICKNAMES.items():
+        nicknames.setdefault(club, []).append(nickname)
+    return [[r["id"], r["name"], r["club"], *([nicknames[r["name"]]] if not r["club"] and r["name"] in nicknames else [])] for r in db.names(conn)]
 
 
 @app.post("/api/ask")
 def ask(body: Ask, http: Request, arrived_at=Depends(arrived), conn=Depends(get_conn), client=Depends(get_client), run_sql=Depends(get_run_sql)):
-    if len(body.question) > MAX_QUESTION:
+    if max(len(body.question), len(body.rewritten or "")) > MAX_QUESTION:
         return {"message": f"That question is too long. Please keep it to {MAX_QUESTION} characters or fewer."}
     with conn.transaction():
         limited = db.record_question(conn, visitor_id(http))
@@ -239,21 +248,21 @@ def ask(body: Ask, http: Request, arrived_at=Depends(arrived), conn=Depends(get_
         return {"message": limit_message(*limited)}
     started = datetime.now(timezone.utc)
     ai = RecordingAI(client, arrived_at, conn)
-    state = {"step": None, "request": None, "sql": []}
+    state = {"step": None, "request": None, "rewritten": None, "sql": []}
     try:
         with conn.transaction():
             answer = respond(body, conn, ai, state, run_sql)
     except (OutOfTime, psycopg.errors.QueryCanceled) as e:
-        answer = {"message": OUT_OF_TIME, **({"answer_type": "computed"} if state["step"] == "compute" else {})}
-        step = "answer" if state["step"] == "answer" else ai.step
-        answer["question_id"] = log_question(conn, body, ai, started, "couldn't verify", step, state["request"], answer, error=repr(e), sql=state["sql"])
+        answer = {"message": OUT_OF_TIME, **({"answer_type": "computed"} if state["step"] == "compute" else {}), **shown_rewrite(state)}
+        step = "answer" if state["step"] == "answer" else ai.step or "find"
+        answer["question_id"] = log_question(conn, body, ai, started, "couldn't verify", state, step, answer, error=repr(e))
         return answer
     except Exception as e:
-        log_question(conn, body, ai, started, "errored", state["step"] or ai.step, state["request"], error=repr(e), sql=state["sql"])
+        log_question(conn, body, ai, started, "errored", state, state["step"] or ai.step, error=repr(e))
         raise
     status = answer_status(state["request"], answer)
     step = ai.step if status == "couldn't verify" else None
-    answer["question_id"] = log_question(conn, body, ai, started, status, step, state["request"], answer, sql=state["sql"])
+    answer["question_id"] = log_question(conn, body, ai, started, status, state, step, answer)
     return answer
 
 
@@ -402,7 +411,23 @@ def limit_statements(conn, seconds):
     conn.execute("select set_config('statement_timeout', %s, true)", (str(math.ceil(1000 * seconds)),))
 
 
+def full_question(body, ai):
+    """The question every later step answers: a Follow-up is rewritten with the turns before it, which come from the visitor's browser."""
+    if body.rewritten:
+        return body.rewritten
+    earlier = [{"question": t.question, "headline": t.headline[:MAX_QUESTION]} for t in body.earlier if t.question.strip() and len(t.question) <= MAX_QUESTION]
+    return in_full(ai, body.question, earlier[-MAX_EARLIER:]) if earlier else body.question
+
+
+def shown_rewrite(state):
+    return {"rewritten": state["rewritten"]} if state.get("rewritten") else {}
+
+
 def respond(body, conn, ai, state, run_sql):
+    return {**answer_question(body, conn, ai, state, run_sql), **shown_rewrite(state)}
+
+
+def answer_question(body, conn, ai, state, run_sql):
     def timed(sql):
         try:
             return run_sql(sql, math.ceil(1000 * min(SQL_SECONDS, ai.left())))
@@ -411,33 +436,32 @@ def respond(body, conn, ai, state, run_sql):
             raise
 
     limit_statements(conn, ai.left())
-    previous = body.previous
-    if previous and len(previous.model_dump_json()) > MAX_QUESTION:
-        previous = None
-    if rules.asks_penalties(body.question):
+    question = body.question
+    if not rules.asks_penalties(question):
+        question = full_question(body, ai)
+        if not 0 < len(question.strip()) <= MAX_QUESTION:
+            return {"message": COULDNT_VERIFY}
+        if question != body.question:
+            state["rewritten"] = question
+    if rules.asks_penalties(question):
         state["request"] = AnswerRequest(query="none", **dict.fromkeys(("player", "team", "opponent", "stat", "games", "competition", "limit")))
         return {"message": NO_PENALTIES}
-    request = state["request"] = body.request or interpret(conn, body.question, ai, previous, body.chosen)
+    given = body.request if body.request and body.request.query != "none" else None
+    request = state["request"] = given or interpret(conn, question, ai, body.chosen)
     state["step"] = "answer"
-    if not body.request and another_way(conn, request, body.question):
+    if not given and another_way(conn, request, question):
         request = state["request"] = request.model_copy(update={"query": "none", "rephrasings": None})
     if request.query == "none" and len(request.rephrasings or []) < 2:
         state["step"] = "compute"
-        follow_up = {}
-        if previous and previous.query != "none":
-            follow_up["request"] = previous.model_dump()
-        if body.previous_question and len(body.previous_question) <= MAX_QUESTION:
-            follow_up["question"] = body.previous_question
-            if body.previous_sql and len(body.previous_sql) <= MAX_PREVIOUS_SQL:
-                follow_up["sql"] = body.previous_sql
-        answer = computed_answer(conn, body.question, ai, lambda sql: state["sql"].append(sql) or timed(sql), timed, follow_up, request._found)
+        answer = computed_answer(conn, question, ai, lambda sql: state["sql"].append(sql) or timed(sql), timed, request._found)
+        with_candidates(answer, request._others)
     else:
         picks = {**chosen_picks(conn, request, body.chosen), **(body.picks or {})}
-        answer = build_answer(conn, request, picks, body.question)
+        answer = build_answer(conn, request, picks, question)
+        if "candidates" in answer:
+            answer["picks"] = picks
     if "message" not in answer or "candidates" in answer:
         answer["request"] = request.model_dump()
-    if "candidates" in answer:
-        answer["picks"] = picks
     if "message" in answer:
         return answer
     answer["source"] = "ESPN"

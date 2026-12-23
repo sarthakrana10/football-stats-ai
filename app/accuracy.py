@@ -18,7 +18,7 @@ PASSES = 3
 WORKERS = 4
 EFFORTS = ("low", "medium", "high")
 WAITS = (2, 10, 30)
-CALLS = {"verified": 2, "computed": 3.3}
+CALLS = {"verified": 1, "computed": 2.3}
 OUTPUT_TOKENS = 400
 BLANKS = dict.fromkeys(set(answer.Request.model_fields) - {"query"})
 BAR = {"verified": (0.95, 0), "computed": (0.85, 0.03)}
@@ -239,8 +239,8 @@ def expected_cost(ai, cases, passes):
     def call(prompt):
         return ai.cost(input=(len(prompt) + 400) / 4, output=OUTPUT_TOKENS)
 
-    base = call(answer.FIND) + call(answer.PICK)
-    each = {"verified": base, "computed": base + (CALLS["computed"] - 2) * call(answer.COMPUTE)}
+    base = call(answer.PICK)
+    each = {"verified": base, "computed": base + (CALLS["computed"] - 1) * call(answer.COMPUTE)}
     return passes * sum(each[c["answer_type"]] for c in cases), round(passes * sum(CALLS[c["answer_type"]] for c in cases))
 
 

@@ -32,6 +32,7 @@ export type Answer = {
   candidates?: Group[]
   rephrasings?: string[]
   request?: Record<string, unknown>
+  rewritten?: string
   picks?: Record<string, string>
   question_id?: number
 }
