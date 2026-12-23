@@ -1,0 +1,208 @@
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import answer, db
+from app.main import app, get_client, get_conn, get_run_sql
+from tests.stand_in import StandInAI
+
+BLANK = {"player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None}
+PSV, AJAX = ("801", "PSV"), ("802", "Ajax")
+
+
+def q(query, **blanks):
+    return {**BLANK, "query": query, **blanks}
+
+
+def play(conn, number, day, home, away, score, players, competition="eng.1", season=2026):
+    match = {
+        "id": f"8{number}", "competition": competition, "season": season, "kickoff": f"{season}-11-{day:02}T15:00Z",
+        "home_team_id": home[0], "away_team_id": away[0], "home_score": score[0], "away_score": score[1],
+        "home_shootout": None, "away_shootout": None,
+    }
+    db.save_match(conn, match, [home, away], [
+        {"player_id": pid, "player_name": name, "team_id": team[0], "started": True, "stats": {"totalGoals": goals, "goalAssists": assists}}
+        for pid, name, team, goals, assists in players
+    ])
+
+
+@pytest.fixture
+def ask(conn):
+    conn.execute("savepoint test_card")
+    play(conn, 1, 1, PSV, AJAX, (3, 1), [("x1", "Ann Bee", PSV, 2, 1), ("x2", "Cy Dee", AJAX, 1, 0)])
+    play(conn, 2, 5, AJAX, PSV, (0, 0), [("x1", "Ann Bee", PSV, 0, 0), ("x2", "Cy Dee", AJAX, 0, 0)])
+    play(conn, 3, 9, PSV, AJAX, (1, 2), [("x1", "Ann Bee", PSV, 1, 0), ("x2", "Cy Dee", AJAX, 0, 2)], "esp.1")
+    app.dependency_overrides[get_conn] = lambda: conn
+
+    def post(request, /, question="Q", **extra):
+        post.ai = StandInAI(lambda *_: request)
+        app.dependency_overrides[get_client] = lambda: post.ai
+        app.dependency_overrides[get_run_sql] = lambda: extra.pop("run_sql", None)
+        return TestClient(app).post("/api/ask", json={"question": question, **{k: v for k, v in extra.items() if k != "run_sql"}}).json()
+
+    yield post
+    app.dependency_overrides.clear()
+    conn.execute("rollback to savepoint test_card")
+
+
+def test_a_player_season_card_has_one_big_number_and_the_split(ask):
+    card = ask(q("player_season_stat", player="Ann Bee", stat="goals"))["card"]
+    assert (card["number"], card["unit"], card["tab"]) == (3, "goals", "Bee goals")
+    assert card["say"] == "Ann Bee has 3 goals this season."
+    assert card["line"] == "In 3 games. 2 in the Premier League, 1 in La Liga."
+
+
+def test_a_recent_form_card_shows_each_game_oldest_first(ask):
+    card = ask(q("player_recent_form", player="Cy Dee", stat="goals_and_assists", games=3))["card"]
+    assert (card["number"], card["unit"]) == (3, "goals and assists")
+    assert card["say"] == "Cy Dee has 1 goal and 2 assists in his last 3 games."
+    assert [(g["value"], g["name"], g["note"], g["hit"]) for g in card["strip"]] == [
+        (1, "PSV", "1-3", True), (0, "PSV", "0-0", False), (2, "PSV", "2-1", True),
+    ]
+
+
+def test_zero_and_one_read_naturally(ask):
+    assert ask(q("player_recent_form", player="Cy Dee", stat="goals", games=1))["card"]["say"] == "Cy Dee has no goals in his last game."
+
+
+def test_a_stat_we_do_not_have_shows_no_number(ask):
+    card = ask(q("player_season_stat", player="Ann Bee", stat="xg"))["card"]
+    assert "number" not in card
+    assert card["say"] == "Ann Bee's xG isn't available this season."
+
+
+def test_a_missing_value_is_never_shown_as_a_code(ask, conn):
+    db.save_detailed(conn, "83", {"x1": {"expectedGoals": 0.5}})
+    season = ask(q("player_season_stat", player="Ann Bee", stat="xg"))["card"]
+    assert "n/a" not in json.dumps(season)
+    recent = ask(q("player_recent_form", player="Ann Bee", stat="xg", games=3))["card"]
+    assert [(g["value"], g["note"]) for g in recent["strip"]][0] == ("–", "3-1, isn't available")
+    assert "n/a" not in json.dumps(recent)
+
+
+def test_an_empty_table_says_it_is_not_available(ask, conn):
+    db.save_standings(conn, "esp.1", {"season": 2026, "groups": []})
+    assert ask(q("competition_table", competition="esp.1"))["message"] == "No table for La Liga has been loaded yet."
+
+
+def test_team_cards(ask):
+    form = ask(q("team_recent_form", team="PSV", games=3))["card"]
+    assert (form["number"], form["unit"], form["tab"]) == (1, "win", "PSV")
+    assert form["say"] == "PSV have 1 win, 1 draw and 1 loss in their last 3 matches."
+    assert [g["value"] for g in form["strip"]] == ["Won", "Drew", "Lost"]
+    record = ask(q("team_season_record", team="PSV"))["card"]
+    assert record["say"] == "PSV have 1 win, 1 draw and 1 loss this season."
+    assert record["line"] == "4 goals for and 3 against, 1 clean sheet."
+    sheets = ask(q("team_season_record", team="PSV"), "How many clean sheets have PSV kept?")["card"]
+    assert (sheets["number"], sheets["unit"], sheets["say"]) == (1, "clean sheet", "PSV have kept 1 clean sheet this season.")
+
+
+def test_comparison_and_head_to_head_cards_put_two_numbers_side_by_side(ask):
+    card = ask(q("player_comparison", player="Ann Bee", opponent="Cy Dee", stat="goals"))["card"]
+    assert card["versus"] == [{"name": "Ann Bee", "value": 3}, {"name": "Cy Dee", "value": 1}]
+    assert card["say"] == "Ann Bee has more goals this season."
+    level = ask(q("player_comparison", player="Ann Bee", opponent="Cy Dee", stat="goals_and_assists"))["card"]
+    assert [v["value"] for v in level["versus"]] == [4, 3]
+    assert level["line"] == "Ann Bee: 3 goals and 1 assist. Cy Dee: 1 goal and 2 assists."
+    meetings = ask(q("head_to_head", team="PSV", opponent="Ajax", games=3))["card"]
+    assert meetings["versus"] == [{"name": "PSV", "value": 1}, {"name": "Ajax", "value": 1}]
+    assert meetings["say"] == "PSV and Ajax are level in their last 3 meetings."
+    assert [g["value"] for g in meetings["strip"]] == ["3-1", "0-0", "1-2"]
+
+
+def test_one_meeting_and_one_competition_read_naturally(ask):
+    pair = ask(q("player_comparison", player="Ann Bee", opponent="Cy Dee", stat="goals", competition="esp.1"))["card"]
+    assert pair["say"] == "Ann Bee has more goals this season in La Liga."
+    assert ask(q("head_to_head", team="PSV", opponent="Ajax", games=1))["card"]["say"] == "Ajax won their last meeting."
+    assert ask(q("player_season_stat", player="Ann Bee", stat="goals", competition="esp.1"))["card"]["say"] == "Ann Bee has 1 goal this season in La Liga."
+
+
+def test_top_players_card_names_the_leader(ask):
+    card = ask(q("top_players", stat="goals", competition="esp.1", limit=5))["card"]
+    assert (card["number"], card["unit"], card["say"]) == (1, "goal", "Ann Bee leads La Liga with 1 goal this season.")
+    assert card["bars"] == [{"name": "Ann Bee", "value": 1}]
+
+
+def test_a_computed_answer_gets_a_big_number_only_when_it_has_one(ask):
+    computed = {**q("none"), "computed": [{"sql": "select player, goals from player_seasons_ai where season = 2026", "headline": "Ann Bee has {1.goals} goals against Ajax"}]}
+    card = ask(computed, "Ann Bee goals against Ajax this season", run_sql=lambda sql: [{"player": "Ann Bee", "goals": 3}])["card"]
+    assert (card["number"], card["unit"], card["say"]) == (3, "goals", "Ann Bee has 3 goals against Ajax.")
+
+
+def test_a_computed_answer_about_two_numbers_has_no_big_number(ask):
+    computed = {**q("none"), "computed": [{"sql": "select player, goals, assists from player_seasons_ai where season = 2026", "headline": "Ann Bee has {1.goals} goals and {1.assists} assists"}]}
+    card = ask(computed, "Ann Bee goals and assists this season", run_sql=lambda sql: [{"player": "Ann Bee", "goals": 3, "assists": 2}])["card"]
+    assert card == {"say": "Ann Bee has 3 goals and 2 assists."}
+
+
+@pytest.mark.parametrize("headline, number, unit", [
+    ("Ann Bee ranks {1.n} in La Liga", None, None),
+    ("Ann Bee scored {1.n} against Ajax", None, None),
+    ("Ann Bee had {1.n} shots on target against Ajax", 3, "shots on target"),
+])
+def test_a_big_number_needs_a_unit_that_says_what_it_counts(ask, headline, number, unit):
+    computed = {**q("none"), "computed": [{"sql": "select player, goals as n from player_seasons_ai where season = 2026", "headline": headline}]}
+    card = ask(computed, "Ann Bee against Ajax this season", run_sql=lambda sql: [{"player": "Ann Bee", "n": 3}])["card"]
+    assert (card.get("number"), card.get("unit")) == (number, unit)
+
+
+def test_stored_examples_have_cards(ask, conn):
+    answer.compute_examples(conn)
+    assert all(e["answer"]["card"]["say"] for e in db.examples(conn))
+
+
+def test_names_lists_players_and_teams_most_famous_first(ask, conn):
+    conn.execute("refresh materialized view player_seasons_ai")
+    response = TestClient(app).get("/api/names")
+    assert "s-maxage" in response.headers["cache-control"]
+    names = response.json()
+    assert ["x1", "Ann Bee", "PSV"] in names and ["801", "PSV", None] in names
+    assert names.index(["x1", "Ann Bee", "PSV"]) < names.index(["801", "PSV", None])
+
+
+@pytest.fixture
+def rios(conn, ask):
+    play(conn, 4, 12, PSV, AJAX, (1, 0), [("x3", "Rio", PSV, 1, 0), ("x4", "Rio Ray", AJAX, 1, 0)], "esp.1")
+
+
+def sent_players(ask, system):
+    return next(json.loads(content) for name, content in ask.ai.sent if name == system)["found"]["players"]
+
+
+def rio(name="Rio", query="player_season_stat"):
+    return q(query, player=name, stat="goals")
+
+
+def test_a_name_picked_while_typing_is_not_asked_about_again(ask, rios):
+    assert "More than one player" in ask(rio(), "Rio goals")["message"]
+    body = ask(rio(), "Rio goals", chosen={"Rio": "x3"})
+    assert body["headline"].startswith("Rio (PSV): 1 goal")
+
+
+def test_a_picked_player_is_kept_when_the_ai_shortens_the_name(ask, rios):
+    body = ask(rio(), "Rio Ray goals", chosen={"Rio Ray": "x4"})
+    assert body["headline"].startswith("Rio Ray (Ajax): 1 goal")
+    assert sent_players(ask, answer.PICK) == {"Rio": ["Rio Ray (Ajax)"]}
+
+
+def test_a_follow_up_keeps_the_picked_player(ask, rios):
+    body = ask({**rio(), "stat": "assists"}, "And assists?", chosen={"Rio": "x4"}, previous=rio(), previous_question="Rio goals")
+    assert body["headline"].startswith("Rio Ray (Ajax): ")
+
+
+def test_a_player_picked_from_candidates_beats_one_picked_while_typing(ask, rios):
+    body = ask(rio(), "Rio goals", request=rio(), chosen={"Rio": "x4"}, picks={"player": "x3"})
+    assert body["headline"].startswith("Rio (PSV): ")
+
+
+def test_a_computed_answer_is_told_only_about_the_picked_player(ask, rios):
+    computed = {**rio(query="none"), "computed": [{"sql": "select player, goals from player_seasons_ai where season = 2026", "headline": "{1.player} has {1.goals} goals"}]}
+    ask(computed, "Rio away goals", chosen={"Rio": "x4"}, run_sql=lambda sql: [{"player": "Rio Ray", "goals": 1}])
+    assert sent_players(ask, answer.COMPUTE) == {"Rio": ["Rio Ray (Ajax)"]}
+
+
+def test_a_picked_id_that_does_not_match_the_name_is_ignored(ask, rios):
+    body = ask(rio(), "Rio goals", chosen={"Rio": "x1"})
+    assert "More than one player" in body["message"]
+    assert len(sent_players(ask, answer.PICK)["Rio"]) == 2

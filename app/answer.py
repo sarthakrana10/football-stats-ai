@@ -12,6 +12,7 @@ import psycopg
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from app import db, rules, sql_checks
+from app.card import STAT_WORDS, card, computed_card, names_list
 from app.rules import season_name, season_names
 
 MODEL = "anthropic:claude@haiku-5.5"
@@ -225,6 +226,7 @@ def computed_answer(conn, question, client, run_sql, probe, follow_up=None, foun
                 headline = PLACEHOLDER.sub(lambda m: str(rows[int(m[1]) - 1][m[2]]), reply.headline)
                 rows = [{k: v for k, v in r.items() if k != "player_id" or "player" not in r} for r in rows]
                 result = {"headline": headline, "proof": sql_checks.trimmed(rows) if note else rows, "answer_type": "computed", "read_as": sql_read_as(reply.sql), "sql": reply.sql}
+                result["card"] = computed_card(reply.headline, headline, rows)
                 if note:
                     result["cutoff_note"] = note
                 result["assumptions"] = computed_assumptions(reply.sql, question, previous, seasons, current, note)
@@ -369,15 +371,29 @@ def ask_ai(client, system, content, schema, effort="low"):
     return schema.model_validate_json(text)
 
 
-def interpret(conn, question, client=None, previous=None):
+def only_picked(found, name, chosen):
+    """The matches the visitor picked while typing, or every match if none of them was picked."""
+    chosen = chosen or {}
+    # The AI may write part of the picked name, so any picked id among the matches counts.
+    return [c for c in found if c["id"] == chosen.get(name)] or [c for c in found if c["id"] in chosen.values()] or found
+
+
+def chosen_picks(conn, request, chosen):
+    find = db.find_teams if request.query in TEAM_QUERIES else db.find_players
+    named = {slot: getattr(request, slot) for slot in ("player", "opponent", "team") if chosen and getattr(request, slot)}
+    matches = {slot: only_picked(find(conn, name), name, chosen) for slot, name in named.items()}
+    return {slot: found[0]["id"] for slot, found in matches.items() if len(found) == 1}
+
+
+def interpret(conn, question, client=None, previous=None, chosen=None):
     client = client or ai_client()
     sent = {"question": question}
     if previous and previous.query != "none":
         sent["previous_request"] = previous.model_dump()
     names = ask_ai(client, FIND, json.dumps(sent) if len(sent) > 1 else question, Names)
     sent["found"] = {
-        "players": {n: [player_label(c) for c in db.find_players(conn, n)[:5]] for n in names.players[:4]},
-        "teams": {n: [c["name"] for c in db.find_teams(conn, n)[:5]] for n in names.teams[:4]},
+        "players": {n: [player_label(c) for c in only_picked(db.find_players(conn, n), n, chosen)[:5]] for n in names.players[:4]},
+        "teams": {n: [c["name"] for c in only_picked(db.find_teams(conn, n), n, chosen)[:5]] for n in names.teams[:4]},
     }
     request = ask_ai(client, PICK, json.dumps(sent), Request)
     written = {name: k for names in sent["found"].values() for k, records in names.items() for r in records for name in (r, r.split(" (")[0]) if name not in names}
@@ -386,13 +402,37 @@ def interpret(conn, question, client=None, previous=None):
     return request
 
 
+CLEARLY_AHEAD = 2
+
+
+def best_known_first(found, name):
+    """Players with every typed word whole in their name come before partial matches."""
+    words = set(db.name_words(name))
+    whole = lambda c: words <= set(re.split(r"[\s-]+", " ".join(db.name_words(c["name"]))))
+    return sorted(((whole(c), c) for c in found), key=lambda w: (not w[0], -w[1]["fame"]))
+
+
+def likely_players(ranked):
+    """The player a partial name most likely means, or the Active ones when two are about as well known."""
+    first, *rest = best = [c for whole, c in ranked if whole == ranked[0][0]]
+    if not rest or first["fame"] >= CLEARLY_AHEAD * rest[0]["fame"]:
+        return [first]
+    return [c for c in best if c["active"]]
+
+
 def choose(conn, kind, name, picks, slot):
     find = db.find_players if kind == "player" else db.find_teams
     found = find(conn, name)
     if not found:
         return None, [], {"message": f'No {kind} called "{name}" has played in the covered competitions over the last five seasons.'}
     pick = (picks or {}).get(slot)
-    chosen = [c for c in found if c["id"] == pick] or (found if len(found) == 1 else [c for c in found if c["active"]])
+    if kind == "player":
+        ranked = best_known_first(found, name)
+        likely = likely_players(ranked)
+        found = [c for _, c in ranked]
+    else:
+        likely = found if len(found) == 1 else [c for c in found if c["active"]]
+    chosen = [c for c in found if c["id"] == pick] or likely
     options = lambda rows: [{k: c[k] for k in ("id", "name", "club") if k in c} for c in rows[:20]]
     if len(chosen) != 1:
         message = f'More than one {kind} matches "{name}". Pick the one you meant.'
@@ -412,7 +452,6 @@ def player_label(player):
 
 
 DEFAULT_STAT = {"player_recent_form": "goals_and_assists", "player_comparison": "goals_and_assists"}
-STAT_WORDS = {"goals_and_assists": "goals and assists", "xg": "xG", "xa": "xA", "chances_created": "chances created", "shots_on_target": "shots on target"}
 TEAM_QUERIES = ("team_recent_form", "team_season_record", "head_to_head")
 
 
@@ -456,6 +495,7 @@ def build_answer(conn, request, picks=None, question=""):
         result["read_as"] = read_as(conn, request, picks)
         result["assumptions"] = verified_assumptions(request, question, result.get("season"))
         result["summary"] = summary(request, result["proof"])
+        result["card"] = card(request, result, question)
     return result
 
 
@@ -483,10 +523,6 @@ def summary(request, proof):
     rows = [{k: v for k, v in r.items() if k != "url"} for r in proof]
     text = summary_text(request, rows) if rows else None
     return text if text and numbers_in(text) <= numbers_in(json.dumps(rows, ensure_ascii=False)) else None
-
-
-def names_list(names):
-    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def summary_text(request, rows):
@@ -887,7 +923,7 @@ def competition_table(conn, request):
         return {"message": "Please name a competition, for example \"Show me the Premier League table\"."}
     name = COMPETITIONS[request.competition]
     table = db.standings(conn, request.competition)
-    if not table:
+    if not table or not any(g["rows"] for g in table["groups"]):
         return {"message": f"No table for {name} has been loaded yet."}
     groups = table["groups"]
     deductions = any(r["stats"].get("deductions") for g in groups for r in g["rows"])

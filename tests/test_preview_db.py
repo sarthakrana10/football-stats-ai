@@ -29,6 +29,7 @@ def schema():
         db.create_tables(conn)
         for f in FIXTURES.glob("*.json"):
             db.save_match(conn, *espn.parse_match(json.loads(f.read_text())))
+        db.refresh_ai_views(conn)
         db.mark_synced(conn)
         db.save_examples(conn, [("Haaland goals last 5", {"headline": "5"})])
         conn.commit()
@@ -87,6 +88,11 @@ def test_preview_can_flag_its_answer(client):
 def test_preview_can_read_examples_and_health(client):
     assert client.get("/api/examples").json()[0]["question"] == "Haaland goals last 5"
     assert client.get("/api/health").json() == {"status": "ok"}
+
+
+def test_preview_can_read_the_names_to_suggest(client):
+    names = client.get("/api/names").json()
+    assert "Erling Haaland" in [name for _, name, _ in names]
 
 
 @pytest.mark.parametrize("statement", [

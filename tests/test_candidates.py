@@ -156,3 +156,56 @@ def test_head_to_head_offers_alternatives_for_each_team(ask, conn):
     body = ask("Town v Rovers")
     assert body["headline"].startswith("Ipswich Town 0 wins, Bristol Rovers 1 win")
     assert {g["slot"] for g in body["candidates"]} == {"team", "opponent"}
+
+
+def career(conn, number, player, games, season=2026):
+    for i in range(games):
+        play(conn, f"{number}{i:02}", season, 10 + i, ("905", "Al Nassr"), ("906", "Al Hilal"), [(*player, "905")])
+
+
+def test_a_player_at_least_twice_as_well_known_is_answered(ask, conn):
+    career(conn, 60, ("p1", "Ronaldo Lima"), 4)
+    career(conn, 61, ("p2", "Aaron Ronaldo"), 2)
+    body = ask("Ronaldo")
+    assert body["headline"].startswith("Ronaldo Lima (Al Nassr): ")
+    assert [o["name"] for o in body["candidates"][0]["options"]] == ["Aaron Ronaldo"]
+
+
+def test_players_about_as_well_known_are_asked_about_most_famous_first(ask, conn):
+    career(conn, 62, ("p1", "Ronaldo Lima"), 3)
+    career(conn, 63, ("p2", "Aaron Ronaldo"), 2)
+    body = ask("Ronaldo")
+    assert "headline" not in body
+    assert [o["name"] for o in body["candidates"][0]["options"]] == ["Ronaldo Lima", "Aaron Ronaldo"]
+
+
+def test_a_whole_word_beats_part_of_a_longer_name(ask, conn):
+    career(conn, 64, ("p1", "Harry Kane"), 1)
+    career(conn, 65, ("p2", "Bo Kanelson"), 3)
+    assert ask("Kane")["headline"].startswith("Harry Kane (Al Nassr): ")
+
+
+def test_candidates_are_listed_whole_words_first_then_best_known(ask, conn):
+    career(conn, 66, ("p1", "Bo Kanelson"), 5)
+    career(conn, 67, ("p2", "Harry Kane"), 2)
+    career(conn, 68, ("p3", "Todd Kane"), 3)
+    body = ask("Kane")
+    assert "headline" not in body
+    assert [o["name"] for o in body["candidates"][0]["options"]] == ["Todd Kane", "Harry Kane", "Bo Kanelson"]
+
+
+def test_a_better_known_player_who_left_is_listed_first(ask, conn):
+    career(conn, 71, ("p1", "Ronaldo Lima"), 12, 2024)
+    career(conn, 72, ("p2", "Aaron Ronaldo"), 3)
+    career(conn, 73, ("p3", "Bo Ronaldo"), 3)
+    body = ask("Ronaldo")
+    assert [o["name"] for o in body["candidates"][0]["options"]][0] == "Ronaldo Lima"
+
+
+def test_an_active_partial_match_does_not_beat_whole_words(ask, conn):
+    career(conn, 74, ("p1", "Harry Kane"), 3, 2024)
+    career(conn, 75, ("p2", "Todd Kane"), 3, 2024)
+    career(conn, 76, ("p3", "Bo Kanelson"), 1)
+    body = ask("Kane")
+    assert "headline" not in body
+    assert [o["name"] for o in body["candidates"][0]["options"]] == ["Harry Kane", "Todd Kane", "Bo Kanelson"]

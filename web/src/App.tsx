@@ -1,228 +1,157 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import '@fontsource-variable/sofia-sans/wght.css'
+import '@fontsource-variable/sofia-sans-extra-condensed/wght.css'
+import './app.css'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import AnswerView, { type Answer } from './AnswerView.tsx'
+import AskBox, { type Chosen } from './AskBox.tsx'
+import { clubColour, type Name } from './clubs.ts'
+import { Cross, House, Pitch } from './drawings.tsx'
+import Loading from './Loading.tsx'
 
-type Row = Record<string, string | number>
-
-type Option = { id: string; name: string; club?: string }
-type Group = { slot: string; options: Option[] }
-
-type Answer = {
-  message?: string
-  headline?: string
-  proof?: Row[]
-  summary?: string | null
-  answer_type?: string
-  read_as?: string
-  sql?: string
-  assumptions?: string[]
-  coverage_note?: string
-  cutoff_note?: string
-  season?: string
-  source?: string
-  data_as_of?: string | null
-  candidates?: Group[]
-  rephrasings?: string[]
-  request?: Record<string, unknown>
-  picks?: Record<string, string>
-  question_id?: number
-}
-
+/** What a follow-up is read together with. */
+type Context = { previous: object; previous_question: string; previous_sql?: string; follow_up_of?: number; chosen: Chosen }
+type Tab = { id: number; question: string; chosen: Chosen; context?: Context; answer?: Answer; request?: AbortController }
 type Example = { question: string; answer: Answer }
 
-function columns(proof: Row[] = []) {
-  return Object.keys(proof[0] ?? {}).filter((key) => key !== 'url')
-}
+const HOME = 0
+const canHover = matchMedia('(hover: hover)').matches
 
-function top(proof: Row[] = []) {
-  return proof.filter((row, i) => (typeof row.rank === 'number' ? row.rank <= 10 : i < 10))
-}
-
-function linked(row: Row) {
-  return row.url && Object.keys(row).find((key) => typeof row[key] === 'string')
+function clubFor(answer: Answer | undefined, names: Name[]) {
+  if (!answer || answer.message) return null
+  const ahead = answer.card?.versus?.reduce((a, b) => (b.value > a.value ? b : a)).name
+  const first = answer.proof?.[0]
+  const who = ahead ?? first?.player
+  const named = answer.headline?.match(/\(([^()]+)\):/)?.[1]
+  const team = first?.team ?? answer.request?.team
+  const headline = answer.headline ?? ''
+  const find = (name: unknown) => names.find((entry) => entry[1] === name)
+  const known = find(who) ?? (!named && !team ? names.find((entry) => entry[2] && headline.includes(entry[1])) : undefined)
+  const teamNamed = names.filter((entry) => !entry[2] && headline.includes(entry[1])).sort((a, b) => headline.indexOf(a[1]) - headline.indexOf(b[1]))[0]
+  return (known && (known[2] ?? known[1])) ?? named ?? find(team)?.[1] ?? teamNamed?.[1] ?? null
 }
 
 export default function App() {
-  const [question, setQuestion] = useState('')
-  const [answer, setAnswer] = useState<Answer | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [tabs, setTabs] = useState<Tab[]>([])
+  const [openId, setOpenId] = useState(HOME)
   const [examples, setExamples] = useState<Example[]>([])
-  const [showAll, setShowAll] = useState(false)
-  const [changing, setChanging] = useState(false)
-  const [previous, setPrevious] = useState<object>()
-  const [followUpOf, setFollowUpOf] = useState<number>()
-  const [flagged, setFlagged] = useState<number>()
+  const [names, setNames] = useState<Name[]>([])
+  const nextId = useRef(1)
+  const page = useRef<HTMLDivElement>(null)
+
+  const tab = tabs.find((entry) => entry.id === openId)
+  const answer = tab?.answer
+  const { colour, darkText } = clubColour(clubFor(answer, names))
 
   useEffect(() => {
-    fetch('/api/examples')
-      .then((response) => (response.ok ? response.json() : []))
-      .then(setExamples)
-      .catch(() => {})
+    const load = (path: string) => fetch(path).then((response) => (response.ok ? response.json() : []))
+    load('/api/examples').then(setExamples).catch(() => {})
+    load('/api/names').then(setNames).catch(() => {})
   }, [])
 
-  function ask(event: FormEvent) {
-    event.preventDefault()
-    send({ question, ...previous, follow_up_of: previous && followUpOf })
-  }
+  useEffect(() => {
+    scrollTo(0, 0)
+    page.current?.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest', inline: 'start' })
+    if (canHover) page.current?.querySelector<HTMLInputElement>('.ask input')?.focus({ preventScroll: true })
+  }, [openId, answer])
 
-  function flag(id: number) {
-    fetch('/api/feedback', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question_id: id }),
-    }).then((res) => { if (res.ok) setFlagged(id) }).catch(() => {})
-  }
+  const change = (id: number, changes: Partial<Tab>) => setTabs((all) => all.map((entry) => (entry.id === id ? { ...entry, ...changes } : entry)))
 
-  function choose(slot: string, id: string) {
-    send({ question, request: answer?.request, picks: { ...answer?.picks, [slot]: id } })
-  }
-
-  async function send(body: { question: string; [key: string]: unknown }) {
-    setLoading(true)
-    setChanging(false)
-    setShowAll(false)
+  async function send(id: number, question: string, chosen: Chosen, context: Context | undefined, extra: object, request: AbortController) {
+    let next: Answer
     try {
       const response = await fetch('/api/ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ question, chosen, ...extra }),
+        signal: request.signal,
       })
-      const next: Answer = response.ok ? await response.json() : { message: 'Something went wrong. Please try again.' }
-      if (next.request) {
-        setPrevious({ previous: next.request, previous_question: body.question, previous_sql: next.sql })
-        setFollowUpOf(next.question_id)
-      }
-      setAnswer(next)
+      next = response.ok ? await response.json() : { message: 'Something went wrong. Please try again.' }
     } catch {
-      setAnswer({ message: 'Could not reach the server. Please try again.' })
+      if (request.signal.aborted) return
+      next = { message: 'Could not reach the server. Please try again.' }
     }
-    setLoading(false)
+    change(id, { answer: next, context: contextOf(question, next, chosen) ?? context })
   }
 
-  function candidateLists(groups: Group[]) {
-    return groups.map((group) => (
-      <ul className="examples" key={group.slot}>
-        {group.options.map((option) => (
-          <li key={option.id}>
-            <button type="button" disabled={loading} onClick={() => choose(group.slot, option.id)}>
-              {option.club ? `${option.name} (${option.club})` : option.name}
-            </button>
-          </li>
-        ))}
-      </ul>
-    ))
+  function contextOf(question: string, next: Answer, chosen: Chosen): Context | undefined {
+    return next.request && { previous: next.request, previous_question: question, previous_sql: next.sql, follow_up_of: next.question_id, chosen }
   }
 
-  const proof = answer?.proof ?? []
-  const short = answer?.cutoff_note && proof.length > 10 && !showAll ? top(proof) : proof
-  const rows = short.length ? short : proof
+  function ask(question: string, picked: Chosen = {}, context?: Context) {
+    const id = nextId.current++
+    const chosen = { ...context?.chosen, ...picked }
+    const request = new AbortController()
+    setTabs((all) => [...all, { id, question, chosen, context, request }])
+    setOpenId(id)
+    send(id, question, chosen, context, { ...context, chosen }, request)
+  }
+
+  function choose(slot: string, option: { id: string }) {
+    if (!tab?.answer) return
+    const { request: read, picks } = tab.answer
+    const chosen = { ...tab.chosen, [String(read?.[slot])]: option.id }
+    const request = new AbortController()
+    change(tab.id, { answer: undefined, chosen, request })
+    send(tab.id, tab.question, chosen, tab.context, { request: read, picks: { ...picks, [slot]: option.id } }, request)
+  }
+
+  function openExample(example: Example) {
+    const id = nextId.current++
+    setTabs((all) => [...all, { id, question: example.question, chosen: {}, answer: example.answer, context: contextOf(example.question, example.answer, {}) }])
+    setOpenId(id)
+  }
+
+  function close(id: number) {
+    const at = tabs.findIndex((entry) => entry.id === id)
+    tabs[at].request?.abort()
+    const rest = tabs.filter((entry) => entry.id !== id)
+    setTabs(rest)
+    if (id === openId) setOpenId((rest[at] ?? rest.at(-1))?.id ?? HOME)
+  }
+
+  const chips = answer?.card?.chips ?? []
 
   return (
-    <main>
-      <h1>Soccer Stats AI</h1>
-      <form onSubmit={ask}>
-        <label htmlFor="question">Ask a football stats question</label>
-        <div className="ask">
-          <input
-            id="question"
-            value={question}
-            maxLength={300}
-            placeholder="Haaland's goals in his last 5 games"
-            onChange={(event) => {
-              setQuestion(event.target.value)
-              setAnswer((current) => current && { ...current, candidates: undefined })
-            }}
-          />
-          <button disabled={loading || !question.trim()}>{loading ? 'Working…' : 'Ask'}</button>
-        </div>
-        <p className="source">Questions are saved for 90 days to improve answers.</p>
-      </form>
-
-      {examples.length > 0 && (
-        <section aria-label="Example questions">
-          <p>Example questions</p>
-          <ul className="examples">
-            {examples.map((example) => (
-              <li key={example.question}>
-                <button type="button" disabled={loading} onClick={() => {
-                  setPrevious({ previous: example.answer.request, previous_question: example.question, previous_sql: example.answer.sql })
-                  setFollowUpOf(undefined)
-                  setAnswer(example.answer)
-                }}>{example.question}</button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <p className="visually-hidden" aria-live="polite">{answer?.message ?? answer?.headline ?? ''}</p>
-      {answer?.message && <p className="message">{answer.message}</p>}
-      {answer?.message && answer.candidates && candidateLists(answer.candidates)}
-      {answer?.rephrasings && (
-        <ul className="examples">
-          {answer.rephrasings.map((rephrasing) => (
-            <li key={rephrasing}>
-              <button type="button" disabled={loading} onClick={() => {
-                setQuestion(rephrasing)
-                setPrevious(undefined)
-                send({ question: rephrasing })
-              }}>{rephrasing}</button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {answer?.headline && (
-        <article>
-          <h2>{answer.headline}</h2>
-          {answer.coverage_note && <p className="source">{answer.coverage_note}</p>}
-          {answer.read_as && <p className="source">{answer.answer_type === 'verified' && <strong>Verified. </strong>}{answer.answer_type === 'computed' && <strong>Computed. </strong>}Read as: {answer.read_as}</p>}
-          {answer.assumptions && answer.assumptions.length > 0 && (
-            <ul className="examples" aria-label="Assumptions">
-              {answer.assumptions.map((label) => <li key={label} className="source">{label}</li>)}
-            </ul>
-          )}
-          {answer.sql && <details><summary>Query</summary><pre className="table-scroll"><code>{answer.sql}</code></pre></details>}
-          <div className="table-scroll" role="region" aria-label="Proof table" tabIndex={0}>
-            <table>
-              <thead>
-                <tr>
-                  {columns(answer.proof).map((key) => (
-                    <th key={key}>{key[0].toUpperCase() + key.slice(1)}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row, i) => (
-                  <tr key={i}>
-                    {columns(answer.proof).map((key) => (
-                      <td key={key}>
-                        {key === linked(row) ? (
-                          <a href={String(row.url)} target="_blank" rel="noreferrer">{row[key]}</a>
-                        ) : (
-                          row[key]
-                        )}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+    <div className="site" ref={page} data-ink={darkText ? 'dark' : undefined} style={{ '--club': colour } as CSSProperties}>
+      <Pitch />
+      <header>
+        <button type="button" className="home" aria-label="Soccer Stats, home" title="Go to the home page" aria-current={tab ? undefined : 'page'} onClick={() => setOpenId(HOME)}>
+          <House />Soccer Stats
+        </button>
+        <nav aria-label="Your questions">
+          {tabs.map((entry) => {
+            const label = entry.answer?.card?.tab ?? entry.question
+            return (
+              <span className="tab" key={entry.id} aria-current={entry.id === openId}>
+                <button type="button" title={entry.question} onClick={() => setOpenId(entry.id)}><span>{label}</span></button>
+                <button type="button" className="close" title="Close" aria-label={`Close ${label}`} onClick={() => close(entry.id)}><Cross /></button>
+              </span>
+            )
+          })}
+        </nav>
+      </header>
+      <p className="visually-hidden" aria-live="polite">{answer && (answer.message ?? answer.card?.say ?? answer.headline)}</p>
+      {tab ? (
+        <>
+          <main key={tab.id}>
+            <p className="question">{tab.question}</p>
+            {answer ? <AnswerView answer={answer} onChoose={choose} onAsk={(rephrased) => ask(rephrased)} /> : <Loading />}
+          </main>
+          <div className="dock">
+            {chips.length > 0 && <div className="chips">{chips.map((chip) => <button type="button" key={chip} onClick={() => ask(chip, {}, tab.context)}>{chip}</button>)}</div>}
+            <AskBox key={tab.id} names={names} opensUp working={!answer} onAsk={(question, picked) => ask(question, picked, tab.context)} placeholder={!answer || tab.context ? 'Ask a follow-up' : 'Ask another question'} />
           </div>
-          {rows.length < proof.length && <button type="button" className="link" onClick={() => setShowAll(true)}>Show all {proof.length}</button>}
-          {answer.cutoff_note && <p className="source">{answer.cutoff_note}</p>}
-          {answer.summary && <p>{answer.summary}</p>}
-          {answer.candidates && (
-            <>
-              <button type="button" className="link" disabled={loading} onClick={() => setChanging(!changing)}>Not who you meant?</button>
-              {changing && candidateLists(answer.candidates)}
-            </>
-          )}
-          {answer.question_id && (flagged === answer.question_id ? (
-            <p className="source">Thanks, this answer is flagged for review.</p>
-          ) : (
-            <button type="button" className="link" onClick={() => flag(answer.question_id!)}>👎 Wrong answer?</button>
-          ))}
-          <p className="source">{answer.season && `Season ${answer.season}. `}Source: {answer.source}. {answer.data_as_of && `Data as of ${new Date(answer.data_as_of).toLocaleString()}. `}{answer.proof?.[0]?.url && 'Links open the page on ESPN.'}</p>
-        </article>
+        </>
+      ) : (
+        <main className="start">
+          <h1>Ask for any football stat</h1>
+          <AskBox key="home" names={names} onAsk={ask} placeholder="Ask about a player or team" />
+          <div className="chips">
+            {examples.map((example) => <button type="button" key={example.question} onClick={() => openExample(example)}>{example.question}</button>)}
+          </div>
+          <p className="foot">Questions are saved for 90 days to improve answers.</p>
+        </main>
       )}
-    </main>
+    </div>
   )
 }
