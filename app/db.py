@@ -411,7 +411,7 @@ def recent_team_matches(conn, team_id, n):
     ).fetchall()
 
 
-def team_season_record(conn, team_id):
+def team_season_record(conn, team_id, competition=None):
     return conn.execute(
         """select m.competition,
                   count(*)::int as played,
@@ -426,9 +426,10 @@ def team_season_record(conn, team_id):
                                       case when m.home_team_id = %(team)s then m.away_score else m.home_score end as ga) s
            where %(team)s in (m.home_team_id, m.away_team_id)
              and m.season = (select max(season) from matches)
+             and (%(competition)s::text is null or m.competition = %(competition)s)
            group by m.competition
            order by m.competition""",
-        {"team": team_id},
+        {"team": team_id, "competition": competition},
     ).fetchall()
 
 

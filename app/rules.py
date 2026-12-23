@@ -21,6 +21,15 @@ MANY_SEASONS = re.compile(r"\b(?:seasons|(?:by|each|every|per) season|career|eve
 SEASON = r"(?:20\d\d[/-](?:20)?\d\d|\d\d/\d\d)\b"
 SEASON_RANGE = re.compile(rf"\b(?:since|from|between|before|after|until) (?:the |start of |beginning of |seasons? )*{SEASON}|{SEASON} (?:up )?(?:to|through|until|-|–) ", re.I)
 
+SEASON_WORDS = re.compile(r"\b(?:the )?(season before last(?: season)?|(?:two|2) seasons ago|last season|this season)\b", re.I)
+SHOOTOUT = re.compile(r"\bshoot-?outs?\b", re.I)
+PENALTY = re.compile(r"(?<!\bon )(?<!\bby )(?<!\bafter )(?<!\bto )(?<!\bvia )\b(?:penalt(?:y|ies)|pens)\b(?! (?:area|box))", re.I)
+
+
+def asks_penalties(question):
+    """Penalties scored, taken, missed or won, but not a match decided on penalties."""
+    return bool(PENALTY.search(question)) and not SHOOTOUT.search(question)
+
 
 def everyday_word(text):
     found = EVERYDAY.search(text)
@@ -40,6 +49,11 @@ def season_name(season):
     return f"{season}/{(season + 1) % 100:02d}"
 
 
+def meant_season(words, current):
+    words = words.lower()
+    return current - (2 if "before" in words or "ago" in words else 1 if "last" in words else 0)
+
+
 def season_names(seasons):
     return ", ".join(season_name(s) for s in sorted(seasons))
 
@@ -56,8 +70,7 @@ def asked_seasons(question, previous, current):
     for text in (question, previous):
         asked = {int(y) for y in re.findall(r"\b(20\d\d)[/-](?:20)?\d\d\b", text)}
         asked |= {2000 + int(a) for a, b in re.findall(r"(?<![\d/-])(\d\d)/(\d\d)\b(?![/-])", text) if int(b) == int(a) + 1}
-        asked |= {current - 1} if re.search(r"\blast season\b", text, re.I) else set()
-        asked |= {current} if re.search(r"\bthis season\b", text, re.I) else set()
+        asked |= {meant_season(w, current) for w in SEASON_WORDS.findall(text)}
         if SEASON_RANGE.search(text):
             return None
         if asked:

@@ -21,6 +21,7 @@ SCHEMA = {view: dict.fromkeys(columns, "text") for view, columns in {
     SEASONS: [*LABELS - {"match_id", "match_date", "at_home", "opponent", "started"}, *GAMES, *db.MATCH_STATS, *RATES, *db.QUALIFIED]}.items()}
 UNITS = {"minutes": "min", "shots": "shots", "shots_on_target": "shots on target"}
 MAX_ROWS = 20
+NAME_ALL_TIED = 5
 TOP_N = re.compile(r"^(?:show me |who are )?(?:the )?top (\d+)\b(?! (?:leagues|teams|clubs))(?!.*\b(?:each|every|(?:by|per) (?:season|league|competition|team|club))\b)", re.I)
 SUPERLATIVE = re.compile(r"\b(?:most|best|highest|top|fewest|least|lowest|worst|longest|shortest|biggest|largest|greatest)\b(?! recent)", re.I)
 WHO_MOST = re.compile(r"^(?:who|which player)\b.*\b(?:most|best|highest|fewest|lowest|worst)\b(?! recent)", re.I)
@@ -217,18 +218,16 @@ def team_problem(query):
     return None
 
 
-def row_problems(query, raw, names, headline, question):
+def ranked_column(query, names):
     key = query.lead(query.outer.expression.args.get("order"), query.outer)
-    column = next((name for name, e in zip(names, query.shown) if key and e == key[1]), "rank" if "rank" in names else None)
+    return key, next((name for name, e in zip(names, query.shown) if key and e == key[1]), "rank" if "rank" in names else None)
+
+
+def row_problems(query, raw, names, question):
+    key, column = ranked_column(query, names)
     if any(e.args.get("desc") and raw[0].get(e.this.name, 0) is None for e in (query.outer.expression.args.get("order") or exp.Order(expressions=[])).expressions):
         yield "The first row has no value for the number it is ranked by. Leave out rows where it is null."
         return
-    split = any(w.args.get("partition_by") for e in query.shown for w in e.find_all(exp.Window))
-    if column and not split and len(raw) > 1 and raw[0][column] == raw[1][column] and SUPERLATIVE.search(question) \
-            and "{1." in headline and "{2." not in headline and not re.search(r"\b(?:tied|joint|level|shares?)\b", headline, re.I):
-        yield "Several rows tie for first, but the headline names only one. Name them, or say it is tied."
-    if len(raw) > 1 and re.search(r"\bthe only\b", headline, re.I):
-        yield "The headline says the only one, but the query returned several rows."
     if top := TOP_N.search(question):
         n = int(top[1])
         if (query.limit() or n) < n or len(raw) > n and (not key or column and raw[n - 1][column] != raw[-1][column]):
@@ -251,7 +250,24 @@ def row_problems(query, raw, names, headline, question):
             break
 
 
-def check_query(sql, raw, headline, seasons, question, previous, current, covered, probe, every_season=False):
+def leaves_out_a_tie(sql, raw, headline, question):
+    """Whether the headline names some of the rows tied for first but not all. When many are tied, saying so is enough."""
+    try:
+        query = Query(sql)
+    except SqlglotError:
+        return False
+    column = ranked_column(query, list(raw[0]))[1]
+    split = any(w.args.get("partition_by") for e in query.shown for w in e.find_all(exp.Window))
+    if not column or split or not SUPERLATIVE.search(question):
+        return False
+    who = next((c for c in ("player", "team") if c in raw[0]), None)
+    tied = [i for i, r in enumerate(raw, 1) if r[column] == raw[0][column]]
+    named = [i for i in tied if f"{{{i}." in headline or who and str(raw[i - 1][who]) in headline]
+    says_so = len(tied) > NAME_ALL_TIED and re.search(r"\b(?:tied|joint|level|shares?)\b", headline, re.I)
+    return bool(named) and len(named) < len(tied) and not says_so
+
+
+def check_query(sql, raw, seasons, question, previous, current, covered, probe, every_season=False):
     problems = [] if every_season else [season_problem(sql, seasons, question, previous, current, covered)]
     try:
         query = Query(sql)
@@ -261,7 +277,7 @@ def check_query(sql, raw, headline, seasons, question, previous, current, covere
             problems.append("The question names no competition, so add up every competition with group by player_id, player, and leave out the competition column.")
         if not rankings:
             problems.append(team_problem(query))
-        problems += [*rate_problems(query, rankings, names, question), *row_problems(query, raw, names, headline, question)]
+        problems += [*rate_problems(query, rankings, names, question), *row_problems(query, raw, names, question)]
         note = None if any(problems) else cutoff_note(query, rankings, probe)
         tied = query.with_ties()
     except SqlglotError:

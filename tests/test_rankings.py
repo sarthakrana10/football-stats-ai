@@ -88,16 +88,17 @@ def ask(schema):
         conn.execute(f"set search_path to {schema}")
         app.dependency_overrides[get_conn] = lambda: conn
         app.dependency_overrides[get_client] = lambda: ai
-        app.dependency_overrides[get_run_sql] = lambda: lambda sql: ai_db.run(ai_conn, sql, schema=schema)
+        app.dependency_overrides[get_run_sql] = lambda: lambda sql, timeout_ms: ai_db.run(ai_conn, sql, schema=schema, timeout_ms=timeout_ms)
 
-        def post(question, *sqls, headline="Done", pick=NONE, **extra):
+        def post(question, *sqls, headline="Done", pick=NONE, repair="", **extra):
             ai.sent.clear()
-            ai.requests = lambda q, previous: {**pick, "computed": [{"sql": s, "headline": headline} for s in sqls]}
+            ai.requests = lambda q, previous: {**pick, "computed": [{"sql": s, "headline": headline} for s in sqls], "repair": repair}
             post.conn = conn
             conn.execute("delete from asks")
             return TestClient(app).post("/api/ask", json={"question": question, **extra}, headers={"x-forwarded-for": "203.0.113.30"}).json()
 
         post.problems = lambda: [json.loads(c).get("problem") for s, c in ai.sent if s == answer.COMPUTE][1:]
+        post.repairs = lambda: [json.loads(c) for s, c in ai.sent if s == answer.FIX]
         yield post
         app.dependency_overrides.clear()
         conn.rollback()
@@ -108,9 +109,15 @@ def rejected(ask, question, sql, problem, **extra):
     assert problem in ask.problems()[0]
 
 
+def headline_rejected(ask, question, sql, **extra):
+    """The headline is at fault, so the query is kept, and one that is still wrong after the repair is never shown."""
+    assert ask(question, sql, **extra).get("message") == answer.COULDNT_VERIFY
+    assert (ask.problems(), len(ask.repairs())) == ([], 1)
+
+
 def accepted(ask, question, sql, **extra):
     body = ask(question, sql, **extra)
-    assert ask.problems() == []
+    assert (ask.problems(), ask.repairs()) == ([], [])
     return body
 
 
@@ -281,6 +288,8 @@ GOALS = "select player, sum(goals) as goals from player_seasons_ai where player 
     ("Star's goals", "season = 2025"),
     ("Star's goals", "true"),
     ("Star's goals last season", "season = 2026"),
+    ("Star's goals the season before last", "season = 2025"),
+    ("Star's goals two seasons ago", "season = 2025"),
     ("Star's goals in 2025/26", "season = 2026"),
     ("Star's goals this season compared with last season", "season = 2026"),
 ])
@@ -291,6 +300,7 @@ def test_a_season_the_question_does_not_ask_for_is_caught(ask, question, seasons
 @pytest.mark.parametrize("question, seasons", [
     ("Star's goals", "season = 2026"),
     ("Star's goals last season", "season = 2025"),
+    ("Star's goals last season and the season before last", "season in (2024, 2025)"),
     ("Star's goals last season", "season = 2026 - 1"),
     ("Star's goals since 2025/26", "season >= 2025"),
     ("Star's goals this season compared with last season", "season in (2025, 2026)"),
@@ -299,6 +309,13 @@ def test_a_season_the_question_does_not_ask_for_is_caught(ask, question, seasons
 ])
 def test_a_season_that_fits_the_question_passes(ask, question, seasons):
     accepted(ask, question, GOALS.format(seasons))
+
+
+@pytest.mark.parametrize("words", ["the season before last", "two seasons ago", "the season before last season"])
+def test_the_season_before_last_is_the_current_one_minus_two(ask, words):
+    sql = f"select player, sum(goals) + 1 as goals from player_matches_ai where player = 'Star' and season = {{}} group by player"
+    pick = {**NONE, "query": "player_season_stat", "player": "Star", "stat": "goals"}
+    rejected(ask, f"Star's goals {words}", sql.format(2025), "season 2024", pick=pick, headline=f"{{1.goals}} {words}")
 
 
 def test_a_follow_up_keeps_the_previous_season(ask):
@@ -393,9 +410,10 @@ def test_a_stat_read_before_its_first_season_is_retried(ask):
     assert body["coverage_note"] == NOTE
 
 
-@pytest.mark.parametrize("headline", ["Best last season: {1.player}", "Best in 2025/26: {1.player}"])
-def test_a_fallback_headline_cannot_name_the_season_it_left(ask, headline):
-    assert ask("Best goals per 90 last season (2025/26)", PER90, headline=headline)["message"] == answer.COULDNT_VERIFY
+def test_a_fallback_headline_cannot_name_the_season_it_left(ask):
+    question = "Best goals per 90 last season (2025/26)"
+    headline_rejected(ask, question, PER90, headline="Best in 2025/26: {1.player}")
+    assert accepted(ask, question, PER90, headline="Best last season: {1.player}")["headline"] == "Best in 2026/27: Star"
 
 
 def test_a_per_90_question_answered_without_per_90_says_so(ask):
@@ -410,7 +428,7 @@ def test_covered_questions_have_no_coverage_note(ask):
 
 def test_per_90_and_a_league_name_are_not_typed_numbers(ask):
     assert accepted(ask, "Best goals per 90", PER90, headline="{1.player} leads Ligue 1 per 90")["headline"] == "Star leads Ligue 1 per 90"
-    rejected(ask, "Best goals per 90", PER90, "number typed in", headline="{1.player} has 9 goals per 90")
+    headline_rejected(ask, "Best goals per 90", PER90, headline="{1.player} has 9 goals per 90")
 
 
 TWINS = f"select {{}}player, goals from player_seasons_ai where {LEAGUE} and goals = 5 order by goals desc fetch first 10 rows with ties"
@@ -418,9 +436,9 @@ TWINS = f"select {{}}player, goals from player_seasons_ai where {LEAGUE} and goa
 
 @pytest.mark.parametrize("rank", ["", "rank() over (order by goals desc) as rank, "])
 def test_a_headline_naming_one_of_several_tied_for_first_is_caught(ask, rank):
-    rejected(ask, "Most goals in the Premier League", TWINS.format(rank), "tie for first", headline="{1.player} leads with {1.goals}")
+    headline_rejected(ask, "Most goals in the Premier League", TWINS.format(rank), headline="{1.player} leads with {1.goals}")
+    headline_rejected(ask, "Most goals in the Premier League", TWINS.format(rank), headline="{1.player} is tied for the lead with {1.goals}")
     accepted(ask, "Most goals in the Premier League", TWINS.format(rank), headline="{1.player} and {2.player} lead with {1.goals}")
-    accepted(ask, "Most goals in the Premier League", TWINS.format(rank), headline="{1.player} is tied for the lead with {1.goals}")
 
 
 def test_a_question_about_one_opponent_covers_every_season_and_says_so(ask):
@@ -470,8 +488,8 @@ def test_an_extra_column_never_moves_a_total_to_another_season(ask):
 
 def test_a_tie_is_caught_whatever_the_headline_quotes(ask):
     sql = TWINS.format("").replace("player, goals", "player, goals, apps")
-    rejected(ask, "Most goals in the Premier League", sql, "tie for first", headline="{1.player} has the most goals")
-    rejected(ask, "Most goals in the Premier League", sql, "says the only", headline="{1.player} and {2.player} are the only leaders")
+    headline_rejected(ask, "Most goals in the Premier League", sql, headline="{1.player} has the most goals")
+    headline_rejected(ask, "Most goals in the Premier League", sql, headline="{1.player} and {2.player} are the only leaders")
 
 
 def test_first_in_each_group_is_not_a_tie(ask):
@@ -546,11 +564,17 @@ def test_goals_from_a_team_in_one_season_still_needs_that_season(ask):
 
 def test_an_all_time_question_is_not_narrowed_to_this_season(ask):
     rejected(ask, "Most goals in Premier League history", GOALS.format("season = 2026"), "every season")
-    rejected(ask, "Most goals in Premier League history", GOALS.format("season >= 2022"), "history or all time", headline="Most goals in history")
+    headline_rejected(ask, "Most goals in Premier League history", GOALS.format("season >= 2022"), headline="Most goals in history")
 
 
-def test_the_headline_names_the_season_the_query_read(ask):
-    rejected(ask, "Star's goals in 2025/26", GOALS_OF_STAR.replace("2026", "2025"), "says this season", headline="{1.goals} this season")
+@pytest.mark.parametrize("headline, shown", [
+    ("{1.goals} this season", "4 in 2025/26"),
+    ("In this season, {1.goals}", "In 2025/26, 4"),
+    ("This season's goals: {1.goals}", "2025/26's goals: 4"),
+    ("{1.goals} last season", "4 last season"),
+])
+def test_code_names_the_season_the_query_read(ask, headline, shown):
+    assert accepted(ask, "Star's goals in 2025/26", GOALS_OF_STAR.replace("2026", "2025"), headline=headline)["headline"] == shown
 
 
 def test_a_team_total_is_not_read_from_a_players_latest_team(ask):
@@ -570,4 +594,59 @@ def test_players_with_no_value_do_not_lead_a_ranking(ask):
 def test_a_tied_team_run_is_not_given_to_one_team(ask):
     sql = ("with t as (select team, count(*) as run from (select distinct match_id, team from player_matches_ai where season = 2026) m group by team), "
            "l as (select team, 1 as run, sum(run) over (partition by team) as s from t) select rank() over (order by run desc) as rank, team, run from l order by run desc")
-    rejected(ask, "Which team has the longest unbeaten run this season?", sql, "tie for first", headline="{1.team}: {1.run}")
+    question = "Which team has the longest unbeaten run this season?"
+    headline_rejected(ask, question, sql, headline="{1.team}: {1.run}", repair="{1.team} lead with {1.run}")
+    body = ask(question, sql, headline="{1.team}: {1.run}", repair="{1.team} and {2.team} lead with {1.run}")
+    assert sorted(body["headline"].removesuffix(" lead with 1").split(" and ")) == sorted(r["team"] for r in body["proof"][:2])
+
+
+def test_a_headline_fault_keeps_the_query_and_shows_the_ai_the_rows(ask):
+    body = ask("Most goals in the Premier League", TWINS.format(""), headline="{1.player} leads", repair="{1.player} and {2.player} lead with {1.goals}")
+    assert sorted(body["headline"].removesuffix(" lead with 5").split(" and ")) == ["Twin One", "Twin Two"]
+    [sent] = ask.repairs()
+    assert sent["question"] == "Most goals in the Premier League"
+    assert sent["seasons"] == ["2026/27"]
+    assert sorted(sent["rows"], key=lambda r: r["player"]) == [{"player": "Twin One", "goals": 5}, {"player": "Twin Two", "goals": 5}]
+    trace = ask.conn.execute("select trace from questions where id = %s", (body["question_id"],)).fetchone()["trace"]
+    assert [c["step"] for c in trace["calls"]] == ["find", "pick", "compute", "repair"]
+    assert {"ms", "input_tokens", "output_tokens", "cost_usd"} <= set(trace["calls"][-1])
+    assert trace["sql"] == TWINS.format("")
+
+
+def test_a_repair_sees_at_most_twelve_rows(ask):
+    ask("Most goals in the Premier League", TOTALS, headline="{1.player} has 9", repair="{1.player} has {1.goals}")
+    assert len(ask.repairs()[0]["rows"]) == 12
+
+
+def test_a_query_fault_comes_before_a_headline_fault(ask):
+    body = ask("Star's goals last season", GOALS.format("season = 2026"), GOALS.format("season = 2025"), headline="{1.goals} goals")
+    assert (body["headline"], ask.repairs()) == ("4 goals", [])
+    ask("Star's goals last season", GOALS.format("season = 2026"), GOALS.format("season = 2025"), headline="9 goals", repair="{1.goals} goals")
+    assert (len(ask.problems()), len(ask.repairs())) == (1, 1)
+
+
+@pytest.mark.parametrize("repair", ["", "Star has 9", "{1.player} has {1.nothing}", "Star has {goals}", "{1.player} has {{1.goals}}"])
+def test_a_failed_repair_never_shows_the_rows(ask, repair):
+    headline_rejected(ask, "Most goals in the Premier League", TOTALS, headline="Star has 9", repair=repair)
+
+
+def test_a_badly_written_placeholder_is_fixed_without_the_ai(ask):
+    assert accepted(ask, "Star's goals this season", GOALS_OF_STAR, headline="{row.player} has {row.goals}")["headline"] == "Star has 9"
+
+
+def test_no_curly_bracket_from_the_rows_reaches_the_headline(ask):
+    headline_rejected(ask, "Star's goals this season", f"select '{{Star}}' as player, goals from player_seasons_ai where {LEAGUE} and player = 'Star'", headline="{1.player}: {1.goals}")
+
+
+def test_two_of_three_tied_players_are_not_enough(ask):
+    sql = f"select player, goals from player_seasons_ai where {LEAGUE} and player in ('Filler 01', 'Filler 02', 'Filler 03') order by goals desc"
+    headline_rejected(ask, "Most goals", sql, headline="{1.player} and {2.player} lead")
+    accepted(ask, "Most goals", sql, headline="{1.player}, {2.player} and {3.player} lead")
+    many = TOTALS.replace(" order", " and goals = 1 order")
+    headline_rejected(ask, "Most goals", many, headline="{1.player} leads")
+    accepted(ask, "Most goals", many, headline="{1.player} is one of many tied on {1.goals}")
+
+
+@pytest.mark.parametrize("question, headline", [("Goals against the top 6", "Against the top six"), ("Goals in the last five games", "In the last 5 games")])
+def test_a_phrase_can_be_repeated_in_words_or_digits(question, headline):
+    assert answer.typed_numbers(headline, question, range(2022, 2027)) == set()

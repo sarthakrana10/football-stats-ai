@@ -171,7 +171,7 @@ _Avoid_: H2H record, rivalry history
 ### Verified queries
 
 **Player season stat**:
-One player's Season total for one stat, for example "How many goals has Haaland scored this season?"
+One player's Season total for one stat, or for goals and assists as two separate counts, for example "How many goals has Haaland scored this season?"
 
 **Player recent form**:
 One player's stats over his last N Appearances, for example "Salah's goals in his last 9 games".
@@ -180,7 +180,7 @@ One player's stats over his last N Appearances, for example "Salah's goals in hi
 One team's Results over its last N matches in Tracked competitions.
 
 **Team season record**:
-One team's Results, goals or clean sheets over a season, split by Tracked competition.
+One team's Results, goals or clean sheets over a season, split by Tracked competition, or for one of them if the question names it.
 
 **Competition table**:
 A Tracked competition's standings exactly as the Source publishes them, including deductions and tie-breaks.

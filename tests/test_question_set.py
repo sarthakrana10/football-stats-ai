@@ -37,6 +37,8 @@ EXPECTED = {
     "How has Arsenal performed in their last 5 games?": "Arsenal: 0 wins, 1 draw and 0 losses in their last 1 match (only 1 in the last five seasons)",
     "What's Manchester City's win/loss record this season?": "Manchester City: 1 win, 4 draws and 1 loss, 10 goals for and 9 against, 1 clean sheet",
     "How many clean sheets has Arsenal kept this season?": "Arsenal: 0 wins, 1 draw and 0 losses, 2 goals for and 2 against, 0 clean sheets",
+    "How many goals and assists has Haaland got this season?": "Erling Haaland (Manchester City): 5 goals and 0 assists this season (4 goals and 0 assists Premier League, 1 goal and 0 assists Champions League)",
+    "How many clean sheets have Manchester City kept in the Premier League?": "Manchester City: 1 win, 4 draws and 0 losses, 9 goals for and 7 against, 1 clean sheet in the Premier League",
     "Top 5 scorers in the Premier League": "Premier League, most goals this season: top 5 (11 players, as ties at the cut-off are included)",
     "Top 3 assist providers in the Premier League": "Premier League, most assists this season: top 3 (8 players, as ties at the cut-off are included)",
     "Who has scored the most goals in La Liga?": "No goals recorded in La Liga this season yet.",
@@ -71,7 +73,7 @@ def ask(conn, monkeypatch):
     monkeypatch.setattr(answer, "today", lambda: today["value"])
     app.dependency_overrides[get_conn] = lambda: conn
     app.dependency_overrides[get_client] = lambda: StandInAI(expected_request)
-    app.dependency_overrides[get_run_sql] = lambda: lambda sql: []
+    app.dependency_overrides[get_run_sql] = lambda: lambda sql, timeout_ms: []
     client = TestClient(app)
 
     def post(question, previous=None, on=None):

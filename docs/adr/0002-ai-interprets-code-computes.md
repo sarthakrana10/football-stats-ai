@@ -1,5 +1,5 @@
 ---
-status: superseded in part by ADR-0004 (fixed Question types replaced by Verified queries with a Computed fallback)
+status: superseded in part by ADR-0004 (fixed Question types replaced by Verified queries with a Computed fallback) and narrowed by ADR-0007 (the AI may see rows when it fixes a headline)
 ---
 
 # The AI interprets the question; code computes every number
