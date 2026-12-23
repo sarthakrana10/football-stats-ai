@@ -232,3 +232,10 @@ def test_the_same_proof_for_another_stat_is_wrong(stat, correct):
     proof = [{"goals": 4, "assists": 1}]
     given = {"answer_type": "verified", "headline": "x", "request": {**want, "stat": stat}, "proof": proof}
     assert accuracy.is_correct({"request": want, "proof": proof}, given) is correct
+
+
+def test_a_total_for_every_season_is_judged_season_by_season():
+    proof = [{"season": "2025/26", "goals": 2}, {"season": "2025/26", "goals": 1}, {"season": "2026/27", "goals": 4}]
+    given = {"answer_type": "verified", "headline": "x", "request": req("player_season_stat", player="A", stat="goals", season="every"), "proof": proof}
+    assert accuracy.is_correct({"rows": [{"season": 2025, "goals": 3}, {"season": 2026, "goals": 4}]}, given)
+    assert not accuracy.is_correct({"rows": [{"season": 2025, "goals": 4}, {"season": 2026, "goals": 3}]}, given)

@@ -68,7 +68,7 @@ def test_record_is_split_by_competition(ask, conn):
         ("Champions League", 1, 0, 0, 1, 1, 2, 0),
         ("All competitions", 6, 1, 4, 1, 10, 9, 1),
     ]
-    assert body["headline"] == "Manchester City: 1 win, 4 draws and 1 loss, 10 goals for and 9 against, 1 clean sheet"
+    assert body["headline"] == "Manchester City: 1 win, 4 draws and 1 loss, 10 goals for and 9 against, 1 clean sheet this season"
     assert body["season"] == "2026/27"
     assert body["summary"] == "Played in the Premier League and Champions League."
     assert body["source"] == "ESPN"
@@ -84,7 +84,7 @@ def test_proof_rows_link_to_the_team_results(ask, conn):
 def test_one_competition_has_no_total_row(ask):
     body = ask("Arsenal record")
     assert rows(body) == [("Premier League", 1, 0, 1, 0, 2, 2, 0)]
-    assert body["headline"] == "Arsenal: 0 wins, 1 draw and 0 losses, 2 goals for and 2 against, 0 clean sheets"
+    assert body["headline"] == "Arsenal: 0 wins, 1 draw and 0 losses, 2 goals for and 2 against, 0 clean sheets this season"
 
 
 def test_a_shootout_is_a_draw_whoever_wins_it(ask, conn):
@@ -110,7 +110,7 @@ def test_team_with_no_match_this_season(ask, conn):
     champions(conn, id="900001", year=2025)
     conn.execute("update matches set kickoff = kickoff - interval '1 year' where id = '900001'")
     body = ask("Barcelona record")
-    assert body["message"] == "Barcelona has no matches recorded this season yet."
+    assert body["message"] == "Barcelona has no matches this season yet."
 
 
 def test_team_not_found(ask):

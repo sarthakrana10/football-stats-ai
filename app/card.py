@@ -56,7 +56,7 @@ def player_card(request, result, question):
         "line": " ".join(x for x in ("" if recent else f"In {count(len(proof), 'game')}.", note) if x),
         "chips": [
             "And assists?" if stat == "goals" else "And goals?",
-            "What about this season?" if recent else "And in his last 5 games?",
+            "And in his last 5 games?" if "this season" in rest else "What about this season?",
             f"Compare him with {'Erling Haaland' if name == 'Kylian Mbappé' else 'Kylian Mbappé'}",
         ],
     }
@@ -66,7 +66,7 @@ def player_card(request, result, question):
     if len(stats) == 2:
         made["number"], made["unit"] = sum(r[s] for r in proof for s in stats), STAT_WORDS[stat]
     else:
-        number, made["unit"] = re.match(r"([\d.]+) (.+?) (?:from|in|this)\b", rest).groups()
+        number, made["unit"] = re.match(r"([\d.]+) (.+?) (?:from|in|this|at|away|against)\b", rest).groups()
         made["number"] = float(number) if "." in number else int(number)
     if recent and len(proof) <= STRIP_GAMES:
         column = {"xg": "expected goals", "xa": "expected assists"}.get(stat, STAT_WORDS.get(stat, stat))
@@ -96,9 +96,8 @@ def team_form_card(request, result, question):
 def team_season_card(request, result, question):
     name, rest = result["headline"].split(": ", 1)
     record, goals, sheets = rest.rsplit(", ", 2)
-    sheets, within, where = sheets.partition(" in ")
-    season = f"this season{within}{where}"
-    made = {"tab": f"{name}, season", "chips": ["And in their last 5 games?"]}
+    sheets, season = re.match(r"(\d+ clean sheets?) (.*)", sheets).groups()
+    made = {"tab": f"{name}, season", "chips": ["And in their last 5 games?" if "this season" in season else "What about this season?"]}
     if re.search(r"clean[- ]sheet", question, re.I):
         number, unit = sheets.split(" ", 1)
         return {**made, "number": int(number), "unit": unit, "say": natural(f"{name} have kept {sheets} {season}"), "line": natural(f"{record[0].upper()}{record[1:]}")}
@@ -111,17 +110,17 @@ def names_list(names):
 
 
 def top_card(request, result, question):
-    competition = result["headline"].split(", most ")[0]
-    rows = result["proof"]
+    title, scope = re.match(r"(.*?), most \w+( .*?): top \d+", result["headline"]).groups()
+    rows, named = result["proof"], request.team or request.competition
     leaders = [r["player"] for r in rows if r["rank"] == 1]
     best = rows[0]["total"]
     who = names_list(leaders) if len(leaders) < 4 else f"{len(leaders)} players"
     return {
-        "tab": f"{competition} {'scorers' if request.stat == 'goals' else 'assists'}",
+        "tab": f"{title if named else 'Top'} {'scorers' if request.stat == 'goals' else 'assists'}",
         "number": best, "unit": request.stat[:-1] if best == 1 else request.stat,
-        "say": f"{who} {'leads' if len(leaders) == 1 else 'lead'} {the(competition)} with {count(best, request.stat[:-1])} this season.",
+        "say": f"{who} {'leads' if len(leaders) == 1 else 'lead'} {f"{the(title)} " if named else ""}with {count(best, request.stat[:-1])}{scope}{"" if named else " in all competitions"}.",
         "bars": [{"name": r["player"], "value": r["total"]} for r in rows],
-        "chips": ["And assists?" if request.stat == "goals" else "And goals?", f"{leaders[0]} last 5 games", f"{competition} table"],
+        "chips": ["And assists?" if request.stat == "goals" else "And goals?", f"{leaders[0]} last 5 games", *([f"{title} last 5 games" if request.team else f"{title} table"] if named else [])],
     }
 
 
@@ -142,12 +141,14 @@ def table_card(request, result, question):
 
 def meetings_card(request, result, question):
     text, note = split_note(result["headline"])
-    one, won, two, lost, draws, last = re.match(r"(.*) (\d+) wins?, (.*) (\d+) wins? and (\d+) draws? in their (last .*)", text).groups()
+    one, won, two, lost, draws, last = re.match(r"(.*) (\d+) wins?, (.*) (\d+) wins? and (\d+) draws? in their (.*)", text).groups()
     won, lost = int(won), int(lost)
+    if len(result["proof"]) == 1:
+        last = re.sub(r"^(last )?1 meeting", lambda m: "last meeting" if m[1] else "only meeting", last)
     ahead = f"{one} and {two} are level" if won == lost else f"{one if won > lost else two} have the edge over {two if won > lost else one}"
     made = {
         "tab": f"{one} v {two}", "versus": [{"name": one, "value": won}, {"name": two, "value": lost}],
-        "say": natural(f"{ahead} in their {last}") if len(result["proof"]) > 1 else f"{one if won else two} won their last meeting." if won != lost else "They drew their last meeting.",
+        "say": natural(f"{ahead} in their {last}") if len(result["proof"]) > 1 else f"{one if won else two} won their {last}." if won != lost else f"They drew their {last}.",
         "line": f"{one} {count(won, 'win')}, {two} {count(lost, 'win')}, {count(int(draws), 'draw')}." + (f" {note}" if note else ""),
         "chips": [f"{one} last 5 games", f"{two} last 5 games"],
     }
@@ -157,17 +158,16 @@ def meetings_card(request, result, question):
 
 
 def comparison_card(request, result, question):
-    parts, _, season = result["headline"].rpartition(" this season")
     pair = []
-    for part in parts.split("; "):
-        name, counts = re.match(r"(.*?) \([^()]*\): (.*)", part).groups()
+    for part in result["headline"].split("; "):
+        name, counts, scope = re.match(r"(.*?) \([^()]*\): (\d+ \w+(?: and \d+ \w+)?)(.*)", part).groups()
         pair.append({"name": name, "value": sum(int(n) for n in re.findall(r"\d+", counts)), "counts": counts})
     one, two = pair
     word = STAT_WORDS.get(request.stat, request.stat)
     if one["value"] == two["value"]:
-        say = f"{one['name']} and {two['name']} are level on {word} this season{season}"
+        say = f"{one['name']} and {two['name']} are level on {word}{scope}"
     else:
-        say = f"{max(pair, key=lambda p: p['value'])['name']} has more {word} this season{season}"
+        say = f"{max(pair, key=lambda p: p['value'])['name']} has more {word}{scope}"
     return {
         "tab": f"{surname(one['name'])} v {surname(two['name'])}", "say": natural(say),
         "versus": [{"name": p["name"], "value": p["value"]} for p in pair],

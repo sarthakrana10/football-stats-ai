@@ -105,9 +105,9 @@ def totals(request, proof):
         columns = [answer.DETAILED_STATS[stat][2]] if stat in answer.DETAILED_STATS else stat.split("_and_")
         return [{c.replace(" ", "_"): sum(r[c] for r in rows if r[c] != "n/a") for c in columns}]
     if query == "player_comparison":
-        return [{k: v for k, v in r.items() if k != "competition"} for r in {r["player"]: r for r in rows}.values()]
+        return [{k: v for k, v in r.items() if k not in ("competition", "season")} for r in {r["player"]: r for r in rows}.values()]
     if query == "team_season_record":
-        return [{k.replace(" ", "_"): v for k, v in rows[-1].items() if k != "competition"}]
+        return [{k.replace(" ", "_"): v for k, v in rows[-1].items() if k not in ("competition", "season")}]
     if query == "top_players":
         return [{"player": r["player"], "total": r["total"]} for r in rows]
     return rows
@@ -171,6 +171,9 @@ def is_correct(want, given):
     rows = want["rows"] if "rows" in want else totals(want["request"], want["proof"])
     if "request" in want and want["request"]["query"] == "team_season_record" and got:
         rows = [{k: v for k, v in rows[0].items() if k in got[0]} or rows[0]]
+    if request and "season" in rows[0] and all("season" in r for r in given["proof"]):
+        got = [{**total, "season": season} for season in sorted({r["season"] for r in given["proof"]} - {"All seasons"})
+               for total in totals(request, [r for r in given["proof"] if r["season"] == season])]
     if ranked:
         if names_another(rows, got, given["headline"]):
             return False

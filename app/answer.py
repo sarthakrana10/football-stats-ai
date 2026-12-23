@@ -42,19 +42,21 @@ UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in
 
 
 VERIFIED = {
-    "player_recent_form": ("Player recent form", ("player", "stat", "games")),
-    "player_season_stat": ("Player season stat", ("player", "stat", "competition")),
-    "team_recent_form": ("Team recent form", ("team", "games")),
-    "team_season_record": ("Team season record", ("team", "competition")),
-    "top_players": ("Top players", ("stat", "competition", "limit")),
+    "player_recent_form": ("Player recent form", ("player", "stat", "games", "competition", "venue", "against")),
+    "player_season_stat": ("Player season stat", ("player", "stat", "competition", "season", "venue", "against")),
+    "team_recent_form": ("Team recent form", ("team", "games", "competition", "venue")),
+    "team_season_record": ("Team season record", ("team", "competition", "season", "venue")),
+    "top_players": ("Top players", ("stat", "team", "competition", "limit", "season", "venue")),
     "competition_table": ("Competition table", ("competition",)),
-    "head_to_head": ("Head-to-head", ("team", "opponent", "games")),
-    "player_comparison": ("Player comparison", ("player", "opponent", "stat", "competition")),
+    "head_to_head": ("Head-to-head", ("team", "opponent", "games", "competition", "season", "venue")),
+    "player_comparison": ("Player comparison", ("player", "opponent", "stat", "competition", "season", "venue", "against")),
 }
+NAMES = ("player", "team", "opponent", "against")
 
 
 class Request(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # The AI must fill in every blank, even with null, or it could leave out a condition without noticing.
+    model_config = ConfigDict(extra="forbid", json_schema_extra=lambda schema: schema.update(required=[k for k in schema["properties"] if k != "rephrasings"]))
     query: Literal[tuple(VERIFIED) + ("none",)]
     player: str | None
     team: str | None
@@ -63,8 +65,20 @@ class Request(BaseModel):
     games: int | None
     competition: Literal[tuple(COMPETITIONS)] | None
     limit: int | None
+    season: Literal["this", "last", "before last", "every"] | int | None = None
+    venue: Literal["home", "away"] | None = None
+    against: str | None = None
     rephrasings: list[str] | None = Field(None, exclude=True)
     _named: dict = PrivateAttr(default_factory=dict)
+    _seasons: list | None = PrivateAttr(None)
+    _scope: str = PrivateAttr("")
+
+    def only(self):
+        """The limits on which matches count, as the database queries take them."""
+        return {
+            "seasons": self._seasons, "competition": self.competition, "at_home": self.venue and self.venue == "home",
+            "against": self._named["against"]["id"] if self.against else None,
+        }
 
 
 REWRITE = """You rewrite the latest question sent to a football stats app so that it makes sense on its own, as JSON: "question".
@@ -76,59 +90,59 @@ Never answer it, and never add a condition nobody asked for."""
 
 PICK = f"""You pick the Verified query that answers a football stats question and fill its blanks, as a JSON request.
 
-The message is a JSON object with "question" and "found". "found" lists the players and teams the question names, each with the records that match it. found.players and found.teams are keyed by the name as written in the question. A player or opponent blank on a player query takes one of the found.players keys; a team or opponent blank on a team query takes one of the found.teams keys. Never copy one of the matching records into a blank. Never put a player in a team blank or a team in a player blank.
+The message is a JSON object with "question" and "found". "found" lists the players and teams the question names, each with the records that match it. found.players and found.teams are keyed by the name as written in the question. A player blank, and the opponent blank of player_comparison, takes one of the found.players keys. A team or against blank, and the opponent blank of head_to_head, takes one of the found.teams keys. Never copy one of the matching records into a blank. Never put a player in a team blank or a team in a player blank.
 "unknown", if it is there, lists words that match no player or team in the data. If the question uses them as the name of a player or team, put them in the blank as they are written, or in full for a short name such as "KDB".
 
-The Verified queries are:
+These blanks mean the same on every query that takes them. Each is null unless the question asks for it:
+- competition: one of {json.dumps(COMPETITIONS)} (code to name), written as the code.
+- season: "this" for this season, "last" for last season (also "last term" or "the previous season"), "before last" for the season before last or two seasons ago, and "every" for ever, career, all time, the last five seasons, or in every or each season. For a season written as a year, the year it starts, such as 2023 for "2023/24" or "23/24". Never work out a year from words like "last season".
+- venue: "home" or "away", for home games only or away games only.
+- against: the one team the matches were played against, such as Chelsea in "Haaland's goals against Chelsea".
 
-player_recent_form: one player's goals, assists, or goals and assists over his last N games.
+The Verified queries are listed with the blanks each one takes. Every other blank is null.
+
+player_recent_form: one player's goals, assists, or goals and assists over his last N games, such as "Salah's goals in his last 5 away games".
 - player: the player's name exactly as written in the question.
 - stat: "goals", "assists" or "goals_and_assists". If the question names no stat, use "goals_and_assists". For minutes played use "minutes", for xG or expected goals "xg", for xA or expected assists "xa", for chances created or key passes "chances_created", for shots "shots" and for shots on target "shots_on_target".
 - games: N. If the question gives no number, use 5.
-- team, competition and limit: null.
+- competition, venue and against.
 
-player_season_stat: one player's goals, assists, or goals and assists this season, such as "How many goals has Haaland scored this season?".
+player_season_stat: one player's goals, assists, or goals and assists in a season or in every season, such as "How many goals has Haaland scored this season?", "Salah's away goals last season" or "How many goals does Haaland have against Chelsea?".
 - player: the player's name exactly as written in the question.
 - stat: "goals", "assists" or, if the question asks for both, "goals_and_assists". If the question names no stat, use "goals". For minutes played use "minutes", for xG or expected goals "xg", for xA or expected assists "xa", for chances created or key passes "chances_created", for shots "shots" and for shots on target "shots_on_target".
-- competition: one of the codes below, written as the code, if the question names one. Otherwise null.
-- team, games and limit: null.
+- competition, season, venue and against.
 
-team_recent_form: one team's results over its last N matches, such as "How has Arsenal performed in their last 5 games?".
+team_recent_form: one team's results over its last N matches, such as "How has Arsenal performed in their last 5 games?" or "Barcelona's last 5 Champions League games".
 - team: the team's name exactly as written in the question.
 - games: N. If the question gives no number, use 5.
-- player, stat, competition and limit: null.
+- competition and venue.
 
-team_season_record: one team's wins, draws, losses, goals and clean sheets this season, split by competition, such as "What's Barcelona's win/loss record this season?" or "How many clean sheets has Liverpool kept?".
+team_season_record: one team's wins, draws, losses, goals and clean sheets in a season or in every season, such as "What's Barcelona's win/loss record this season?", "Arsenal's home record" or "How many clean sheets has Liverpool kept?".
 - team: the team's name exactly as written in the question.
-- competition: one of the codes below, written as the code, if the question names one. Otherwise null.
-- player, stat, games and limit: null.
+- competition, season and venue.
 
-top_players: the players ranked by goals or assists in one competition this season, such as "Top 5 scorers in the Premier League".
+top_players: the players ranked by goals or assists, in one competition or in all of them, for every team or for one team, such as "Top 5 scorers in the Premier League" or "Arsenal's top scorer".
 - stat: "goals" for scorers, "assists" for assist providers.
-- competition: one of {json.dumps(COMPETITIONS)} (code to name), written as the code. Null if the question names none.
+- team: the team's name exactly as written in the question, if it asks about one team's players. Otherwise null.
 - limit: how many players. If the question gives no number, use 10.
-- player, team and games: null.
+- competition, season and venue.
 
-competition_table: a competition's league table or standings, such as "Show me the Premier League table".
-- competition: one of the codes above, written as the code. Null if the question names none.
-- player, team, stat, games and limit: null.
+competition_table: a competition's league table or standings this season, such as "Show me the Premier League table".
+- competition.
 
-head_to_head: the recent matches between two teams, such as "Show the last 5 Liverpool vs Manchester City results".
-- team: the first team's name exactly as written in the question.
+head_to_head: the matches between two teams, such as "Show the last 5 Liverpool vs Manchester City results" or "Arsenal's home record against Chelsea".
+- team: the first team's name exactly as written in the question. If venue is not null, the team that was at home or away.
 - opponent: the second team's name exactly as written in the question.
 - games: N. If the question gives no number, use 5.
-- player, stat, competition and limit: null.
+- competition, season and venue.
 
-player_comparison: two players' goals, assists, or goals and assists this season side by side, such as "Compare Saka and Foden in goals and assists".
+player_comparison: two players' goals, assists, or goals and assists side by side, such as "Compare Saka and Foden in goals and assists".
 - player: the first player's name exactly as written in the question.
 - opponent: the second player's name exactly as written in the question.
 - stat: "goals", "assists" or "goals_and_assists". If the question names no stat, use "goals_and_assists".
-- competition: one of the codes above, written as the code, if the question names one. Otherwise null.
-- team, games and limit: null.
+- competition, season, venue and against. The team both played against goes in "against", never in "opponent".
 
-opponent is null for every other query.
-
-If no Verified query fits, the question asks for something a query's blanks can't express (such as "away games only", "against top 6 teams", "since January" or any season but this one), its stat is not one a query lists word for word (big chances, cards, tackles and fouls are not listed, and big chances are not chances), it counts games rather than a stat ("In how many games has he scored?"), or the question names more than two players, the query is "none" with every blank null. "rephrasings" is null too: a question match records could answer, such as "Haaland's goals in away games this season" or "Who has the most goals across all seasons?", is never an opinion, even when no Verified query fits it.
+If no Verified query fits, the question asks for something a query's blanks can't express (such as "against top 6 teams", "since January", "since 2023/24", "from 2023 to 2025", "last 3 seasons", this season compared with last, next season, a month, a date, "in games he started", a player's stats for one club, or a season on a query that takes none), its stat is not one a query lists word for word (big chances, cards, tackles and fouls are not listed, and big chances are not chances), it counts games rather than a stat ("In how many games has he scored?"), or the question names more than two players, the query is "none" with every blank null. "rephrasings" is null too: a question match records could answer, such as "Haaland's goals in games he started" or "Which team has scored the most goals?", is never an opinion, even when no Verified query fits it.
 
 These everyday words mean a stat, so a question that uses one is never an opinion: {json.dumps(rules.GLOSSARY)}. If no Verified query has that stat, the query is "none" and "rephrasings" is null.
 
@@ -396,8 +410,7 @@ def example_requests():
 
 def with_names(conn, request):
     """Fills in the players and teams of a question the owner wrote, or gives nothing if one is not in the data."""
-    kind = "teams" if request.query in TEAM_QUERIES else "players"
-    request._named = {slot: names.of(conn, kind, name) for slot in ("player", "team", "opponent") if (name := getattr(request, slot))}
+    request._named = {slot: names.of(conn, kind_of(request, slot), name) for slot in NAMES if (name := getattr(request, slot))}
     return request if all(request._named.values()) else None
 
 
@@ -469,11 +482,10 @@ def interpret(conn, question, client=None, read=None):
 
 def settle(conn, request, read, question):
     """Puts the players and teams that were picked in the request's blanks. For a name nobody picked it returns the Candidates or a message, never a guess."""
-    kind = "teams" if request.query in TEAM_QUERIES else "players"
     asked = []
-    for slot in [s for s in ("player", "team", "opponent") if request.query != "none" and s in VERIFIED[request.query][1]]:
+    for slot in [s for s in NAMES if request.query != "none" and s in VERIFIED[request.query][1]]:
         if name := getattr(request, slot):
-            row, problem = settled_name(conn, read, kind, name, question)
+            row, problem = settled_name(conn, read, kind_of(request, slot), name, question)
             if "message" in problem:
                 return problem
             if problem:
@@ -543,7 +555,15 @@ DEFAULT_STAT = {"player_recent_form": "goals_and_assists", "player_comparison": 
 TEAM_QUERIES = ("team_recent_form", "team_season_record", "head_to_head")
 
 
+def kind_of(request, slot):
+    return "players" if slot == "player" or slot == "opponent" and request.query == "player_comparison" else "teams"
+
+
+AGAINST_A_GROUP = re.compile(r"\b(?:against|vs?|versus) (?:the )?(?:top|bottom|big) \w+", re.I)
+
+
 def another_way(conn, request, question):
+    """Whether the question needs a Computed Answer, whatever the AI picked."""
     word = rules.everyday_word(question)
     if word and (request.query == "none" or "stat" in VERIFIED[request.query][1] and request.stat != word[1]):
         return True
@@ -552,8 +572,24 @@ def another_way(conn, request, question):
         return True
     if (request.query == "none" or request.query == "top_players" and not request.stat) and not re.search(r"\b(?:will|should|could)\b", question, re.I):
         return any(re.search(rf"\b{re.escape(rules.stat_name(c))}\b", question, re.I) for c in db.MATCH_STATS)
+    if request.query == "none":
+        return False
+    blanks = VERIFIED[request.query][1]
+    # A condition the query has no blank for would be dropped without a word.
+    if any(getattr(request, blank) not in (None, "this") for blank in (*NAMES, "season", "venue") if blank not in blanks):
+        return True
+    if rules.part_of_seasons(question) or AGAINST_A_GROUP.search(question) or request.against and all(map(names.is_ordinary, names.word_list(request.against))):
+        return True
     current = db.current_season(conn)
-    return request.query != "none" and bool((rules.asked_seasons(question, current) or {current}) - {current})
+    asked = rules.asked_seasons(question, current)
+    # A season the AI missed must not be answered as another one.
+    if not asked and request.season in (None, "this", "every") and rules.names_one_season(question):
+        return True
+    if "season" not in blanks:
+        return bool((asked or {current}) - {current})
+    if not asked and rules.MANY_SEASONS.search(question) and (request.season == "this" or request.season is None and "games" not in blanks and not request.against):
+        return True
+    return len(asked or ()) > 1
 
 
 def verified_assumptions(request, question, season):
@@ -562,8 +598,8 @@ def verified_assumptions(request, question, season):
     default_stat = request.stat == DEFAULT_STAT.get(request.query, "goals") and not re.search(r"goal|scor|assist|g\+a", question, re.I)
     word = rules.everyday_word(question)
     return [label for label in (
-        "games" not in blanks and not rules.asked_seasons(question, 0) and f"Season: {season}",
-        "competition" in blanks and not request.competition and "All competitions",
+        "games" not in blanks and not rules.asked_seasons(question, 0) and f"Season{'s' if len(request._seasons or ()) > 1 else ''}: {season}",
+        "competition" in blanks and "games" not in blanks and not request.competition and "All competitions",
         "games" in blanks and request.games == 5 and "5" not in numbers and f"Last 5 {'matches' if request.query in TEAM_QUERIES else 'games'}",
         "limit" in blanks and request.limit == 10 and "10" not in numbers and "Top 10",
         "stat" in blanks and default_stat and f"Stat: {STAT_WORDS.get(request.stat, request.stat)}",
@@ -577,6 +613,11 @@ def build_answer(conn, request, question=""):
         "limit": min(max(request.limit or 10, 1), 50),
         "stat": request.stat or DEFAULT_STAT.get(request.query),
     })
+    current = db.current_season(conn)
+    note = None
+    if request.query != "none" and "season" in VERIFIED[request.query][1]:
+        note = fill_seasons(request, question, current)
+    request._scope = scope(request, current)
     result = run_query(conn, request)
     if "headline" in result:
         result["answer_type"] = "verified"
@@ -584,7 +625,49 @@ def build_answer(conn, request, question=""):
         result["assumptions"] = verified_assumptions(request, question, result.get("season"))
         result["summary"] = summary(request, result["proof"])
         result["card"] = card(request, result, question)
+        if note:
+            result["coverage_note"] = " ".join(n for n in (result.get("coverage_note"), note) if n)
+    elif note and "outside the data" in note:
+        result["message"] = note.split(", so ")[0] + "."
     return result
+
+
+def fill_seasons(request, question, current):
+    """Turns the season words into the seasons that count. The question's own words win over the AI's reading of them.
+    Returns a Coverage note if the data has only part of what was asked."""
+    covered = range(current - 4, current + 1)
+    asked = rules.asked_seasons(question, current)
+    season = next(iter(asked)) if asked else {"this": current, "last": current - 1, "before last": current - 2}.get(request.season, request.season)
+    if request.query == "head_to_head":
+        # 5 is only the default, and a named season has all its meetings.
+        if season is not None and request.games == 5 and "5" not in numbers_in(question):
+            request.games = None
+    elif season is None:
+        season = "every" if request.against else current
+    if season is not None:
+        request._seasons = list(covered) if season == "every" else [min(max(season, covered[0]), current)]
+    seasons = set(request._seasons or covered)
+    if isinstance(season, int) and season not in covered:
+        return f"{rules.outside_data({season}, covered)}, so this uses {season_names(seasons)} instead."
+    note = rules.coverage_note(request.stat or "", question, seasons, covered)
+    if not note and min(seasons) < rules.COVERAGE.get(request.stat, 0):
+        note = rules.stats_note([request.stat], rules.COVERAGE[request.stat])
+    return note
+
+
+def scope(request, current):
+    """Which matches count, in words: the venue, the opponent, the season and the competition."""
+    seasons, team = request._seasons, request.team and request._named["team"]["name"]
+    place = {"home": "at home", "away": "away from home"}.get(request.venue)
+    if place and request.query == "head_to_head":
+        place = team and f"with {team} {'at home' if request.venue == 'home' else 'away'}"
+    parts = (
+        place,
+        request.against and f"against {request._named['against']['name']}",
+        seasons and ("in the last five seasons" if len(seasons) > 1 else "this season" if seasons == [current] else f"in {season_name(seasons[0])}"),
+        request.competition and (request.query != "top_players" or team) and f"in {the(COMPETITIONS[request.competition])}",
+    )
+    return "".join(f" {part}" for part in parts if part)
 
 
 def read_as(request):
@@ -592,16 +675,23 @@ def read_as(request):
     team = request.query in TEAM_QUERIES
     parts = []
     for blank in blanks:
-        value = getattr(request, blank)
-        if blank in ("player", "team", "opponent"):
+        value = request._seasons if blank == "season" else getattr(request, blank)
+        if value is None and (blank != "competition" or "games" in blanks):
+            continue
+        if blank in NAMES:
             chosen = request._named[blank]
-            parts.append(chosen["name"] if team else player_label(chosen))
+            name = player_label(chosen) if kind_of(request, blank) == "players" else chosen["name"]
+            parts.append(f"against {name}" if blank == "against" else name)
         elif blank == "stat":
             parts.append(STAT_WORDS.get(value, value))
         elif blank == "competition":
             parts.append(COMPETITIONS.get(value, "all competitions"))
         elif blank == "games":
             parts.append(f"last {plural(value, 'match' if team else 'game')}")
+        elif blank == "season":
+            parts.append(" to ".join(season_name(s) for s in dict.fromkeys((value[0], value[-1]))))
+        elif blank == "venue":
+            parts.append(f"{value} only")
         else:
             parts.append(f"top {value}")
     return f"{label}: {', '.join(parts)}"
@@ -634,6 +724,8 @@ def summary_text(request, rows):
     if request.query == "competition_table":
         return f"{first['team']} top {first.get('group', 'the table')} on {first['points']} points."
     if request.query == "team_season_record":
+        if "season" in first:
+            return f"Played in {names_list([r['season'] for r in rows if r['season'] != 'All seasons'])}."
         return f"Played in the {names_list([r['competition'] for r in rows if r['competition'] != 'All competitions'])}."
     totals = {r["player"]: r for r in rows}
     if len(totals) != 2:
@@ -666,22 +758,40 @@ def run_query(conn, request):
     games = request.games
     stat = request.stat
     player = request._named["player"]
-    rows = db.recent_appearances(conn, player["id"], games)
+    rows = db.appearances(conn, player["id"], request.only(), games)
+    if not rows:
+        return {"message": f"{player['name']} has no appearances{request._scope} in the last five seasons."}
     if stat in DETAILED_STATS:
-        result = recent_detailed(player_label(player), rows, stat, games)
-        if rows and rows[-1]["season"] < rules.COVERAGE[stat]:
+        result = recent_detailed(player_label(player), rows, stat, games, request._scope)
+        if rows[-1]["season"] < rules.COVERAGE[stat]:
             result["coverage_note"] = rules.stats_note([stat], rules.COVERAGE[stat])
     else:
-        result = recent_form(player_label(player), rows, stat, games)
+        result = recent_form(player_label(player), rows, stat, games, request._scope)
     return with_season(conn, result, rows)
 
 
 def with_season(conn, result, rows):
-    if rows:
-        result["season"] = season_label(rows[0]["season"], db.current_season(conn))
-        if rows[-1]["season"] != rows[0]["season"]:
-            result["season"] = f'{season_name(rows[-1]["season"])} to {result["season"]}'
+    result["season"] = season_range(sorted({r["season"] for r in rows}), db.current_season(conn))
     return result
+
+
+def season_range(seasons, current):
+    label = season_label(seasons[-1], current)
+    return label if len(seasons) == 1 else f"{season_name(seasons[0])} to {label}"
+
+
+def nothing(request, current, text):
+    return {"message": f"{text}{request._scope}{' yet' if request._seasons == [current] else ''}."}
+
+
+def split(request, rows):
+    """The rows by competition, or by season when every season counts, with the name of that column."""
+    if len(request._seasons) > 1:
+        column, order, name = "season", map(season_name, request._seasons), lambda r: season_name(r["season"])
+    else:
+        column, order, name = "competition", COMPETITIONS.values(), lambda r: COMPETITIONS[r["competition"]]
+    groups = {part: [r for r in rows if name(r) == part] for part in order}
+    return column, {part: found for part, found in groups.items() if found}
 
 
 def number(value):
@@ -705,7 +815,7 @@ def detailed_proof(r, key, column):
     }
 
 
-def recent_detailed(player_name, rows, stat, games):
+def recent_detailed(player_name, rows, stat, games, where):
     key, label, column = DETAILED_STATS[stat]
     proof = [detailed_proof(r, key, column) for r in rows]
     known = [v for v in (detailed_value(r, key) for r in rows) if v is not None]
@@ -715,30 +825,25 @@ def recent_detailed(player_name, rows, stat, games):
         headline = f"{player_name}: {number(sum(known))} {label} from {len(known)} of his last {len(rows)} games"
     else:
         headline = f"{player_name}: {number(sum(known))} {label} in his last {plural(len(rows), 'game')}"
+    headline += where
     if len(rows) < games:
         headline += f" (only {len(rows)} in the last five seasons)"
     return {"headline": headline, "proof": proof}
 
 
-def season_detailed(name, rows, stat, where, current):
-    key, label, column = DETAILED_STATS[stat]
+def season_detailed(request, name, rows):
+    key, label, column = DETAILED_STATS[request.stat]
     proof = [detailed_proof(r, key, column) for r in rows]
-    totals = {}
-    for r in rows:
-        competition = COMPETITIONS.get(r["competition"], r["competition"])
-        totals.setdefault(competition, [])
-        if detailed_value(r, key) is not None:
-            totals[competition].append(detailed_value(r, key))
+    totals = {part: [v for r in found if (v := detailed_value(r, key)) is not None] for part, found in split(request, rows)[1].items()}
     known = sum(len(v) for v in totals.values())
     if not known:
-        headline = f"{name}: {label} is n/a this season{where}"
+        headline = f"{name}: {label} is n/a{request._scope}"
     else:
         coverage = f" from {known} of {len(rows)} games" if known < len(rows) else ""
-        headline = f"{name}: {number(sum(sum(v) for v in totals.values()))} {label}{coverage} this season{where}"
+        headline = f"{name}: {number(sum(sum(v) for v in totals.values()))} {label}{coverage}{request._scope}"
         if len(totals) > 1:
-            split = [(c, totals[c]) for c in COMPETITIONS.values() if c in totals]
-            headline += " (" + ", ".join(f"{number(sum(v)) if v else 'n/a'} {c}" for c, v in split) + ")"
-    return {"headline": headline, "proof": proof, "season": season_label(current, current)}
+            headline += " (" + ", ".join(f"{number(sum(v)) if v else 'n/a'} {part}" for part, v in totals.items()) + ")"
+    return headline, proof
 
 
 def player_season_stat(conn, request):
@@ -746,37 +851,41 @@ def player_season_stat(conn, request):
         return {"message": "Season totals work for goals or assists, and for minutes, xG, xA, chances created and shots. Try \"How many goals has Haaland scored this season?\"."}
     player = request._named["player"]
     current = db.current_season(conn)
-    competition = request.competition if request.competition in COMPETITIONS else None
-    rows = db.season_appearances(conn, player["id"], current, competition)
-    where = f" in the {COMPETITIONS[competition]}" if competition else ""
+    rows = db.appearances(conn, player["id"], request.only())
     if not rows:
-        return {"message": f"{player['name']} has no appearances{where} this season yet."}
+        return nothing(request, current, f"{player['name']} has no appearances")
     if request.stat in DETAILED_STATS:
-        return season_detailed(player_label(player), rows, request.stat, where, current)
-    keys = {"goals": "totalGoals", "assists": "goalAssists"}
+        headline, proof = season_detailed(request, player_label(player), rows)
+    else:
+        headline, proof = season_counts(request, player_label(player), rows)
+    if len(request._seasons) > 1:
+        proof = [{"season": season_name(r["season"]), **p} for r, p in zip(rows, proof)]
+    return {"headline": headline, "proof": proof, "season": season_range(request._seasons, current)}
+
+
+STAT_KEYS = {"goals": "totalGoals", "assists": "goalAssists"}
+
+
+def counts(rows, stats):
+    return {s: sum(int(r["stats"].get(STAT_KEYS[s], 0)) for r in rows) for s in stats}
+
+
+def season_counts(request, name, rows):
     stats = ("goals", "assists") if request.stat == "goals_and_assists" else (request.stat,)
-    totals = {}
-    proof = []
-    for r in rows:
-        counts = {s: int(r["stats"].get(keys[s], 0)) for s in stats}
-        name = COMPETITIONS.get(r["competition"], r["competition"])
-        so_far = totals.setdefault(name, dict.fromkeys(stats, 0))
-        for s in stats:
-            so_far[s] += counts[s]
-        proof.append({
-            "date": r["kickoff"].date().isoformat(),
-            "competition": name,
-            "opponent": r["opponent"] + (" (H)" if r["at_home"] else " (A)"),
-            "score": f'{r["goals_for"]}-{r["goals_against"]}',
-            **counts,
-            "url": f'https://www.espn.com/soccer/match/_/gameId/{r["match_id"]}',
-        })
-    worded = lambda counts: " and ".join(plural(counts[s], s[:-1]) for s in stats)
-    headline = f"{player_label(player)}: {worded({s: sum(t[s] for t in totals.values()) for s in stats})} this season{where}"
-    if len(totals) > 1:
-        split = [(c, totals[c]) for c in COMPETITIONS.values() if c in totals]
-        headline += " (" + ", ".join(f"{worded(t) if len(stats) > 1 else t[stats[0]]} {c}" for c, t in split) + ")"
-    return {"headline": headline, "proof": proof, "season": season_label(current, current)}
+    proof = [{
+        "date": r["kickoff"].date().isoformat(),
+        "competition": COMPETITIONS.get(r["competition"], r["competition"]),
+        "opponent": r["opponent"] + (" (H)" if r["at_home"] else " (A)"),
+        "score": f'{r["goals_for"]}-{r["goals_against"]}',
+        **counts([r], stats),
+        "url": f'https://www.espn.com/soccer/match/_/gameId/{r["match_id"]}',
+    } for r in rows]
+    worded = lambda total: " and ".join(plural(total[s], s[:-1]) for s in stats)
+    headline = f"{name}: {worded(counts(rows, stats))}{request._scope}"
+    parts = {part: counts(found, stats) for part, found in split(request, rows)[1].items()}
+    if len(parts) > 1:
+        headline += " (" + ", ".join(f"{worded(t) if len(stats) > 1 else t[stats[0]]} {part}" for part, t in parts.items()) + ")"
+    return headline, proof
 
 
 def player_comparison(conn, request):
@@ -787,36 +896,33 @@ def player_comparison(conn, request):
         return {"message": "Please name two different players."}
     stat = request.stat
     stats = ("goals", "assists") if stat == "goals_and_assists" else (stat,)
-    keys = {"goals": "totalGoals", "assists": "goalAssists"}
     current = db.current_season(conn)
-    competition = request.competition if request.competition in COMPETITIONS else None
-    where = f" in the {COMPETITIONS[competition]}" if competition else ""
+    played = [db.appearances(conn, player["id"], request.only()) for player in pair]
+    if not any(played):
+        return nothing(request, current, f"{pair[0]['name']} and {pair[1]['name']} have no appearances")
     proof = []
     parts = []
-    for player in pair:
-        rows = db.season_appearances(conn, player["id"], current, competition)
-        split = {}
-        for r in rows:
-            name = COMPETITIONS.get(r["competition"], r["competition"])
-            counts = split.setdefault(name, dict.fromkeys(stats, 0))
-            for s in stats:
-                counts[s] += int(r["stats"].get(keys[s], 0))
+    for player, rows in zip(pair, played):
         url = f'https://www.espn.com/soccer/player/_/id/{player["id"]}'
-        ordered = [(c, split[c]) for c in COMPETITIONS.values() if c in split]
-        for name, counts in ordered:
-            proof.append({"player": player["name"], "competition": name, **counts, "url": url})
-        totals = {s: sum(c[s] for _, c in ordered) for s in stats}
-        if len(ordered) > 1:
-            proof.append({"player": player["name"], "competition": "All competitions", **totals, "url": url})
+        column, groups = split(request, rows)
+        proof += [{"player": player["name"], column: part, **counts(found, stats), "url": url} for part, found in groups.items()]
+        totals = counts(rows, stats)
+        if len(groups) > 1:
+            proof.append({"player": player["name"], column: f"All {column}s", **totals, "url": url})
         what = " and ".join(plural(totals[s], s[:-1]) for s in stats)
         parts.append(f'{player_label(player)}: {what}')
-    return {"headline": "; ".join(parts) + f" this season{where}", "proof": proof, "season": season_label(current, current)}
+    result = {"headline": "; ".join(parts) + request._scope, "proof": proof, "season": season_range(request._seasons, current)}
+    if absent := [player["name"] for player, rows in zip(pair, played) if not rows]:
+        result["coverage_note"] = nothing(request, current, f"{absent[0]} has no appearances")["message"]
+    return result
 
 
 def team_recent_form(conn, request):
     games = request.games
     team = request._named["team"]
-    rows = db.recent_team_matches(conn, team["id"], games)
+    rows = db.recent_team_matches(conn, team["id"], games, request.only())
+    if not rows:
+        return {"message": f"{team['name']} has no matches{request._scope} in the last five seasons."}
     proof = []
     for r in rows:
         result = "Win" if r["goals_for"] > r["goals_against"] else "Loss" if r["goals_for"] < r["goals_against"] else "Draw"
@@ -835,7 +941,7 @@ def team_recent_form(conn, request):
         })
     counts = [sum(p["result"].startswith(k) for p in proof) for k in ("Win", "Draw", "Loss")]
     record = f'{plural(counts[0], "win")}, {plural(counts[1], "draw")} and {counts[2]} {"loss" if counts[2] == 1 else "losses"}'
-    headline = f"{team['name']}: {record} in their last {plural(len(rows), 'match')}"
+    headline = f"{team['name']}: {record} in their last {plural(len(rows), 'match')}{request._scope}"
     if len(rows) < games:
         headline += f" (only {len(rows)} in the last five seasons)"
     return with_season(conn, {"headline": headline, "proof": proof}, rows)
@@ -843,39 +949,29 @@ def team_recent_form(conn, request):
 
 def team_season_record(conn, request):
     team = request._named["team"]
-    competition = request.competition if request.competition in COMPETITIONS else None
-    where = f" in {the(COMPETITIONS[competition])}" if competition else ""
-    rows = db.team_season_record(conn, team["id"], competition)
+    current = db.current_season(conn)
+    rows = db.team_season_record(conn, team["id"], request.only())
     if not rows:
-        return {"message": f"{team['name']} has no matches{where or ' recorded'} this season yet."}
-    keys = ("played", "won", "drawn", "lost", "goals_for", "goals_against", "clean_sheets")
-    total = {k: sum(r[k] for r in rows) for k in keys}
+        return nothing(request, current, f"{team['name']} has no matches")
+    column, groups = split(request, rows)
     base = f'https://www.espn.com/soccer/team/results/_/id/{team["id"]}'
+    of_season = lambda season: "" if season == current else f"/season/{season}"
 
-    def line(name, r, url):
-        return {
-            "competition": name,
-            "played": r["played"],
-            "won": r["won"],
-            "drawn": r["drawn"],
-            "lost": r["lost"],
-            "goals for": r["goals_for"],
-            "goals against": r["goals_against"],
-            "clean sheets": r["clean_sheets"],
-            "url": url,
-        }
+    def line(name, rows, url):
+        total = {k: sum(r[k] for r in rows) for k in ("played", "won", "drawn", "lost", "goals_for", "goals_against", "clean_sheets")}
+        return {column: name, **{k.replace("goals_", "goals ").replace("_", " "): v for k, v in total.items()}, "url": url}
 
-    proof = [line(COMPETITIONS.get(r["competition"], r["competition"]), r, f'{base}/league/{r["competition"]}') for r in rows]
-    if len(rows) > 1:
-        proof.append(line("All competitions", total, base))
+    proof = [line(part, found, base + ("" if column == "season" else f'/league/{found[0]["competition"]}') + of_season(found[0]["season"])) for part, found in groups.items()]
+    total = line(f"All {column}s", rows, base + (of_season(request._seasons[0]) if column == "competition" else ""))
+    if len(groups) > 1:
+        proof.append(total)
     losses = "loss" if total["lost"] == 1 else "losses"
     headline = (
         f'{team["name"]}: {plural(total["won"], "win")}, {plural(total["drawn"], "draw")} and {total["lost"]} {losses}, '
-        f'{plural(total["goals_for"], "goal")} for and {total["goals_against"]} against, '
-        f'{plural(total["clean_sheets"], "clean sheet")}{where}'
+        f'{plural(total["goals for"], "goal")} for and {total["goals against"]} against, '
+        f'{plural(total["clean sheets"], "clean sheet")}{request._scope}'
     )
-    current = db.current_season(conn)
-    return {"headline": headline, "proof": proof, "season": season_label(current, current)}
+    return {"headline": headline, "proof": proof, "season": season_range(request._seasons, current)}
 
 
 def head_to_head(conn, request):
@@ -886,7 +982,9 @@ def head_to_head(conn, request):
     first, second = pair
     if first["id"] == second["id"]:
         return {"message": "Please name two different teams."}
-    rows = db.head_to_head(conn, first["id"], second["id"], games)
+    rows = db.head_to_head(conn, first["id"], second["id"], games, request.only())
+    if not rows and request._scope:
+        return nothing(request, db.current_season(conn), f"{first['name']} and {second['name']} have not met")
     if not rows:
         return {"message": f"{first['name']} and {second['name']} have not met in the covered competitions over the last five seasons."}
     wins = {first["id"]: 0, second["id"]: 0}
@@ -918,14 +1016,14 @@ def head_to_head(conn, request):
         })
     headline = (
         f"{first['name']} {plural(wins[first['id']], 'win')}, {second['name']} {plural(wins[second['id']], 'win')}"
-        f" and {plural(draws, 'draw')} in their last {plural(len(rows), 'meeting')}"
+        f" and {plural(draws, 'draw')} in their {'last ' if games else ''}{plural(len(rows), 'meeting')}{request._scope}"
     )
-    if len(rows) < games:
+    if games and len(rows) < games and not request._seasons:
         headline += f" (only {len(rows)} in the last five seasons)"
     return with_season(conn, {"headline": headline, "proof": proof}, rows)
 
 
-def recent_form(player_name, rows, stat, games):
+def recent_form(player_name, rows, stat, games, where):
     proof = []
     for r in rows:
         goals = int(r["stats"].get("totalGoals", 0))
@@ -942,7 +1040,7 @@ def recent_form(player_name, rows, stat, games):
     goals = plural(sum(r["goals"] for r in proof), "goal")
     assists = plural(sum(r["assists"] for r in proof), "assist")
     what = {"goals": goals, "assists": assists, "goals_and_assists": f"{goals} and {assists}"}[stat]
-    headline = f"{player_name}: {what} in his last {plural(len(rows), 'game')}"
+    headline = f"{player_name}: {what} in his last {plural(len(rows), 'game')}{where}"
     if len(rows) < games:
         headline += f" (only {len(rows)} in the last five seasons)"
     return {"headline": headline, "proof": proof}
@@ -951,14 +1049,14 @@ def recent_form(player_name, rows, stat, games):
 def top_players(conn, request):
     if request.stat not in ("goals", "assists"):
         return {"message": "Top players works for goals or assists. Try \"Top 5 scorers in the Premier League\"."}
-    if request.competition not in COMPETITIONS:
-        return {"message": "Please name a competition, for example \"Top 5 scorers in the Premier League\"."}
     limit = request.limit
-    key = {"goals": "totalGoals", "assists": "goalAssists"}[request.stat]
-    rows = db.top_players(conn, request.competition, key, limit)
-    name = COMPETITIONS[request.competition]
+    team = request._named["team"] if request.team else None
+    rows = db.top_players(conn, STAT_KEYS[request.stat], limit, team and team["id"], request.only())
+    title = team["name"] if team else COMPETITIONS.get(request.competition, "All competitions")
+    current = db.current_season(conn)
     if not rows:
-        return {"message": f"No {request.stat} recorded in {name} this season yet."}
+        where = f" for {title}" if team else f" in {the(title)}" if request.competition else ""
+        return nothing(request, current, f"No {request.stat} recorded{where}")
     proof = [
         {
             "rank": 1 + sum(o["total"] > r["total"] for o in rows),
@@ -968,12 +1066,11 @@ def top_players(conn, request):
         }
         for r in rows
     ]
-    headline = f"{name}, most {request.stat} this season: top {min(limit, len(proof))}"
+    headline = f"{title}, most {request.stat}{request._scope}: top {min(limit, len(proof))}"
     if len(proof) > limit:
         headline += f" ({len(proof)} players, as ties at the cut-off are included)"
-    current = db.current_season(conn)
     # A button is about the leader, who may share his name with another player.
-    return {"headline": headline, "proof": proof, "season": season_label(current, current), "names": {rows[0]["name"]: rows[0]["player_id"]}}
+    return {"headline": headline, "proof": proof, "season": season_range(request._seasons, current), "names": {rows[0]["name"]: rows[0]["player_id"]}}
 
 
 TABLE_COLUMNS = {

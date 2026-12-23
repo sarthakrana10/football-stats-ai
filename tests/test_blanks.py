@@ -1,0 +1,304 @@
+"""The season, venue, opponent, club and competition blanks, on a small league worked out by hand."""
+import pytest
+from fastapi.testclient import TestClient
+
+from app import answer, db
+from app.main import app, get_client, get_conn, get_run_sql
+from tests.stand_in import StandInAI, post_picking
+
+BLANK = dict.fromkeys(("player", "team", "opponent", "stat", "games", "competition", "limit", "season", "venue", "against"))
+PSV, AJAX, UTD = ("801", "PSV"), ("802", "Ajax"), ("803", "Manchester United")
+
+
+def q(query, **blanks):
+    return {**BLANK, "query": query, **blanks}
+
+
+def play(conn, number, season, day, home, away, score, players, competition="eng.1"):
+    match = {
+        "id": f"8{number}", "competition": competition, "season": season, "kickoff": f"{season}-11-{day:02}T15:00Z",
+        "home_team_id": home[0], "away_team_id": away[0], "home_score": score[0], "away_score": score[1],
+        "home_shootout": None, "away_shootout": None,
+    }
+    db.save_match(conn, match, [home, away], [
+        {"player_id": pid, "player_name": name, "team_id": team[0], "started": True, "stats": {"totalGoals": goals, "goalAssists": assists}}
+        for pid, name, team, goals, assists in players
+    ])
+
+
+@pytest.fixture
+def ask(conn):
+    """Ann plays for Ajax in 2024/25 and for PSV after that. Cy is always at Ajax."""
+    conn.execute("savepoint test_blanks")
+    ann, cy = lambda team, *counts: ("x1", "Ann Bee", team, *counts), lambda *counts: ("x2", "Cy Dee", AJAX, *counts)
+    play(conn, 1, 2024, 1, AJAX, UTD, (4, 0), [ann(AJAX, 4, 0), cy(0, 3)])
+    play(conn, 2, 2025, 1, PSV, AJAX, (2, 1), [ann(PSV, 2, 0), cy(1, 0)])
+    play(conn, 3, 2025, 5, UTD, PSV, (0, 1), [ann(PSV, 1, 0)], "esp.1")
+    play(conn, 4, 2026, 1, PSV, AJAX, (3, 1), [ann(PSV, 2, 1), cy(1, 0)])
+    play(conn, 5, 2026, 5, AJAX, PSV, (0, 0), [ann(PSV, 0, 0), cy(0, 0)])
+    play(conn, 6, 2026, 9, PSV, AJAX, (1, 2), [ann(PSV, 1, 0), cy(0, 2)], "esp.1")
+    play(conn, 7, 2026, 12, UTD, PSV, (1, 1), [ann(PSV, 1, 0)], "esp.1")
+    db.save_match(conn, {"id": "88", "competition": "eng.1", "season": 2026, "kickoff": "2026-11-20T15:00Z", "home_team_id": "803", "away_team_id": "802",
+                         "home_score": 0, "away_score": 0, "home_shootout": None, "away_shootout": None}, [UTD, AJAX],
+                  [{"player_id": "x3", "player_name": "Vic Zed", "team_id": "803", "started": True, "stats": {}}])
+    app.dependency_overrides[get_conn] = lambda: conn
+    app.dependency_overrides[get_run_sql] = lambda: lambda sql, timeout_ms: []
+
+    def post(request, question):
+        post.ai = StandInAI(lambda *_: request)
+        app.dependency_overrides[get_client] = lambda: post.ai
+        return post_picking(TestClient(app), {"question": question}).json()
+
+    yield post
+    app.dependency_overrides.clear()
+    conn.execute("rollback to savepoint test_blanks")
+
+
+def computed(ask):
+    return any(system == answer.COMPUTE for system, _ in ask.ai.sent)
+
+
+GOALS = q("player_season_stat", player="Ann Bee", stat="goals")
+RECORD = q("team_season_record", team="PSV")
+MEETINGS = q("head_to_head", team="PSV", opponent="Ajax", games=5)
+PAIR = q("player_comparison", player="Ann Bee", opponent="Cy Dee", stat="goals")
+TOP = q("top_players", stat="goals", competition="eng.1", limit=5)
+
+
+# Season
+
+def test_a_past_season_is_named_everywhere(ask):
+    body = ask({**GOALS, "season": "last"}, "Ann Bee goals last season")
+    assert body["headline"] == "Ann Bee (PSV): 3 goals in 2025/26 (2 Premier League, 1 La Liga)"
+    assert body["card"]["say"] == "Ann Bee has 3 goals in 2025/26."
+    assert (body["card"]["number"], body["card"]["unit"]) == (3, "goals")
+    assert body["read_as"] == "Player season stat: Ann Bee (PSV), goals, all competitions, 2025/26"
+    assert body["season"] == "2025/26 (finished)"
+    assert body["assumptions"] == ["All competitions"]
+    assert "And in his last 5 games?" not in body["card"]["chips"]
+
+
+@pytest.mark.parametrize("season, question, total", [
+    ("this", "Ann Bee goals this season", "4 goals this season"),
+    ("before last", "Ann Bee goals the season before last", "4 goals in 2024/25"),
+    (2024, "Ann Bee goals in 2024/25", "4 goals in 2024/25"),
+    (2025, "Ann Bee goals in 2025", "3 goals in 2025/26"),
+    ("this", "Ann Bee goals last season", "3 goals in 2025/26"),
+    (None, "Ann Bee goals in 24/25", "4 goals in 2024/25"),
+])
+def test_code_turns_the_words_into_a_season(ask, season, question, total):
+    assert total in ask({**GOALS, "season": season}, question)["headline"]
+
+
+def test_no_season_named_means_this_one_and_says_so(ask):
+    body = ask(GOALS, "Ann Bee goals")
+    assert "4 goals this season" in body["headline"] and "Season: 2026/27" in body["assumptions"]
+
+
+def test_every_season_is_split_by_season(ask):
+    body = ask({**GOALS, "season": "every"}, "Ann Bee goals in every season")
+    assert body["headline"] == "Ann Bee (PSV): 11 goals in the last five seasons (4 2024/25, 3 2025/26, 4 2026/27)"
+    assert body["card"]["line"] == "In 7 games. 4 in 2024/25, 3 in 2025/26, 4 in 2026/27."
+    assert body["season"] == "2022/23 to 2026/27"
+    assert {r["season"] for r in body["proof"]} == {"2024/25", "2025/26", "2026/27"}
+
+
+def test_a_club_record_in_a_past_and_in_every_season(ask):
+    body = ask({**RECORD, "season": "last"}, "PSV record last season")
+    assert body["headline"] == "PSV: 2 wins, 0 draws and 0 losses, 3 goals for and 1 against, 1 clean sheet in 2025/26"
+    assert body["card"]["say"] == "PSV have 2 wins, no draws and no losses in 2025/26."
+    assert body["proof"][0]["url"].endswith("/season/2025")
+    body = ask({**RECORD, "season": "every"}, "PSV record in every season")
+    assert [(r["season"], r["played"], r["won"]) for r in body["proof"]] == [("2025/26", 2, 2), ("2026/27", 4, 1), ("All seasons", 6, 3)]
+    assert body["summary"] == "Played in 2025/26 and 2026/27."
+
+
+def test_top_players_and_a_comparison_in_a_past_season(ask):
+    top = ask({**TOP, "season": "last"}, "Top 5 scorers in the Premier League last season")
+    assert top["headline"] == "Premier League, most goals in 2025/26: top 2"
+    assert top["card"]["say"] == "Ann Bee leads the Premier League with 2 goals in 2025/26."
+    pair = ask({**PAIR, "season": "before last"}, "Compare goals of Ann Bee and Cy Dee two seasons ago")
+    assert pair["headline"] == "Ann Bee (PSV): 4 goals; Cy Dee (Ajax): 0 goals in 2024/25"
+    assert pair["card"]["say"] == "Ann Bee has more goals in 2024/25."
+    every = ask({**PAIR, "season": "every"}, "Compare goals of Ann Bee and Cy Dee in every season")
+    assert [(r["season"], r["goals"]) for r in every["proof"] if r["player"] == "Ann Bee"] == [("2024/25", 4), ("2025/26", 3), ("2026/27", 4), ("All seasons", 11)]
+
+
+def test_meetings_in_one_season_are_all_counted(ask):
+    body = ask({**MEETINGS, "season": "this"}, "PSV v Ajax this season")
+    assert body["headline"] == "PSV 1 win, Ajax 1 win and 1 draw in their 3 meetings this season"
+    assert body["card"]["say"] == "PSV and Ajax are level in their 3 meetings this season."
+    last = ask({**MEETINGS, "season": "last"}, "PSV v Ajax last season")
+    assert last["headline"] == "PSV 1 win, Ajax 0 wins and 0 draws in their 1 meeting in 2025/26"
+    assert last["card"]["say"] == "PSV won their only meeting in 2025/26."
+    latest = ask({**MEETINGS, "season": "this", "games": 1}, "Who won the most recent PSV v Ajax match this season?")
+    assert latest["headline"] == "PSV 0 wins, Ajax 1 win and 0 draws in their last 1 meeting this season"
+    assert ask({**MEETINGS, "season": "last"}, "Last 5 PSV v Ajax in 2025/26")["headline"].endswith("in their last 1 meeting in 2025/26")
+    assert ask({**MEETINGS, "games": 2}, "Last 2 PSV v Ajax")["headline"].endswith("in their last 2 meetings")
+
+
+@pytest.mark.parametrize("question", [
+    "Ann Bee goals since 2025/26", "Ann Bee goals since last season", "Ann Bee goals in October", "Ann Bee goals in May", "Ann Bee goals on 1 March",
+    "Ann Bee goals in the last 3 seasons", "Ann Bee goals this and last season", "Ann Bee goals last season and this season", "Ann Bee goals before Christmas",
+    "Ann Bee goals between 2023/24 and 2025/26", "Ann Bee goals last month",
+    "Ann Bee goals from 2024 to 2026", "Ann Bee goals in 2024 and 2025", "Ann Bee goals between 2024 and 2025", "Ann Bee goals from 2024 onwards",
+    "Ann Bee goals in the last couple of seasons", "Ann Bee goals in the last two league seasons", "Ann Bee goals over three seasons",
+    "Ann Bee goals this season compared to last", "Ann Bee goals in Oct", "Ann Bee goals on 10/11/2025", "Ann Bee goals in the second half of the season", "Ann Bee goals next season",
+])
+def test_a_range_month_or_date_gets_a_computed_answer(ask, question):
+    ask({**GOALS, "season": "last"}, question)
+    assert computed(ask)
+
+
+@pytest.mark.parametrize("season, against, question", [
+    (None, None, "Ann Bee career goals"), (None, None, "Ann Bee goals in 2025"), (None, None, "Ann Bee goals last term"), (None, None, "Ann Bee goals in the previous season"),
+    (None, "Ajax", "Ann Bee goals against Ajax in 2025"), ("this", "Ajax", "Ann Bee career goals against Ajax"),
+])
+def test_a_season_the_ai_left_out_is_never_answered_as_another(ask, season, against, question):
+    ask({**GOALS, "season": season, "against": against}, question)
+    assert computed(ask)
+
+
+def test_a_query_without_a_season_blank_still_sends_other_seasons_on(ask):
+    ask(q("team_recent_form", team="PSV", games=5), "PSV last 5 games last season")
+    assert computed(ask)
+    ask(q("team_recent_form", team="PSV", games=5, season="last"), "PSV last 5 games")
+    assert computed(ask)
+
+
+def test_a_season_outside_the_data_gets_a_coverage_note(ask):
+    body = ask({**RECORD, "season": 2019}, "PSV record in 2019/20")
+    assert body["message"] == "2019/20 is outside the data, which covers 2022/23 to 2026/27."
+    assert ask({**RECORD, "season": 2028}, "PSV record in 2028")["coverage_note"].startswith("2028/29 is outside the data")
+    body = ask({**GOALS, "season": 2030}, "Ann Bee goals in 2030/31")
+    assert body["coverage_note"] == "2030/31 is outside the data, which covers 2022/23 to 2026/27, so this uses 2026/27 instead."
+
+
+def test_detailed_stats_before_they_start_are_not_available(ask):
+    body = ask({**GOALS, "stat": "xg", "season": "last"}, "Ann Bee xG last season")
+    assert body["headline"] == "Ann Bee (PSV): xG is n/a in 2025/26"
+    assert {r["expected goals"] for r in body["proof"]} == {"n/a"}
+    assert body["card"]["say"] == "Ann Bee's xG isn't available in 2025/26."
+    assert body["coverage_note"] == "The data has xG from 2026/27 on, so this has none for earlier seasons."
+
+
+# Home or away
+
+def test_away_goals_are_said_to_be_away(ask):
+    body = ask({**GOALS, "venue": "away"}, "Ann Bee away goals")
+    assert body["headline"] == "Ann Bee (PSV): 1 goal away from home this season (0 Premier League, 1 La Liga)"
+    assert (body["card"]["say"], body["card"]["unit"]) == ("Ann Bee has 1 goal away from home this season.", "goal")
+    assert body["read_as"].endswith("2026/27, away only")
+    assert {r["opponent"] for r in body["proof"]} == {"Ajax (A)", "Manchester United (A)"}
+
+
+def test_the_last_away_games_are_not_the_away_ones_among_the_last_games(ask):
+    body = ask(q("player_recent_form", player="Ann Bee", stat="goals", games=2, venue="away"), "Ann Bee goals in his last 2 away games")
+    assert body["headline"] == "Ann Bee (PSV): 1 goal in his last 2 games away from home"
+    assert [r["date"] for r in body["proof"]] == ["2026-11-12", "2026-11-05"]
+    club = ask(q("team_recent_form", team="PSV", games=3, venue="away"), "PSV last 3 away games")
+    assert club["headline"] == "PSV: 1 win, 2 draws and 0 losses in their last 3 matches away from home"
+    assert club["card"]["say"] == "PSV have 1 win, 2 draws and no losses in their last 3 matches away from home."
+
+
+def test_venue_works_with_season_and_competition(ask):
+    body = ask({**RECORD, "venue": "home", "season": "this", "competition": "esp.1"}, "PSV home record in La Liga this season")
+    assert body["headline"] == "PSV: 0 wins, 0 draws and 1 loss, 1 goal for and 2 against, 0 clean sheets at home this season in La Liga"
+    assert body["card"]["say"] == "PSV have no wins, no draws and 1 loss at home this season in La Liga."
+    sheets = ask({**RECORD, "venue": "home"}, "How many clean sheets have PSV kept at home?")["card"]
+    assert sheets["say"] == "PSV have kept no clean sheets at home this season."
+
+
+def test_venue_on_rankings_comparisons_and_meetings(ask):
+    top = ask({**TOP, "venue": "away", "competition": "esp.1"}, "Top 5 away scorers in La Liga")
+    assert top["headline"] == "La Liga, most goals away from home this season: top 1"
+    assert top["card"]["say"] == "Ann Bee leads La Liga with 1 goal away from home this season."
+    pair = ask({**PAIR, "venue": "home"}, "Compare Ann Bee and Cy Dee home goals")
+    assert pair["headline"] == "Ann Bee (PSV): 3 goals; Cy Dee (Ajax): 0 goals at home this season"
+    assert pair["card"]["say"] == "Ann Bee has more goals at home this season."
+    meetings = ask({**MEETINGS, "venue": "away"}, "PSV away record against Ajax")
+    assert [r["home"] for r in meetings["proof"]] == ["Ajax"]
+    assert meetings["headline"] == "PSV 0 wins, Ajax 0 wins and 1 draw in their last 1 meeting with PSV away (only 1 in the last five seasons)"
+    assert meetings["card"]["say"] == "They drew their last meeting with PSV away."
+
+
+# Against a club, one club's players, and the competition blank
+
+def test_goals_against_a_club_cover_every_season_and_say_so(ask):
+    body = ask({**GOALS, "against": "Ajax"}, "How many goals does Ann Bee have against Ajax")
+    assert body["headline"] == "Ann Bee (PSV): 5 goals against Ajax in the last five seasons (2 2025/26, 3 2026/27)"
+    assert body["card"]["say"] == "Ann Bee has 5 goals against Ajax in the last five seasons."
+    assert body["read_as"].endswith("2022/23 to 2026/27, against Ajax")
+    assert "Seasons: 2022/23 to 2026/27" in body["assumptions"]
+    assert body["request"]["against"] == "Ajax"
+    now = ask({**GOALS, "against": "Ajax", "season": "this"}, "Ann Bee goals against Ajax this season")
+    assert "3 goals against Ajax this season" in now["headline"]
+
+
+def test_a_nickname_works_in_the_club_blanks(ask):
+    assert "2 goals against Manchester United" in ask({**GOALS, "against": "Manchester United", "competition": "esp.1"}, "Ann Bee La Liga goals against Man Utd")["headline"]
+    assert ask({**TOP, "team": "Manchester United", "competition": None}, "Man Utd top scorer")["message"] == "No goals recorded for Manchester United this season yet."
+
+
+def test_a_club_nobody_picked_is_asked_about(ask, conn):
+    request = {**GOALS, "against": "Ajax"}
+    app.dependency_overrides[get_client] = lambda: StandInAI(lambda *_: request)
+    body = TestClient(app).post("/api/ask", json={"question": "Ann Bee goals against Ajax", "chosen": {"Ann Bee": "x1"}}).json()
+    assert [o["name"] for c in body["candidates"] for o in c["options"]] == ["Ajax"]
+
+
+def test_recent_games_and_comparisons_against_a_club(ask):
+    recent = ask(q("player_recent_form", player="Ann Bee", stat="goals", games=2, against="Manchester United"), "Ann Bee goals in his last 2 games against Manchester United")
+    assert recent["headline"] == "Ann Bee (PSV): 2 goals in his last 2 games against Manchester United"
+    pair = ask({**PAIR, "against": "Manchester United"}, "Compare Ann Bee and Cy Dee goals against Manchester United")
+    assert pair["headline"] == "Ann Bee (PSV): 6 goals; Cy Dee (Ajax): 0 goals against Manchester United in the last five seasons"
+    assert pair["card"]["say"] == "Ann Bee has more goals against Manchester United in the last five seasons."
+
+
+def test_no_matches_against_a_club_is_a_plain_sentence(ask):
+    assert ask({**GOALS, "player": "Cy Dee", "against": "Ajax"}, "Cy Dee goals against Ajax")["message"] == "Cy Dee has no appearances against Ajax in the last five seasons."
+    recent = q("player_recent_form", player="Cy Dee", stat="goals", games=5, against="Ajax")
+    assert ask(recent, "Cy Dee last 5 games against Ajax")["message"] == "Cy Dee has no appearances against Ajax in the last five seasons."
+
+
+def test_a_comparison_says_when_one_player_never_faced_the_club(ask):
+    body = ask({**PAIR, "against": "PSV"}, "Compare Ann Bee and Cy Dee goals against PSV")
+    assert body["coverage_note"] == "Ann Bee has no appearances against PSV in the last five seasons."
+
+
+def test_a_clubs_scorers_count_only_goals_for_that_club(ask):
+    ajax = ask({**TOP, "team": "Ajax", "competition": None, "season": "every"}, "Ajax top scorers ever")
+    assert [(r["player"], r["total"]) for r in ajax["proof"]] == [("Ann Bee", 4), ("Cy Dee", 2)]
+    assert ajax["headline"] == "Ajax, most goals in the last five seasons: top 2"
+    assert ajax["card"]["say"] == "Ann Bee leads Ajax with 4 goals in the last five seasons."
+    psv = ask({**TOP, "team": "PSV", "competition": "esp.1"}, "PSV top scorer in La Liga")
+    assert (psv["headline"], psv["proof"][0]["total"]) == ("PSV, most goals this season in La Liga: top 1", 2)
+    assert psv["read_as"] == "Top players: goals, PSV, La Liga, top 5, 2026/27"
+
+
+def test_top_players_without_a_competition_counts_them_all(ask):
+    body = ask({**TOP, "competition": None, "season": "last"}, "Top scorers last season")
+    assert body["headline"] == "All competitions, most goals in 2025/26: top 2"
+    assert body["card"]["say"] == "Ann Bee leads with 3 goals in 2025/26 in all competitions."
+    assert "All competitions" in body["assumptions"]
+
+
+def test_the_competition_blank_on_recent_games_and_meetings(ask):
+    form = ask(q("team_recent_form", team="PSV", games=3, competition="esp.1"), "PSV last 3 La Liga games")
+    assert form["headline"] == "PSV: 1 win, 1 draw and 1 loss in their last 3 matches in La Liga"
+    player = ask(q("player_recent_form", player="Ann Bee", stat="goals", games=2, competition="eng.1"), "Ann Bee last 2 Premier League games")
+    assert player["headline"] == "Ann Bee (PSV): 2 goals in his last 2 games in the Premier League"
+    meetings = ask({**MEETINGS, "competition": "esp.1"}, "PSV v Ajax in La Liga")
+    assert meetings["headline"].endswith("in their last 1 meeting in La Liga (only 1 in the last five seasons)")
+
+
+@pytest.mark.parametrize("request_, question", [
+    ({**GOALS, "against": "top 6"}, "Ann Bee goals against the top 6"),
+    (GOALS, "Ann Bee goals against the top six"),
+    ({**RECORD, "against": "Ajax"}, "PSV record against Ajax"),
+    ({**GOALS, "team": "Ajax"}, "Ann Bee goals for Ajax"),
+    ({**GOALS, "opponent": "Ajax"}, "Ann Bee goals against Ajax"),
+])
+def test_a_condition_with_no_blank_gets_a_computed_answer(ask, request_, question):
+    ask(request_, question)
+    assert computed(ask)
