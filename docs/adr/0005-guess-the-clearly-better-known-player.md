@@ -1,5 +1,7 @@
 # Answer for a clearly better-known player instead of asking
 
+> Replaced by ADR 0009: the app always asks. The way fame is worked out here is still used, but only to order the list.
+
 When part of a name fits several players, the app answers for the best-known one if he is at least 2 times as well known as the next. Otherwise it answers for the only Active player, as before, or shows the Candidates. A Candidate whose name has the typed word whole comes before one that only contains it, so "saka" is not Wan-Bissaka.
 
 Before this, two Active players with the same surname always led to a question. "Mbappe goals" asked Kylian or Ethan, which is a poor first reply for a fan who wants an answer in 10 seconds.
