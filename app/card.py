@@ -1,6 +1,8 @@
 """The short version of an Answer that the page draws: one sentence, one big number, no jargon."""
 import re
 
+from app.rules import stat_name
+
 STRIP_GAMES = 10
 # What a big number may count, with a competition or a few plain words before it.
 UNIT = re.compile(
@@ -17,6 +19,10 @@ def the(competition):
 
 def count(n, word):
     return f"{n or 'no'} {word}{'' if n == 1 else 's'}"
+
+
+def whose(name):
+    return f"{name}'" if name.endswith("s") else f"{name}'s"
 
 
 def surname(name):
@@ -77,19 +83,23 @@ def player_card(request, result, question):
     return made
 
 
+def team_strip(proof):
+    words = {"Win": "Won", "Draw": "Drew", "Loss": "Lost"}
+    return [
+        {"value": words[r["result"].split(" ")[0]], "name": r["opponent"], "hit": r["result"] == "Win",
+         "note": r["score"] + "".join(f", {pens}" for pens in re.findall(r"\((.*)\)", r["result"]))}
+        for r in proof
+    ][::-1]
+
+
 def team_form_card(request, result, question):
     name, rest = result["headline"].split(": ", 1)
     rest, note = split_note(rest)
-    words = {"Win": "Won", "Draw": "Drew", "Loss": "Lost"}
     made = {"tab": name, "say": natural(f"{name} have {rest}"), "line": note, "chips": ["What about this season?", "How many clean sheets this season?"]}
     won = sum(r["result"] == "Win" for r in result["proof"])
     made["number"], made["unit"] = won, "win" if won == 1 else "wins"
     if len(result["proof"]) <= STRIP_GAMES:
-        made["strip"] = [
-            {"value": words[r["result"].split(" ")[0]], "name": r["opponent"], "hit": r["result"] == "Win",
-             "note": r["score"] + "".join(f", {pens}" for pens in re.findall(r"\((.*)\)", r["result"]))}
-            for r in result["proof"]
-        ][::-1]
+        made["strip"] = team_strip(result["proof"])
     return made
 
 
@@ -176,10 +186,90 @@ def comparison_card(request, result, question):
     }
 
 
+TEAMS_HAVE = {
+    "goals": "scored the most goals", "goals_conceded": "conceded the fewest goals", "clean_sheets": "kept the most clean sheets",
+    "wins": "won the most games", "draws": "drawn the most games", "losses": "lost the most games",
+}
+
+
+def team_ranking_card(request, result, question):
+    rows, word = result["proof"], stat_name(request.stat)
+    leaders, best = [r["team"] for r in rows if r["rank"] == 1], rows[0][word]
+    who = names_list(leaders) if len(leaders) < 4 else f"{len(leaders)} clubs"
+    everywhere = "" if request.competition else " in all competitions"
+    return {
+        "tab": f"Clubs, {word}", "number": best, "unit": {"losses": "loss", "goals conceded": "goal conceded"}.get(word, word[:-1]) if best == 1 else word,
+        "say": f"{who} have {TEAMS_HAVE[request.stat]}{request._scope}{everywhere}, with {best}{' each' if len(leaders) > 1 else ''}.",
+        "line": result.get("cutoff_note", ""),
+        "bars": [{"name": r["team"], "value": r[word]} for r in rows],
+        "chips": ["And clean sheets?" if request.stat != "clean_sheets" else "And goals scored?", f"{leaders[0]} last 5 games"],
+    }
+
+
+def by_season_card(request, result, question):
+    rows, word = result["proof"], stat_name(request.stat)
+    name = request._named["team"]["name"]
+    values = [r[word] for r in rows]
+    best = max(v for v in values if v != "n/a")
+    top = names_list([r["season"] for r, v in zip(rows, values) if v == best])
+    where = request._scope.replace(" in the last five seasons", "")
+    return {
+        "tab": f"{name}, by season",
+        "say": f"{whose(name)} most {word} in a season{where}: {best}, in {top}." if best else f"{name} have no {word}{request._scope}.",
+        "strip": [{"value": "–" if v == "n/a" else v, "name": r["season"], "note": "not available" if v == "n/a" else count(r["games"], "game"), "hit": v == best > 0} for r, v in zip(rows, values)],
+        "chips": ["And clean sheets?" if request.stat != "clean_sheets" else "And goals?", f"{name} last 5 games"],
+    }
+
+
+def biggest_card(request, result, question):
+    rows, team = result["proof"], request._named.get("team")
+    made = {
+        "tab": f"{team['name'] if team else 'All clubs'}, {'most goals' if request.stat == 'goals' else 'biggest ' + ('wins' if request.stat == 'wins' else 'defeats')}",
+        "say": result["headline"] + ".",
+        "chips": [f"{team['name']} biggest {'defeat' if request.stat == 'wins' else 'win'}", f"{team['name']} last 5 games"] if team else [],
+    }
+    if len(rows) <= STRIP_GAMES:
+        made["strip"] = [{"value": r["score"], "name": f"{r['home']} v {r['away']}", "note": r["date"], "hit": r["rank"] == 1} for r in rows]
+    return made
+
+
+def streak_card(request, result, question):
+    say, when, note = re.match(r"(.*: \d+ match(?:es)?), ([^(]*?)(?: \((.*)\))?$", result["headline"]).groups()
+    n, name = len(result["proof"]), request._named["team"]["name"]
+    one, more = {"wins": ("win", "wins in a row"), "unbeaten": ("game unbeaten", "games unbeaten"), "losses": ("defeat", "defeats in a row"), "clean_sheets": ("clean sheet", "clean sheets in a row")}[request.stat]
+    made = {
+        "tab": f"{name}, longest run", "number": n, "unit": one if n == 1 else more, "say": say + ".",
+        "line": f"{when[0].upper()}{when[1:]}." + (f" It is {note}." if note else ""),
+        "chips": [f"{name} longest {'unbeaten' if request.stat != 'unbeaten' else 'winning'} run", f"{name} last 5 games"],
+    }
+    if n <= STRIP_GAMES:
+        made["strip"] = team_strip(result["proof"])
+    return made
+
+
+def team_comparison_card(request, result, question):
+    totals = {r["team"]: r for r in result["proof"]}
+    column, word, have = next(
+        (column, word, have) for pattern, column, word, have in (
+            (r"clean[- ]sheet", "clean sheets", "clean sheets", "kept more clean sheets"), (r"conced|defen[cs]", "goals against", "goals conceded", "conceded more goals"),
+            (r"goal|scor|attack", "goals for", "goals", "scored more goals"), ("", "won", "wins", "won more games"),
+        ) if re.search(pattern, question, re.I))
+    one, two = totals
+    ahead = max(totals, key=lambda name: totals[name][column])
+    level = totals[one][column] == totals[two][column]
+    return {
+        "tab": f"{one} v {two}, season", "say": f"{one} and {two} are level on {word}{request._scope}." if level else f"{ahead} have {have}{request._scope}.",
+        "versus": [{"name": name, "value": r[column]} for name, r in totals.items()],
+        "line": " ".join(natural(part) for part in result["headline"].removesuffix(request._scope).split("; ")),
+        "chips": [f"{one} v {two} last 5 meetings", f"{one} last 5 games", f"{two} last 5 games"],
+    }
+
+
 CARDS = {
     "player_recent_form": player_card, "player_season_stat": player_card, "team_recent_form": team_form_card,
     "team_season_record": team_season_card, "top_players": top_card, "competition_table": table_card,
-    "head_to_head": meetings_card, "player_comparison": comparison_card,
+    "head_to_head": meetings_card, "player_comparison": comparison_card, "team_ranking": team_ranking_card, "team_by_season": by_season_card,
+    "biggest_results": biggest_card, "team_streak": streak_card, "team_comparison": team_comparison_card,
 }
 
 

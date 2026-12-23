@@ -53,6 +53,14 @@ EXPECTED = {
     "Manchester City's record last season": "Manchester City has no matches in 2025/26.",
     "Manchester City's top scorer": "Manchester City, most goals this season: top 4",
     "Manchester City's last 5 Champions League games": "Manchester City: 0 wins, 0 draws and 1 loss in their last 1 match in the Champions League (only 1 in the last five seasons)",
+    "Which Premier League team has the most clean sheets?": "Most clean sheets this season in the Premier League: Manchester City with 1",
+    "Best defence in the Premier League this season": "Fewest goals conceded this season in the Premier League: Brentford and Fulham with 1",
+    "Manchester City goals in each season": "Manchester City: goals in the last five seasons: 2022/23 n/a, 2023/24 n/a, 2024/25 n/a, 2025/26 n/a, 2026/27 10",
+    "Manchester City's biggest win this season": "Manchester City's biggest win this season: Manchester City 2-0 Leeds United",
+    "Highest-scoring matches in the Premier League": "The highest-scoring match this season in the Premier League: Manchester City 3-3 Chelsea",
+    "Manchester City's longest unbeaten run this season": "Manchester City's longest unbeaten run this season: 4 matches, from 21 Nov 2026 to 5 Dec 2026",
+    "Compare Manchester City and Arsenal this season": "Manchester City: 1 win, 4 draws and 1 loss, 10 goals for and 9 against, 1 clean sheet; Arsenal: 0 wins, 1 draw and 0 losses, 2 goals for and 2 against, 0 clean sheets this season",
+    "Manchester City vs Arsenal": "Manchester City 0 wins, Arsenal 0 wins and 1 draw in their last 1 meeting (only 1 in the last five seasons)",
     "Who will win the league?": answer.COULDNT_VERIFY,
 }
 
@@ -102,8 +110,8 @@ def test_question_is_answered_from_the_data(ask, question, expected):
         assert answer.numbers_in(body["summary"]) <= answer.numbers_in(rows)
 
 
-def test_there_are_about_thirty_questions_covering_every_type():
-    assert 30 <= len(CASES) <= 40
+def test_there_are_a_few_dozen_questions_covering_every_type():
+    assert 30 <= len(CASES) <= 60
     assert {e["query"] for _, e in CASES} == {
         *answer.VERIFIED, "none",
     }

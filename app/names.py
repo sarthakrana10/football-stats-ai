@@ -58,6 +58,7 @@ undefeated under underperform underperformed underperforming underrated unique u
 wage wait want wanted was wasn way wednesday week weekend well went were weren what when where whether which while white who whole whom whose why will win window wing wingback
 winger winless winner winning winrate with within without won wonder wondering world worse worst worth would wouldn write wrong xgi year yellow yes yesterday yet you young
 younger youngest your yourself zero
+annual breakdown concedes drubbing hammering haul invincible meanest progression solid stingiest streaky thrashed thrashing tightest trend victories victory yearly
 """.split())
 
 

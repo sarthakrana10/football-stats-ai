@@ -50,6 +50,14 @@ CASES = [
     ("Manchester City's record last season", req("team_season_record", team="Manchester City", season="last")),
     ("Manchester City's top scorer", req("top_players", team="Manchester City", stat="goals", limit=10)),
     ("Manchester City's last 5 Champions League games", req("team_recent_form", team="Manchester City", games=5, competition="uefa.champions")),
+    ("Which Premier League team has the most clean sheets?", req("team_ranking", stat="clean_sheets", competition="eng.1", limit=10)),
+    ("Best defence in the Premier League this season", req("team_ranking", stat="goals_conceded", competition="eng.1", limit=10, season="this")),
+    ("Manchester City goals in each season", req("team_by_season", team="Manchester City", stat="goals", season="every")),
+    ("Manchester City's biggest win this season", req("biggest_results", team="Manchester City", stat="wins", limit=5, season="this")),
+    ("Highest-scoring matches in the Premier League", req("biggest_results", stat="goals", competition="eng.1", limit=5)),
+    ("Manchester City's longest unbeaten run this season", req("team_streak", team="Manchester City", stat="unbeaten", season="this")),
+    ("Compare Manchester City and Arsenal this season", req("team_comparison", team="Manchester City", opponent="Arsenal", season="this")),
+    ("Manchester City vs Arsenal", req("head_to_head", team="Manchester City", opponent="Arsenal", games=5)),
     ("Who will win the league?", req("none")),
 ]
 

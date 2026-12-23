@@ -199,3 +199,19 @@ Two players' Season totals for the same stats, side by side, with the same choic
 
 **Head-to-head** (Verified query):
 The Head-to-head matches between two teams and their Results: the last N, or all of them in a season the question names. Home or away means the first team's.
+
+**Team ranking**:
+The teams ranked by goals scored, goals conceded, clean sheets, wins, draws or losses, in one Tracked competition or in all of them, for one season or every Covered season, home or away. For goals conceded the fewest come first; for the rest, the most. Teams tied at the cut-off are all included. When goals conceded are counted over several competitions or seasons, only teams with at least half as many matches as the team with the most are ranked, and the Answer says so. It never ranks by points: that is the Competition table.
+
+**Team season by season**:
+One stat of one team with a row for each Covered season. A season in which the team wasn't in a Tracked competition is n/a. It takes the same stats as Team ranking.
+
+**Biggest results**:
+The matches with the biggest goal difference, as wins or as defeats, or with the most goals, for one team or a whole competition. Matches tied at the cut-off are all included. A match decided by a penalty shootout is not a win.
+
+**Team streak**:
+One team's longest run of wins, matches unbeaten, defeats or clean sheets, with its dates and whether it is still going. A run counts only the matches of the season and competition asked for, so one in a named competition ignores the matches in between. Of runs equally long, the latest is shown.
+_Avoid_: Form (that is Team recent form)
+
+**Team comparison**:
+Two teams' records for the same season side by side. Their matches against each other are the Head-to-head, which is also what an unclear "Arsenal vs Chelsea" means.
