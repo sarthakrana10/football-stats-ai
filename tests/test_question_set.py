@@ -81,7 +81,7 @@ def ask(conn, monkeypatch):
     for match_id in DETAILED_MATCHES:
         source = "no-xg.json" if match_id == "401878753" else f"{match_id}-253989.json"
         db.save_detailed(conn, match_id, {"253989": espn.parse_detailed(json.loads((DETAILED / source).read_text()))})
-    conn.execute("refresh materialized view player_seasons_ai")
+    db.refresh_ai_views(conn)
     for competition in ("eng.1", "uefa.champions"):
         raw = json.loads((FIXTURES / "standings" / f"{competition}.json").read_text())
         db.save_standings(conn, competition, espn.parse_standings(raw))

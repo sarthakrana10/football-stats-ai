@@ -19,7 +19,7 @@ def rates(ask, conn):  # noqa: F811
     """In La Liga Ann scores 2 in 180 minutes with 5 shots. Cy plays 20 of 90."""
     played(conn, "86", x1=(90, 4), x2=(20, 1))
     played(conn, "87", x1=(90, 1))
-    conn.execute("refresh materialized view player_seasons_ai")
+    db.refresh_ai_views(conn)
 
 
 def test_the_library_has_seventeen_searches():
@@ -68,7 +68,7 @@ def test_a_player_tied_at_the_cut_off_is_included(ask, rates, conn):  # noqa: F8
     played(conn, "86", x1=(90, 4), x2=(45, 1))
     conn.execute("update appearances set stats = '{\"goalAssists\": 1}' where match_id = '86' and player_id = 'x2'")
     conn.execute("update appearances set stats = '{\"goalAssists\": 2}' where match_id in ('86', '87') and player_id = 'x1'")
-    conn.execute("refresh materialized view player_seasons_ai")
+    db.refresh_ai_views(conn)
     body = ask({**RATE, "stat": "assists_per90", "limit": 1}, "Best assists per 90 in La Liga")
     assert [(r["rank"], r["player"], r["assists per 90"]) for r in body["proof"]] == [(1, "Ann Bee", 2), (1, "Cy Dee", 2)]
 
@@ -83,7 +83,7 @@ def test_an_everyday_word_is_a_rate(ask, rates):  # noqa: F811
 
 def test_a_percentage_is_shown_as_one(ask, conn):  # noqa: F811
     db.save_detailed(conn, "86", {"x1": {"minutes": 90, "totalPasses": 40, "accuratePasses": 30}})
-    conn.execute("refresh materialized view player_seasons_ai")
+    db.refresh_ai_views(conn)
     card = ask({**RATE, "stat": "pass_completion_pct"}, "Best passer in La Liga")["card"]
     assert (card["number"], card["unit"], card["say"]) == (75, "% pass completion", "Ann Bee has the best pass completion this season in La Liga, with 75%.")
 

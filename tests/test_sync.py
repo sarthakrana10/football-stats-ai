@@ -6,6 +6,7 @@ import urllib.error
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
+import psycopg
 import pytest
 
 from app import db, espn, sync
@@ -534,3 +535,29 @@ def test_a_sync_with_a_failed_competition_still_refreshes_the_ai_season_totals(c
     with pytest.raises(RuntimeError, match="ger.1"):
         sync.run_all(conn, TODAY)
     assert season_goals(conn, "Erling Haaland") == 4
+
+
+def match_goals(conn):
+    return conn.execute("select sum(goals) as goals from player_matches_ai where player = 'Erling Haaland' and competition = 'eng.1'").fetchone()["goals"]
+
+
+def test_a_sync_refreshes_the_stored_match_table(conn, fake_espn):
+    sync.run_all(conn, TODAY)
+    assert match_goals(conn) == 4
+    conn.execute("update appearances set stats = jsonb_set(stats, '{totalGoals}', '0') where player_id = '253989'")
+    assert match_goals(conn) == 4
+    sync.run_all(conn, TODAY)
+    assert (match_goals(conn), season_goals(conn, "Erling Haaland")) == (0, 0)
+
+
+def test_a_failed_refresh_keeps_the_old_rows_and_records_a_failed_run(conn, fake_espn):
+    sync.job(conn, [], TODAY)
+    synced = conn.execute("select * from sync_state").fetchall()
+    conn.execute("update appearances set stats = jsonb_set(stats, '{totalGoals}', '0') where player_id = '253989'")
+    conn.execute("drop index player_seasons_ai_key")  # the season table can no longer be refreshed, after the match table was
+    with pytest.raises(psycopg.Error):
+        sync.job(conn, [], TODAY)
+    assert (match_goals(conn), season_goals(conn, "Erling Haaland")) == (4, 4)
+    run = conn.execute("select * from sync_runs order by finished desc limit 1").fetchone()
+    assert not run["passed"] and "player_seasons_ai" in run["message"]
+    assert conn.execute("select * from sync_state").fetchall() == synced
