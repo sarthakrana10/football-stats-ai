@@ -321,8 +321,7 @@ def test_season_words_are_left_alone_when_the_query_reads_more_than_one_season(a
 @pytest.mark.parametrize("words", ["the season before last", "two seasons ago", "the season before last season"])
 def test_the_season_before_last_is_the_current_one_minus_two(ask, words):
     sql = f"select player, sum(goals) + 1 as goals from player_matches_ai where player = 'Star' and season = {{}} group by player"
-    pick = {**NONE, "query": "player_season_stat", "player": "Star", "stat": "goals"}
-    rejected(ask, f"Star's goals {words}", sql.format(2025), "season 2024", pick=pick, headline=f"{{1.goals}} {words}")
+    rejected(ask, f"Star's goals {words}", sql.format(2025), "season 2024", headline=f"{{1.goals}} {words}")
 
 
 def test_a_date_window_needs_no_season(ask):
@@ -380,7 +379,7 @@ def test_an_everyday_word_is_never_declined_or_given_another_stat(ask, pick):
 
 def test_a_past_season_never_gets_this_seasons_verified_answer(ask):
     pick = {**NONE, "query": "player_season_stat", "player": "Star", "stat": "goals"}
-    assert accepted(ask, "Star's goals last season", GOALS_OF_STAR.replace("2026", "2025"), pick=pick)["proof"][0]["goals"] == 4
+    assert ask("Star's goals last season", pick=pick)["headline"] == "Star (Reds): 4 goals in 2025/26"
 
 
 def test_defaults_are_labelled_only_when_the_question_leaves_them_out(ask):

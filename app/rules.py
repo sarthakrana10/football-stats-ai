@@ -21,6 +21,17 @@ MANY_SEASONS = re.compile(r"\b(?:seasons|(?:by|each|every|per) season|career|eve
 SEASON = r"(?:20\d\d[/-](?:20)?\d\d|\d\d/\d\d)\b"
 SEASON_RANGE = re.compile(rf"\b(?:since|from|between|before|after|until) (?:the |start of |beginning of |seasons? )*{SEASON}|{SEASON} (?:up )?(?:to|through|until|-|–) ", re.I)
 
+MONTHS = "january|february|april|june|july|august|september|october|november|december"
+# What SEASON_RANGE misses: ranges in words or bare years, several seasons but not all five, months and dates.
+PART_OF_SEASONS = re.compile(
+    rf"\bsince\b|\b(?:{MONTHS}|christmas|boxing day|new year)\b"
+    r"|\b(?:in|during|of|from|until|by|before|after|last|early|late|mid|\d+(?:st|nd|rd|th)?)[- ](?:march|may|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b|\b(?:march|may) \d"
+    r"|\b(?:(?:this|last|past|previous) (?:\w+ )?|per |each |every )(?:day|week|weekend|fortnight|month)s?\b"
+    r"|\b(?:[2-4]|two|three|four|couple of|few|several|both) (?:\w+ )?seasons\b(?! ago)|\bnext season\b|\bhalf of (?:the|this|last) season\b"
+    r"|\bthis (?:and|or|vs?|versus|to) (?:the )?last season\b|\b(?:and|or|vs?|versus|than|to|with) (?:the )?last(?: one)?\W*$"
+    r"|\b(?:from|between) 20\d\d\b|\b20\d\d (?:and|or|to|through|until|till|onwards?|-|–)(?!\w)|\b\d{1,2}/\d{1,2}/\d{2,4}\b"
+    r"|\b(?:until|after|(?<!season )before) (?:the )?(?:(?:last|this) season|season before last|(?:two|2) seasons ago|20\d\d)\b"
+    r"|\b20\d\d-\d\d-\d\d\b", re.I)
 SEASON_WORDS = re.compile(r"\b(?:the )?(season before last(?: season)?|(?:two|2) seasons ago|last season|this season)\b", re.I)
 PENALTY = re.compile(r"\b(?:penalt(?:y|ys|ies)|pens|spot[- ]kicks?)\b(?! (?:area|box))", re.I)
 SHOOTOUT = re.compile(r"\bshoot[- ]?outs?\b", re.I)
@@ -82,12 +93,26 @@ def asked_seasons(question, current):
     return asked
 
 
+def part_of_seasons(question):
+    """Whether a question is about a range of seasons, a month or a date, which no season blank can hold."""
+    return bool(SEASON_RANGE.search(question) or PART_OF_SEASONS.search(question))
+
+
+def names_one_season(question):
+    """Whether a question names a season in words asked_seasons can't read, such as "in 2023" or "last term"."""
+    return bool(re.search(r"\b20\d\d\b|\bprevious season\b|\b(?:last|previous) (?:year|term|campaign)\b", question, re.I))
+
+
+def outside_data(outside, covered):
+    return f"{season_names(outside)} is outside the data, which covers {season_name(covered[0])} to {season_name(covered[-1])}"
+
+
 def coverage_note(sql, question, seasons, covered):
-    years = {int(y) for y in re.findall(r"(?<![/-])\b20\d\d\b", question)} | (asked_seasons(question, covered[-1]) or set())
-    outside = {y for y in years if y < covered[0]}
+    asked = asked_seasons(question, covered[-1]) or set()
+    years = {int(y) for y in re.findall(r"(?<![/-])\b20\d\d\b", question)} | asked
+    outside = {y for y in years if y < covered[0]} | {y for y in asked if y > covered[-1]}
     if outside and seasons:
-        return (f"{season_names(outside)} is outside the data, which covers {season_name(covered[0])} to "
-                f"{season_name(covered[-1])}, so this uses {season_names(seasons)} instead.")
+        return f"{outside_data(outside, covered)}, so this uses {season_names(seasons)} instead."
     stats = limited_stats(sql) or [c for c in COVERAGE if re.search(rf"\b{re.escape(stat_name(c))}(?!\w)", question, re.I)]
     stats = [c for c in stats if c.endswith("_per90") or c in db.RATIOS] or [c for c in stats if c not in db.QUALIFIED]
     first = max((COVERAGE[c] for c in stats), default=0)

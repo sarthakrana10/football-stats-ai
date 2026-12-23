@@ -2,7 +2,7 @@ import sys
 
 from app import answer, db
 
-BLANK = {"player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None}
+BLANK = {"player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None, "season": None, "venue": None, "against": None}
 
 
 def req(query, **fields):
@@ -10,7 +10,7 @@ def req(query, **fields):
 
 
 GOALS = req("player_recent_form", player="Erling Haaland", stat="goals", games=5)
-SEASON_GOALS = req("player_season_stat", player="Erling Haaland", stat="goals")
+SEASON_GOALS = req("player_season_stat", player="Erling Haaland", stat="goals", season="this")
 
 CASES = [
     ("Erling Haaland's goals in his last 5 games", GOALS),
@@ -26,15 +26,15 @@ CASES = [
     ("Daniel James goals in his last 5 games", req("player_recent_form", player="Daniel James", stat="goals", games=5)),
     ("Nobodyatall goals in his last 5 games", req("player_recent_form", player="Nobodyatall", stat="goals", games=5)),
     ("How many goals has Erling Haaland scored this season?", SEASON_GOALS),
-    ("How many Champions League assists has Erling Haaland got this season?", req("player_season_stat", player="Erling Haaland", stat="assists", competition="uefa.champions")),
-    ("Erling Haaland's xG this season", req("player_season_stat", player="Erling Haaland", stat="xg")),
-    ("How many assists has Pedro Neto got this season?", req("player_season_stat", player="Pedro Neto", stat="assists")),
-    ("How many goals and assists has Erling Haaland got this season?", req("player_season_stat", player="Erling Haaland", stat="goals_and_assists")),
+    ("How many Champions League assists has Erling Haaland got this season?", req("player_season_stat", player="Erling Haaland", stat="assists", competition="uefa.champions", season="this")),
+    ("Erling Haaland's xG this season", req("player_season_stat", player="Erling Haaland", stat="xg", season="this")),
+    ("How many assists has Pedro Neto got this season?", req("player_season_stat", player="Pedro Neto", stat="assists", season="this")),
+    ("How many goals and assists has Erling Haaland got this season?", req("player_season_stat", player="Erling Haaland", stat="goals_and_assists", season="this")),
     ("How has Manchester City performed in their last 5 games?", req("team_recent_form", team="Manchester City", games=5)),
     ("How have Manchester City done in their last 2 matches?", req("team_recent_form", team="Manchester City", games=2)),
     ("How has Arsenal performed in their last 5 games?", req("team_recent_form", team="Arsenal", games=5)),
-    ("What's Manchester City's win/loss record this season?", req("team_season_record", team="Manchester City")),
-    ("How many clean sheets has Arsenal kept this season?", req("team_season_record", team="Arsenal")),
+    ("What's Manchester City's win/loss record this season?", req("team_season_record", team="Manchester City", season="this")),
+    ("How many clean sheets has Arsenal kept this season?", req("team_season_record", team="Arsenal", season="this")),
     ("How many clean sheets have Manchester City kept in the Premier League?", req("team_season_record", team="Manchester City", competition="eng.1")),
     ("Top 5 scorers in the Premier League", req("top_players", stat="goals", competition="eng.1", limit=5)),
     ("Top 3 assist providers in the Premier League", req("top_players", stat="assists", competition="eng.1", limit=3)),
@@ -45,6 +45,11 @@ CASES = [
     ("Show the last 5 Manchester City vs Barcelona results", req("head_to_head", team="Manchester City", opponent="Barcelona", games=5)),
     ("Arsenal vs Leeds United head to head", req("head_to_head", team="Arsenal", opponent="Leeds United", games=5)),
     ("Compare Erling Haaland and Phil Foden in goals and assists", req("player_comparison", player="Erling Haaland", opponent="Phil Foden", stat="goals_and_assists")),
+    ("Erling Haaland's away goals this season", req("player_season_stat", player="Erling Haaland", stat="goals", season="this", venue="away")),
+    ("How many goals does Erling Haaland have against Chelsea?", req("player_season_stat", player="Erling Haaland", stat="goals", against="Chelsea")),
+    ("Manchester City's record last season", req("team_season_record", team="Manchester City", season="last")),
+    ("Manchester City's top scorer", req("top_players", team="Manchester City", stat="goals", limit=10)),
+    ("Manchester City's last 5 Champions League games", req("team_recent_form", team="Manchester City", games=5, competition="uefa.champions")),
     ("Who will win the league?", req("none")),
 ]
 

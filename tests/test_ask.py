@@ -109,10 +109,10 @@ def test_each_answer_is_verified_and_says_how_the_question_was_read(ask):
     assert body["answer_type"] == "verified"
     assert body["read_as"] == "Player recent form: Erling Haaland (Manchester City), goals, last 5 games"
     assert ask("City form")["read_as"] == "Team recent form: Manchester City, last 5 matches"
-    assert ask("Top 2 scorers")["read_as"] == "Top players: goals, Premier League, top 2"
-    assert ask("Haaland season goals")["read_as"] == "Player season stat: Erling Haaland (Manchester City), goals, all competitions"
+    assert ask("Top 2 scorers")["read_as"] == "Top players: goals, Premier League, top 2, 2026/27"
+    assert ask("Haaland season goals")["read_as"] == "Player season stat: Erling Haaland (Manchester City), goals, all competitions, 2026/27"
     assert ask("Haaland v Foden")["read_as"] == (
-        "Player comparison: Erling Haaland (Manchester City), Phil Foden (Manchester City), goals and assists, all competitions"
+        "Player comparison: Erling Haaland (Manchester City), Phil Foden (Manchester City), goals and assists, all competitions, 2026/27"
     )
 
 
@@ -158,8 +158,8 @@ def test_players_tied_at_the_cut_off_are_all_included(ask):
     assert body["headline"] == "Premier League, most assists this season: top 1 (2 players, as ties at the cut-off are included)"
 
 
-def test_top_players_needs_a_tracked_competition(ask):
-    assert "name a competition" in ask("Top scorers nowhere")["message"]
+def test_top_players_with_no_competition_counts_them_all(ask):
+    assert ask("Top scorers nowhere")["headline"].startswith("All competitions, most goals this season: top 5")
 
 
 def test_top_players_with_no_matches_yet(ask):

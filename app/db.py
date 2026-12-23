@@ -351,9 +351,17 @@ def names(conn, everyone=False):
     ).fetchall()
 
 
-def recent_team_matches(conn, team_id, n):
+def limits(side):
+    """The WHERE conditions the Verified queries share. side is the SQL for the team the Answer is about, or the player's team in that match."""
+    return f"""(%(seasons)s::int[] is null or m.season = any(%(seasons)s))
+             and (%(competition)s::text is null or m.competition = %(competition)s)
+             and (%(at_home)s::boolean is null or (m.home_team_id = {side}) = %(at_home)s)
+             and (%(against)s::text is null or %(against)s = case when m.home_team_id = {side} then m.away_team_id else m.home_team_id end)"""
+
+
+def recent_team_matches(conn, team_id, n, only):
     return conn.execute(
-        """select m.id as match_id, m.competition, m.season, m.kickoff,
+        f"""select m.id as match_id, m.competition, m.season, m.kickoff,
                   (m.home_team_id = %(team)s) as at_home,
                   opp.name as opponent,
                   case when m.home_team_id = %(team)s then m.home_score else m.away_score end as goals_for,
@@ -364,15 +372,16 @@ def recent_team_matches(conn, team_id, n):
            join teams opp on opp.id = case when m.home_team_id = %(team)s
                                            then m.away_team_id else m.home_team_id end
            where %(team)s in (m.home_team_id, m.away_team_id)
+             and {limits("%(team)s")}
            order by m.kickoff desc
            limit %(n)s""",
-        {"team": team_id, "n": n},
+        {"team": team_id, "n": n, **only},
     ).fetchall()
 
 
-def team_season_record(conn, team_id, competition=None):
+def team_season_record(conn, team_id, only):
     return conn.execute(
-        """select m.competition,
+        f"""select m.season, m.competition,
                   count(*)::int as played,
                   count(*) filter (where gf > ga)::int as won,
                   count(*) filter (where gf = ga)::int as drawn,
@@ -384,33 +393,34 @@ def team_season_record(conn, team_id, competition=None):
            cross join lateral (select case when m.home_team_id = %(team)s then m.home_score else m.away_score end as gf,
                                       case when m.home_team_id = %(team)s then m.away_score else m.home_score end as ga) s
            where %(team)s in (m.home_team_id, m.away_team_id)
-             and m.season = (select max(season) from matches)
-             and (%(competition)s::text is null or m.competition = %(competition)s)
-           group by m.competition
-           order by m.competition""",
-        {"team": team_id, "competition": competition},
+             and {limits("%(team)s")}
+           group by m.season, m.competition
+           order by m.season, m.competition""",
+        {"team": team_id, **only},
     ).fetchall()
 
 
-def head_to_head(conn, team_a, team_b, n):
+def head_to_head(conn, team_a, team_b, n, only):
+    """The last n meetings, or all of them if n is None. Home and away are team_a's."""
     return conn.execute(
-        """select m.id as match_id, m.competition, m.season, m.kickoff,
+        f"""select m.id as match_id, m.competition, m.season, m.kickoff,
                   m.home_team_id, home.name as home, away.name as away,
                   m.home_score, m.away_score, m.home_shootout, m.away_shootout
            from matches m
            join teams home on home.id = m.home_team_id
            join teams away on away.id = m.away_team_id
-           where (m.home_team_id = %(a)s and m.away_team_id = %(b)s)
-              or (m.home_team_id = %(b)s and m.away_team_id = %(a)s)
+           where %(a)s in (m.home_team_id, m.away_team_id)
+             and {limits("%(a)s")}
            order by m.kickoff desc
            limit %(n)s""",
-        {"a": team_a, "b": team_b, "n": n},
+        {"a": team_a, "n": n, **only, "against": team_b},
     ).fetchall()
 
 
-def recent_appearances(conn, player_id, n):
+def appearances(conn, player_id, only, n=None):
+    """A player's Appearances, newest first: the last n, or all of them."""
     return conn.execute(
-        """select m.id as match_id, m.competition, m.season, m.kickoff,
+        f"""select m.id as match_id, m.competition, m.season, m.kickoff,
                   (m.home_team_id = a.team_id) as at_home,
                   opp.name as opponent,
                   case when m.home_team_id = a.team_id then m.home_score else m.away_score end as goals_for,
@@ -421,48 +431,28 @@ def recent_appearances(conn, player_id, n):
            left join detailed_stats d on d.match_id = a.match_id and d.player_id = a.player_id
            join teams opp on opp.id = case when m.home_team_id = a.team_id
                                            then m.away_team_id else m.home_team_id end
-           where a.player_id = %s
+           where a.player_id = %(player)s and {limits("a.team_id")}
            order by m.kickoff desc
-           limit %s""",
-        (player_id, n),
+           limit %(n)s""",
+        {"player": player_id, "n": n, **only},
     ).fetchall()
 
 
-def season_appearances(conn, player_id, season, competition=None):
+def top_players(conn, stat_key, n, team_id, only):
+    """team_id counts only what players did for that team, whichever team they are at now."""
     return conn.execute(
-        """select m.id as match_id, m.competition, m.season, m.kickoff,
-                  (m.home_team_id = a.team_id) as at_home,
-                  opp.name as opponent,
-                  case when m.home_team_id = a.team_id then m.home_score else m.away_score end as goals_for,
-                  case when m.home_team_id = a.team_id then m.away_score else m.home_score end as goals_against,
-                  a.stats, d.stats as detailed
-           from appearances a
-           join matches m on m.id = a.match_id
-           left join detailed_stats d on d.match_id = a.match_id and d.player_id = a.player_id
-           join teams opp on opp.id = case when m.home_team_id = a.team_id
-                                           then m.away_team_id else m.home_team_id end
-           where a.player_id = %(player)s and m.season = %(season)s
-             and (%(competition)s::text is null or m.competition = %(competition)s)
-           order by m.kickoff desc""",
-        {"player": player_id, "season": season, "competition": competition},
-    ).fetchall()
-
-
-def top_players(conn, competition, stat_key, n):
-    return conn.execute(
-        """select player_id, name, total from (
+        f"""select player_id, name, total from (
                select p.id as player_id, p.name, sum(coalesce((a.stats->>%(key)s)::numeric, 0))::int as total,
                       rank() over (order by sum(coalesce((a.stats->>%(key)s)::numeric, 0)) desc) as pos
                from appearances a
                join matches m on m.id = a.match_id
                join players p on p.id = a.player_id
-               where m.competition = %(competition)s
-                 and m.season = (select max(season) from matches)
+               where (%(team)s::text is null or a.team_id = %(team)s) and {limits("a.team_id")}
                group by p.id, p.name
            ) ranked
            where pos <= %(n)s and total > 0
            order by total desc, name""",
-        {"key": stat_key, "competition": competition, "n": n},
+        {"key": stat_key, "team": team_id, "n": n, **only},
     ).fetchall()
 
 

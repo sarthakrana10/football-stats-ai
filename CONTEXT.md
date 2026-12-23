@@ -37,7 +37,7 @@ _Avoid_: Last updated, freshness
 ### Questions
 
 **Verified query**:
-A hand-checked query with typed blanks (player, team, stat, competition, season, window, limit) that answers a whole family of questions however they are worded. Every blank is resolved before the query runs, a player blank only against players and a team blank only against teams. The library starts with the eight common kinds of question below and grows when a Computed Answer is checked and promoted. A factual question that no Verified query fits gets a Computed Answer; only a question that asks for an opinion rather than a number ("most underrated") is declined, with two rephrasings that can be measured, or one that needs a fact the data lacks, such as penalties.
+A hand-checked query with typed blanks (player, team, stat, competition, season, home or away, opponent, window, limit) that answers a whole family of questions however they are worded. Every blank is resolved before the query runs, a player blank only against players and a team blank only against teams. The library starts with the eight common kinds of question below and grows when a Computed Answer is checked and promoted. A factual question that no Verified query fits gets a Computed Answer; only a question that asks for an opinion rather than a number ("most underrated") is declined, with two rephrasings that can be measured, or one that needs a fact the data lacks, such as penalties.
 _Avoid_: Template, saved query, trusted asset, question type
 
 **Read as line**:
@@ -165,7 +165,7 @@ A player who has done enough for a rate to mean something: at least 30 minutes f
 _Avoid_: Eligible, regular, minimum minutes
 
 **Season total**:
-A player's or team's stat summed over every Tracked competition in one season, always shown with its per-competition split (for example "17 goals: 12 Premier League, 5 Champions League"). When the user names a competition, only that competition is counted.
+A player's or team's stat summed over every Tracked competition in one season, always shown with its per-competition split (for example "17 goals: 12 Premier League, 5 Champions League"). A total over every Covered season is split by season instead. When the user names a competition, only that competition is counted.
 _Avoid_: All-competitions total, season tally
 
 **Head-to-head**:
@@ -175,27 +175,27 @@ _Avoid_: H2H record, rivalry history
 ### Verified queries
 
 **Player season stat**:
-One player's Season total for one stat, or for goals and assists as two separate counts, for example "How many goals has Haaland scored this season?"
+One player's Season total for one stat, or for goals and assists as two separate counts, for example "How many goals has Haaland scored this season?" It can count one past season or every Covered season, home or away games only, or games against one team. Against a team, every Covered season counts unless the question names one.
 
 **Player recent form**:
-One player's stats over his last N Appearances, for example "Salah's goals in his last 9 games".
+One player's stats over his last N Appearances, for example "Salah's goals in his last 9 games". It can count only home or away games, games against one team or games in one Tracked competition: his "last 5 away games" are his last five away Appearances.
 
 **Team recent form**:
-One team's Results over its last N matches in Tracked competitions.
+One team's Results over its last N matches in Tracked competitions, or in one of them, home and away or only one of the two.
 
 **Team season record**:
-One team's Results, goals or clean sheets over a season, split by Tracked competition, or for one of them if the question names it.
+One team's Results, goals or clean sheets over a season, split by Tracked competition, or for one of them if the question names it. It can count home or away matches only. Over every Covered season it is split by season instead.
 
 **Competition table**:
 A Tracked competition's standings exactly as the Source publishes them, including deductions and tie-breaks.
 _Avoid_: League table (the Champions League has no league table in this sense)
 
 **Top players**:
-The players ranked by one stat in one Tracked competition. Players tied at the cut-off are all included.
+The players ranked by one stat in one Tracked competition or in all of them, for one season or every Covered season, home or away. It can cover one team's players only, and then counts what each did for that team, even if he has left. Players tied at the cut-off are all included.
 _Avoid_: Leaderboard, top scorers (the stat may be assists)
 
 **Player comparison**:
-Two players' Season totals for the same stats, side by side.
+Two players' Season totals for the same stats, side by side, with the same choice of season, home or away, and opponent as Player season stat.
 
 **Head-to-head** (Verified query):
-The Head-to-head matches between two teams and their Results.
+The Head-to-head matches between two teams and their Results: the last N, or all of them in a season the question names. Home or away means the first team's.

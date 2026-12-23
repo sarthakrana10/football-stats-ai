@@ -23,7 +23,7 @@ behind being below bench best better between beyond big bigger biggest bin black
 but calculate calendar came can cannot card career carried carries carry carrying case center central centre champion championship chance change check choke choked christmas
 clean clear clearance clinical close club coach collect collected collecting combined come comeback coming commit committed committing common comp compare compared comparison
 competition competitive complete completed completion concede conceded conceding consecutive considering continental contract contribute contributed contribution conversion
-convert converted corner correct cost could count counted counting countries country create created creating creation creative creator cross crosses crossing cup current
+convert converted corner correct cost could couple count counted counting countries country create created creating creation creative creator cross crosses crossing cup current
 currently daily dangerous data date day deadliest deadly debut december decide decided decimal defeat defeated defence defend defended defender defending defense defensive
 defensively del den der derby despite did didn didnt difference different dirtiest discipline distance divide divided division does doesn doesnt doing domestic dominant
 dominate dominated don done dont double down draw drawing drawn drew dribble dribbled dribbler dribbling drop dropped dropping duel during each earlier early earn earned

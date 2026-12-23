@@ -75,13 +75,13 @@ def test_goals_and_assists_this_season_are_two_separate_counts(ask):
 
 def test_a_club_record_for_one_competition_counts_only_that_one(ask):
     body = ask(q("team_season_record", team="PSV", competition="esp.1"), "How many clean sheets have PSV kept in La Liga?")
-    assert body["headline"] == "PSV: 0 wins, 0 draws and 1 loss, 1 goal for and 2 against, 0 clean sheets in La Liga"
+    assert body["headline"] == "PSV: 0 wins, 0 draws and 1 loss, 1 goal for and 2 against, 0 clean sheets this season in La Liga"
     assert [r["competition"] for r in body["proof"]] == ["La Liga"]
     assert "All competitions" not in body["assumptions"]
     assert (body["card"]["number"], body["card"]["unit"], body["card"]["say"]) == (0, "clean sheets", "PSV have kept no clean sheets this season in La Liga.")
     card = ask(q("team_season_record", team="PSV", competition="esp.1"))["card"]
     assert (card["say"], card["line"]) == ("PSV have no wins, no draws and 1 loss this season in La Liga.", "1 goal for and 2 against, no clean sheets.")
-    assert ask(q("team_season_record", team="PSV", competition="ita.1"))["message"] == "PSV has no matches in Serie A this season yet."
+    assert ask(q("team_season_record", team="PSV", competition="ita.1"))["message"] == "PSV has no matches this season in Serie A yet."
 
 
 @pytest.mark.parametrize("question", [
