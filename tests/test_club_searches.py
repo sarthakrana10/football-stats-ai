@@ -95,6 +95,26 @@ def test_season_by_season_needs_no_season_word_from_the_ai(ask):
     assert body["card"]["say"] == "Ajax's most wins in a season away from home in La Liga: 1, in 2026/27."
 
 
+@pytest.mark.parametrize("request_, question", [
+    (q("team_by_season", team="Ajax", stat="goals_conceded"), "In which season did Ajax concede the fewest goals?"), (q("team_by_season", team="Ajax", stat="goals_conceded"), "Ajax's best season for goals conceded"),
+    (q("team_by_season", team="PSV", stat="wins"), "PSV's worst season for wins"), (q("team_by_season", team="PSV"), "PSV points each season"),
+    (BIGGEST, "PSV's biggest win against Ajax"), ({**RUN, "stat": "losses"}, "PSV's longest winless run"), (PAIR, "Who has the better goal difference, PSV or Ajax?"),
+    ({**RANKING, "stat": "wins"}, "Best win percentage in La Liga"), (RANKING, "Most goals per game in La Liga"),
+])
+def test_what_a_search_does_not_measure_gets_a_computed_answer(ask, request_, question):
+    ask(request_, question)
+    assert computed(ask)
+
+
+def test_the_best_defence_in_a_cup_is_not_a_club_that_went_out_early(ask, conn):
+    """United went out after one match, having conceded 1. PSV conceded 3 in four matches and Ajax 6 in three."""
+    for number, away, score in ((90, AJAX, (2, 1)), (91, AJAX, (2, 1)), (92, AJAX, (2, 1)), (93, UTD, (1, 0))):
+        play(conn, number, 2026, number - 70, PSV, away, score, [("x1", "Ann Bee", PSV, 2, 0)], "uefa.champions")
+    body = ask({**RANKING, "stat": "goals_conceded", "competition": "uefa.champions"}, "Best defence in the Champions League")
+    assert ranked(body, "goals conceded") == [(1, "PSV", 3), (2, "Ajax", 6)]
+    assert body["cutoff_note"] == "Only clubs with at least 2 matches, half as many as the club with the most."
+
+
 def test_season_by_season_with_a_range_or_one_season_gets_a_computed_answer(ask):
     for question in ("PSV goals in each season since 2023/24", "PSV goals in each month of 2025/26", "PSV goals in the last 3 seasons"):
         ask(q("team_by_season", team="PSV", stat="goals", season="every"), question)
@@ -213,11 +233,21 @@ def test_two_clubs_seasons_are_side_by_side(ask):
 @pytest.mark.parametrize("question, say, values", [
     ("Who has scored more goals, PSV or Ajax?", "PSV have scored more goals this season.", [5, 3]),
     ("Who has more clean sheets, PSV or Ajax?", "Ajax have kept more clean sheets this season.", [1, 2]),
+    ("Who drew more games, PSV or Ajax?", "PSV and Ajax are level on draws this season.", [2, 2]),
     ("Who has conceded more goals, PSV or Ajax?", "PSV and Ajax are level on goals conceded this season.", [4, 4]),
 ])
 def test_a_comparison_shows_the_stat_that_was_asked_about(ask, question, say, values):
     card = ask(PAIR, question)["card"]
     assert (card["say"], [v["value"] for v in card["versus"]]) == (say, values)
+
+
+def test_two_clubs_joined_by_vs_can_still_be_compared(ask):
+    assert ask(PAIR, "PSV vs Ajax this season")["read_as"] == "Team comparison: PSV, Ajax, all competitions, 2026/27"
+    assert ask(RUN, "PSV's longest run without losing")["card"]["number"] == 2
+
+
+def test_a_comparison_of_losses_names_who_lost_more(ask):
+    assert ask({**PAIR, "season": "last"}, "Who lost more games last season, PSV or Ajax?")["card"]["say"] == "Ajax have lost more games in 2025/26."
 
 
 def test_a_comparison_needs_both_clubs_to_have_played(ask):

@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from typing import Literal
 
 import anthropic
+import psycopg
 from pydantic import BaseModel, ConfigDict
 
 # Run as a worker, this file sits beside another version of the app, so it uses only what every version has.
@@ -197,9 +198,18 @@ def unpack(version, folder):
     return folder
 
 
-def right_rows(cases):
+def right_rows(cases, tries=3):
+    def rows(sql):
+        for left in reversed(range(tries)):
+            try:
+                return ai_db.query(sql)
+            except (ConnectionError, psycopg.OperationalError):
+                if not left:
+                    raise
+                time.sleep(1)
+
     with ThreadPoolExecutor(2) as pool:
-        return dict(pool.map(lambda c: (c["id"], ai_db.query(c["sql"]) if c["sql"] else None), cases))
+        return dict(pool.map(lambda c: (c["id"], rows(c["sql"]) if c["sql"] else None), cases))
 
 
 def judge(client, case, given, right, right_later):
@@ -291,7 +301,11 @@ def main(argv=None):
                                           cwd=folder, env={**os.environ, "PYTHONPATH": str(path)}) for name, path in versions.items()}
         codes = {name: p.wait() for name, p in running.items()}
         given = {name: [json.loads(line) for line in (folder / f"{name}.out").read_text().splitlines()] for name in versions}
-        later = right_rows(cases)
+        try:
+            later = right_rows(cases)
+        except (ConnectionError, psycopg.OperationalError):
+            # The answers are paid for by now, so they are graded against the rows from before.
+            later = right
         client, stopped = capped_ai(job), any(codes.values())
 
         def mark(r):

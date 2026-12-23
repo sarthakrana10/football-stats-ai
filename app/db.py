@@ -511,15 +511,14 @@ def top_players(conn, stat_key, n, team_id, only):
 
 
 def rate_parts(stat):
-    """What a rate divides, what it divides by, and what a Qualified player needs: a stat and how much of it for each match."""
+    """What a rate divides, what it divides by, and the flag of the players Qualified for it."""
     top, bottom = RATIOS[stat][:2] if stat in RATIOS else (PER90[stat.removesuffix("_per90")], "minutes")
-    return top, bottom, next((need for need in QUALIFIED.values() if need[0] == bottom), QUALIFIED["qualified_minutes"])
+    return top, bottom, next((flag for flag, (counted, _) in QUALIFIED.items() if counted == bottom), "qualified_minutes")
 
 
 def rate_ranking(conn, stat, n, competition, season):
     """The Qualified players with the best rate."""
-    top, bottom, need = rate_parts(stat)
-    flag = next(flag for flag, needs in QUALIFIED.items() if needs == need)
+    top, bottom, flag = rate_parts(stat)
     return conn.execute(
         f"""select * from (
                select player_id, player, team, ({top})::float as top, {bottom}::float as bottom, {stat}::float as rate, rank() over (order by {stat} desc)::int as pos

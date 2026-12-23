@@ -4,6 +4,7 @@ import re
 
 import anthropic
 import httpx
+import psycopg
 import pytest
 
 from app import check_names, compare
@@ -72,6 +73,20 @@ def test_a_name_picked_first_stays_picked_in_a_conversation(schema, monkeypatch)
     assert given["picked_first"] == ["halland = Erling Haaland"]
     assert asked[1].chosen == {"Erling Haaland": "253989"}
     assert (asked[2].earlier[0].question, asked[2].known) == ("Erling Haaland goals", {"Erling Haaland": "253989"})
+
+
+def test_a_slow_reference_query_is_tried_again(monkeypatch):
+    tries = []
+
+    def slow_once(sql):
+        tries.append(sql)
+        if len(tries) == 1:
+            raise psycopg.errors.QueryCanceled("canceling statement due to statement timeout")
+        return [{"goals": 3}]
+
+    monkeypatch.setattr(compare.ai_db, "query", slow_once)
+    monkeypatch.setattr(compare.time, "sleep", lambda seconds: None)
+    assert compare.right_rows(CASES[:1]) == {"u1": [{"goals": 3}]}
 
 
 def test_misspelled_names_are_scored_without_showing_them(schema, tmp_path, monkeypatch, capsys):  # noqa: F811

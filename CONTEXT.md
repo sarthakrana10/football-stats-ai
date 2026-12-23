@@ -201,7 +201,7 @@ Two players' Season totals for the same stats, side by side, with the same choic
 The Head-to-head matches between two teams and their Results: the last N, or all of them in a season the question names. Home or away means the first team's.
 
 **Team ranking**:
-The teams ranked by goals scored, goals conceded, clean sheets, wins, draws or losses, in one Tracked competition or in all of them, for one season or every Covered season, home or away. For goals conceded the fewest come first; for the rest, the most. Teams tied at the cut-off are all included. When goals conceded are counted over several competitions or seasons, only teams with at least half as many matches as the team with the most are ranked, and the Answer says so. It never ranks by points: that is the Competition table.
+The teams ranked by goals scored, goals conceded, clean sheets, wins, draws or losses, in one Tracked competition or in all of them, for one season or every Covered season, home or away. For goals conceded the fewest come first; for the rest, the most. Teams tied at the cut-off are all included. When goals conceded are counted over several competitions or seasons, or in the Champions League, only teams with at least half as many matches as the team with the most are ranked, and the Answer says so. It never ranks by points: that is the Competition table.
 
 **Team season by season**:
 One stat of one team with a row for each Covered season. A season in which the team wasn't in a Tracked competition is n/a. It takes the same stats as Team ranking.

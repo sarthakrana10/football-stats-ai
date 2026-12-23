@@ -10,7 +10,6 @@ UNIT = re.compile(
     r"(?:goal(?: involvement| contribution)?s?|assists?|xG|xA|shots?|chances?|touch(?:es)?|pass(?:es)?|tackles?|interceptions?|fouls?|cards?|minutes?"
     r"|games?|match(?:es)?|appearances?|starts?|wins?|draws?|loss(?:es)?|defeats?|points?|clean sheets?)"
     r"(?: on target| created| won| committed| suffered| conceded| and assists)?(?: per (?:90|game|match|shot on target|shot|goal))?)(?![\w-])")
-STAT_WORDS = {"goals_and_assists": "goals and assists", "xg": "xG", "xa": "xA", "chances_created": "chances created", "shots_on_target": "shots on target"}
 
 
 def the(competition):
@@ -52,7 +51,7 @@ def card(request, result, question=""):
 
 
 def player_strip(proof, stat):
-    column = {"xg": "expected goals", "xa": "expected assists"}.get(stat, STAT_WORDS.get(stat, stat))
+    column = {"xg": "expected goals", "xa": "expected assists"}.get(stat, stat_name(stat))
     values = [r["goals"] + r["assists"] if stat == "goals_and_assists" else r[column] for r in proof]
     return [
         {"value": "–" if v == "n/a" else v, "name": r["opponent"][:-4], "note": r["score"] + (", not available" if v == "n/a" else ""), "hit": v not in (0, "n/a")} for v, r in zip(values, proof)
@@ -66,7 +65,7 @@ def player_card(request, result, question):
     proof, stat = result["proof"], request.stat
     stats = ("goals", "assists") if stat == "goals_and_assists" else (stat,)
     made = {
-        "tab": f"{surname(name)} {STAT_WORDS.get(stat, stat)}" + (f", last {len(proof)}" if recent else ""),
+        "tab": f"{surname(name)} {stat_name(stat)}" + (f", last {len(proof)}" if recent else ""),
         "line": " ".join(x for x in ("" if recent else f"In {count(len(proof), 'game')}.", note) if x),
         "chips": [
             "And assists?" if stat == "goals" else "And goals?",
@@ -78,7 +77,7 @@ def player_card(request, result, question):
         return {**made, "say": natural(f"{name}'s " + rest.replace(" is n/a ", " isn't available "))}
     made["say"] = natural(f"{name} has {rest}")
     if len(stats) == 2:
-        made["number"], made["unit"] = sum(r[s] for r in proof for s in stats), STAT_WORDS[stat]
+        made["number"], made["unit"] = sum(r[s] for r in proof for s in stats), stat_name(stat)
     else:
         number, made["unit"] = re.match(r"([\d.]+) (.+?) (?:from|in|this|at|away|against)\b", rest).groups()
         made["number"] = float(number) if "." in number else int(number)
@@ -177,7 +176,7 @@ def comparison_card(request, result, question):
         name, counts, scope = re.match(r"(.*?) \([^()]*\): (\d+ \w+(?: and \d+ \w+)?)(.*)", part).groups()
         pair.append({"name": name, "value": sum(int(n) for n in re.findall(r"\d+", counts)), "counts": counts})
     one, two = pair
-    word = STAT_WORDS.get(request.stat, request.stat)
+    word = stat_name(request.stat)
     if one["value"] == two["value"]:
         say = f"{one['name']} and {two['name']} are level on {word}{scope}"
     else:
@@ -265,7 +264,7 @@ def opponents_card(request, result, question):
     who = names_list(first) if len(first) < 4 else f"{len(first)} clubs"
     return {
         "tab": f"{surname(name)}, favourite opponents", "number": best, "unit": word[:-1] if best == 1 and word in ("goals", "assists", "shots", "minutes") else word,
-        "say": f"{name} has the most {word} against {who}{request._scope}, with {best}{' each' if len(first) > 1 else ''}.",
+        "say": f"{whose(name)} most {word} against one club{request._scope}: {best}, against {who}.",
         "bars": [{"name": r["opponent"], "value": value(r)} for r in rows],
         "chips": [f"{name} goals against {first[0]}", f"{name} last 5 games"],
     }
@@ -302,6 +301,7 @@ def team_comparison_card(request, result, question):
     column, word, have = next(
         (column, word, have) for pattern, column, word, have in (
             (r"clean[- ]sheet", "clean sheets", "clean sheets", "kept more clean sheets"), (r"conced|defen[cs]", "goals against", "goals conceded", "conceded more goals"),
+            (r"\blos[et]|\bloss|defeat", "lost", "losses", "lost more games"), (r"\bdr[ae]wn?", "drawn", "draws", "drawn more games"),
             (r"goal|scor|attack", "goals for", "goals", "scored more goals"), ("", "won", "wins", "won more games"),
         ) if re.search(pattern, question, re.I))
     one, two = totals

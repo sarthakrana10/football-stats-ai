@@ -94,7 +94,7 @@ def test_a_rate_in_an_earlier_season_is_not_available(ask, rates):  # noqa: F811
 
 @pytest.mark.parametrize("request_, question", [
     ({**RATE, "competition": None}, "Best goals per 90"), ({**RATE, "team": "Ajax"}, "Best goals per 90 at Ajax"), (RATE, "Worst goals per 90 in La Liga"),
-    ({**RATE, "season": "every"}, "Best goals per 90 in La Liga ever"), (RATE, "Best goals per 90 in La Liga with at least 500 minutes"), ({**RATE, "stat": "goals"}, "Best goals per 90 in La Liga"),
+    ({**RATE, "season": "every"}, "Best goals per 90 in La Liga ever"), (RATE, "Best goals per 90 in La Liga with at least 500 minutes"), (RATE, "Best goals per 90 among La Liga defenders"), ({**RATE, "stat": "goals"}, "Best goals per 90 in La Liga"),
 ])
 def test_a_rate_the_search_cannot_rank_gets_a_computed_answer(ask, request_, question):  # noqa: F811
     ask(request_, question)
@@ -133,6 +133,8 @@ def test_games_without_the_stat_are_not_counted_as_zero(ask, rates):  # noqa: F8
 
 @pytest.mark.parametrize("request_, question", [
     (BIG, "In how many games has Ann Bee scored exactly 1 goal?"), (BIG, "How many games in a row has Ann Bee scored in?"), (BIG, "In how many games has Ann Bee failed to score?"),
+    (BIG, "In how many games has Ann Bee not scored?"), (BIG, "In how many games has Ann Bee scored just one goal?"), (BIG, "How many games has Ann Bee scored in against Ajax?"),
+    (SEASONS, "In which season did Ann Bee score the fewest goals?"), (FAVOURITE, "Who does Ann Bee score most goals per game against?"),
     ({**BIG, "player": None}, "Who has scored the most hat-tricks?"), ({**BIG, "at_least": None}, "Ann Bee big games"), ({**BIG, "venue": "home"}, "In how many home games has Ann Bee scored?"),
     (q("top_players", stat="goals", limit=10), "Who has the most hat-tricks?"), (BIG, "How many hat-tricks has Ann Bee scored?"),
     (q("player_season_stat", player="Ann Bee", stat="goals", at_least=2), "How many goals has Ann Bee scored in games with 2 or more goals?"),
@@ -148,14 +150,14 @@ def test_the_opponents_a_player_scores_against_most(ask):  # noqa: F811
     body = ask(FAVOURITE, "Who does Ann Bee score against most?")
     assert [(r["rank"], r["opponent"], r["games"], r["goals"]) for r in body["proof"]] == [(1, "Manchester United", 3, 6), (2, "Ajax", 4, 5)]
     assert body["headline"] == "Ann Bee (PSV): most goals in the last five seasons: 6 against Manchester United"
-    assert body["card"]["say"] == "Ann Bee has the most goals against Manchester United in the last five seasons, with 6."
+    assert body["card"]["say"] == "Ann Bee's most goals against one club in the last five seasons: 6, against Manchester United."
     assert "Seasons: 2022/23 to 2026/27" in body["assumptions"]
 
 
 def test_opponents_level_on_the_stat_are_all_named(ask):  # noqa: F811
     body = ask({**FAVOURITE, "season": "this", "competition": "esp.1"}, "Who does Ann Bee score against most this season in La Liga?")
     assert [(r["rank"], r["opponent"]) for r in body["proof"]] == [(1, "Ajax"), (1, "Manchester United")]
-    assert body["card"]["say"] == "Ann Bee has the most goals against Ajax and Manchester United this season in La Liga, with 1 each."
+    assert body["card"]["say"] == "Ann Bee's most goals against one club this season in La Liga: 1, against Ajax and Manchester United."
 
 
 def test_opponents_count_only_the_games_that_have_the_stat(ask, rates):  # noqa: F811
