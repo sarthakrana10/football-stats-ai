@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from typing import Literal
 
 import anthropic
+import psycopg
 from pydantic import BaseModel, ConfigDict
 
 # Run as a worker, this file sits beside another version of the app, so it uses only what every version has.
@@ -136,30 +137,34 @@ def read_only():
 
 def ask_turn(client, question, context):
     ai = RecordingAI(client)
+    state = {"step": None, "request": None, "sql": []}
     started = time.monotonic()
     try:
         with read_only() as conn:
             # A version from before every name had to be picked has no picking.
-            given = getattr(page, "respond_picking", page.respond)(Ask(question=question, **context), conn, ai, {"step": None, "request": None, "sql": []}, ai_db.query)
+            given = getattr(page, "respond_picking", page.respond)(Ask(question=question, **context), conn, ai, state, ai_db.query)
     except Stopped:
         raise
     except Exception as e:
         given = {"error": repr(e)}
-    return given, {"seconds": time.monotonic() - started, "cost": sum(c["cost_usd"] for c in ai.calls)}
+    return given, state, {"seconds": time.monotonic() - started, "cost": sum(c["cost_usd"] for c in ai.calls)}
 
 
 def ask_case(client, case):
     # What each version's page sends with a follow-up. A version ignores the fields it doesn't know, and one that wants others needs them added here.
-    context, earlier = {}, []
+    context, earlier, picked = {}, [], []
     for question in [*case["previous"], case["question"]]:
-        given, spent = ask_turn(client, question, context)
+        given, state, spent = ask_turn(client, question, context)
+        picked += state.get("picked", [])
+        # The page shows a picked question with the full names in it.
+        question = state.get("asked", question)
         if given.get("request"):
             shown = (given.get("card") or {}).get("say") or given.get("headline") or given["message"]
             earlier = [*earlier, {"question": given.get("rewritten") or question, "headline": shown}][-3:]
             context = {"earlier": earlier, "known": {**context.get("known", {}), **given.get("names", {})}, "previous": given["request"], "previous_question": question, "previous_sql": given.get("sql")}
     shown = {k: given.get(k) for k in ("rewritten", "headline", "message", "error", "candidates", "coverage_note", "assumptions", "sql")}
     rows = [{k: v for k, v in r.items() if k != "url"} for r in given.get("proof", [])]
-    return {"id": case["id"], **spent, **shown, "rows": rows[:20], "row_count": len(rows)}
+    return {"id": case["id"], **spent, **shown, "picked_first": picked, "rows": rows[:20], "row_count": len(rows)}
 
 
 def worker(job_file):
@@ -193,9 +198,18 @@ def unpack(version, folder):
     return folder
 
 
-def right_rows(cases):
+def right_rows(cases, tries=3):
+    def rows(sql):
+        for left in reversed(range(tries)):
+            try:
+                return ai_db.query(sql)
+            except (ConnectionError, psycopg.OperationalError):
+                if not left:
+                    raise
+                time.sleep(1)
+
     with ThreadPoolExecutor(2) as pool:
-        return dict(pool.map(lambda c: (c["id"], ai_db.query(c["sql"]) if c["sql"] else None), cases))
+        return dict(pool.map(lambda c: (c["id"], rows(c["sql"]) if c["sql"] else None), cases))
 
 
 def judge(client, case, given, right, right_later):
@@ -221,7 +235,8 @@ def figures(results):
     """The numbers the owner compares. Shares are of every answer asked for."""
     n, waits = len(results), sorted(r["seconds"] for r in results)
     share = {m: 100 * sum(r["verdict"] == m for r in results) / n for m in MARKS}
-    return {**share, "typical": statistics.median(waits), "slow": waits[math.ceil(0.9 * n) - 1], "slowest": waits[-1], "cost": statistics.mean(r["cost"] for r in results)}
+    held = [r for r in results if r.get("picked_first")]
+    return {**share, "held": len(held), "wrong_after_pick": sum(r["verdict"] == "wrong" for r in held), "typical": statistics.median(waits), "slow": waits[math.ceil(0.9 * n) - 1], "slowest": waits[-1], "cost": statistics.mean(r["cost"] for r in results)}
 
 
 def print_table(old, new, groups):
@@ -238,6 +253,8 @@ def print_table(old, new, groups):
     for k, label in labels.items():
         target, met = targets.get(k, ("", None))
         print(f"{label:24}{show(k, old[k]):>10}{show(k, new[k]):>10}  {target}{'' if met is None else ': met' if met else ': MISSED'}")
+    for label, count in (("Held for a pick", "held"), ("Wrong after a first pick", "wrong_after_pick")):
+        print(f"{label:24}{old[count]:>10}{new[count]:>10}")
     for group, (before, after) in groups.items():
         print(f"{'Correct, ' + group:24}{before:>9.1f}%{after:>9.1f}%")
 
@@ -284,7 +301,11 @@ def main(argv=None):
                                           cwd=folder, env={**os.environ, "PYTHONPATH": str(path)}) for name, path in versions.items()}
         codes = {name: p.wait() for name, p in running.items()}
         given = {name: [json.loads(line) for line in (folder / f"{name}.out").read_text().splitlines()] for name in versions}
-        later = right_rows(cases)
+        try:
+            later = right_rows(cases)
+        except (ConnectionError, psycopg.OperationalError):
+            # The answers are paid for by now, so they are graded against the rows from before.
+            later = right
         client, stopped = capped_ai(job), any(codes.values())
 
         def mark(r):

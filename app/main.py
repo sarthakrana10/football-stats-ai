@@ -475,12 +475,14 @@ def respond(body, conn, ai, state, run_sql):
 
 
 def respond_picking(body, conn, ai, state, run_sql):
-    """Answers for a test run, picking the first choice whenever it is asked who was meant."""
+    """Answers for a test run, picking the first choice whenever it is asked who was meant. "state" gets those picks and the question they gave."""
     given = respond(body, conn, ai, state, run_sql)
     for _ in range(3):
         if "candidates" not in given:
             break
+        state["picked"] = state.get("picked", []) + [f"{group['written']} = {group['options'][0]['name']}" for group in given["candidates"]]
         body = pick_first(body, given)
+        state["asked"] = body.question
         given = respond(body, conn, ai, state, run_sql)
     return given
 

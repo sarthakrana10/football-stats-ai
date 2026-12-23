@@ -360,6 +360,7 @@ def limits(side):
 
 
 def recent_team_matches(conn, team_id, n, only):
+    """A team's matches, newest first: the last n, or all of them if n is None."""
     return conn.execute(
         f"""select m.id as match_id, m.competition, m.season, m.kickoff,
                   (m.home_team_id = %(team)s) as at_home,
@@ -400,6 +401,59 @@ def team_season_record(conn, team_id, only):
     ).fetchall()
 
 
+# Each stat a team is ranked by: its column in team_season_record, and how to count it.
+TEAM_COUNTS = {
+    "goals": ("goals_for", "sum(gf)"),
+    "goals_conceded": ("goals_against", "sum(ga)"),
+    "clean_sheets": ("clean_sheets", "count(*) filter (where ga = 0)"),
+    "wins": ("won", "count(*) filter (where gf > ga)"),
+    "draws": ("drawn", "count(*) filter (where gf = ga)"),
+    "losses": ("lost", "count(*) filter (where gf < ga)"),
+}
+
+
+def team_ranking(conn, stat, n, uneven, only):
+    """The teams with the most of a stat, or the fewest goals conceded. If uneven, only those with half as many matches as the team with the most."""
+    fewest = stat == "goals_conceded"
+    return conn.execute(
+        f"""select * from (
+               select *, rank() over (order by total {"" if fewest else "desc"})::int as pos from (
+                   select t.id as team_id, t.name, count(*)::int as played, {TEAM_COUNTS[stat][1]}::int as total, ceil(max(count(*)) over () / 2.0)::int as cutoff
+                   from matches m
+                   cross join lateral (values (m.home_team_id, m.home_score, m.away_score), (m.away_team_id, m.away_score, m.home_score)) s (team_id, gf, ga)
+                   join teams t on t.id = s.team_id
+                   where {limits("s.team_id")}
+                   group by t.id, t.name
+               ) counted
+               where (not %(uneven)s or played >= cutoff) and (%(fewest)s or total > 0)
+           ) ranked
+           where pos <= %(n)s
+           order by pos, name""",
+        {"n": n, "uneven": uneven, "fewest": fewest, **only},
+    ).fetchall()
+
+
+def biggest_results(conn, stat, team_id, n, only):
+    """Matches by goal difference, for wins or losses, or by goals scored. Home and away are the named team's, or else the winner's or loser's."""
+    beaten = {"wins": ">", "losses": "<"}.get(stat)
+    side = f"case when m.home_score {beaten} m.away_score then m.home_team_id when m.away_score {beaten} m.home_score then m.away_team_id end" if beaten else "coalesce(%(team)s, m.home_team_id)"
+    size = "abs(m.home_score - m.away_score)" if beaten else "m.home_score + m.away_score"
+    return conn.execute(
+        f"""select * from (
+               select m.id as match_id, m.competition, m.kickoff, home.name as home, away.name as away, m.home_score, m.away_score, {size} as size,
+                      rank() over (order by {size} desc)::int as pos
+               from matches m
+               join teams home on home.id = m.home_team_id
+               join teams away on away.id = m.away_team_id
+               where {side} is not null and (%(team)s::text is null or {side} = %(team)s and %(team)s in (m.home_team_id, m.away_team_id))
+                 and {limits(side)}
+           ) ranked
+           where pos <= %(n)s
+           order by pos, kickoff desc""",
+        {"team": team_id, "n": n, **only},
+    ).fetchall()
+
+
 def head_to_head(conn, team_a, team_b, n, only):
     """The last n meetings, or all of them if n is None. Home and away are team_a's."""
     return conn.execute(
@@ -422,7 +476,7 @@ def appearances(conn, player_id, only, n=None):
     return conn.execute(
         f"""select m.id as match_id, m.competition, m.season, m.kickoff,
                   (m.home_team_id = a.team_id) as at_home,
-                  opp.name as opponent,
+                  opp.id as opponent_id, opp.name as opponent,
                   case when m.home_team_id = a.team_id then m.home_score else m.away_score end as goals_for,
                   case when m.home_team_id = a.team_id then m.away_score else m.home_score end as goals_against,
                   a.stats, d.stats as detailed
@@ -453,6 +507,27 @@ def top_players(conn, stat_key, n, team_id, only):
            where pos <= %(n)s and total > 0
            order by total desc, name""",
         {"key": stat_key, "team": team_id, "n": n, **only},
+    ).fetchall()
+
+
+def rate_parts(stat):
+    """What a rate divides, what it divides by, and the flag of the players Qualified for it."""
+    top, bottom = RATIOS[stat][:2] if stat in RATIOS else (PER90[stat.removesuffix("_per90")], "minutes")
+    return top, bottom, next((flag for flag, (counted, _) in QUALIFIED.items() if counted == bottom), "qualified_minutes")
+
+
+def rate_ranking(conn, stat, n, competition, season):
+    """The Qualified players with the best rate."""
+    top, bottom, flag = rate_parts(stat)
+    return conn.execute(
+        f"""select * from (
+               select player_id, player, team, ({top})::float as top, {bottom}::float as bottom, {stat}::float as rate, rank() over (order by {stat} desc)::int as pos
+               from player_seasons_ai
+               where competition = %s and season = %s and {flag} and {stat} is not null
+           ) ranked
+           where pos <= %s
+           order by pos, player""",
+        (competition, season, n),
     ).fetchall()
 
 

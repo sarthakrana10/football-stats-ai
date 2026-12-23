@@ -8,7 +8,7 @@ from app.main import app, get_client, get_conn, get_run_sql
 from tests.stand_in import StandInAI, post_picking
 from tests.test_candidates import play
 
-BLANK = {"player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None, "season": None, "venue": None, "against": None}
+BLANK = {"player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None, "season": None, "venue": None, "against": None, "at_least": None}
 GOALS = {**BLANK, "query": "player_recent_form", "player": "Erling Haaland", "stat": "goals", "games": 5}
 AWAY = {**BLANK, "query": "none", "computed": [{"sql": "select player, goals from player_seasons_ai where season = 2025", "headline": "{1.player} has {1.goals} away goals"}]}
 
