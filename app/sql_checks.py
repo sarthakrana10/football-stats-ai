@@ -157,8 +157,8 @@ class Query:
         return f"{self.root.sql('postgres')} fetch first {limit} rows with ties"
 
 
-def season_problem(sql, seasons, question, previous, current, covered):
-    named = rules.asked_seasons(question, previous, current)
+def season_problem(sql, seasons, question, current, covered):
+    named = rules.asked_seasons(question, current)
     if named is None:
         narrowed = rules.ALL_TIME.search(question) and seasons == {current} and rules.first_season(sql) < current
         return "The question covers every season. Remove the season filter." if narrowed else None
@@ -267,13 +267,13 @@ def leaves_out_a_tie(sql, raw, headline, question):
     return bool(named) and len(named) < len(tied) and not says_so
 
 
-def check_query(sql, raw, seasons, question, previous, current, covered, probe, every_season=False):
-    problems = [] if every_season else [season_problem(sql, seasons, question, previous, current, covered)]
+def check_query(sql, raw, seasons, question, current, covered, probe, every_season=False):
+    problems = [] if every_season else [season_problem(sql, seasons, question, current, covered)]
     try:
         query = Query(sql)
         rankings, names = list(query.rate_rankings()), list(raw[0])
         if "competition" in names and not rankings and not re.search(r"\bcompetition\s*(?:=|in\b)", sql, re.I) \
-                and not any(map(rates, query.shown)) and query.level(query.outer) != "match" and not re.search(r"competition|league", f"{question} {previous}", re.I):
+                and not any(map(rates, query.shown)) and query.level(query.outer) != "match" and not re.search(r"competition|league", question, re.I):
             problems.append("The question names no competition, so add up every competition with group by player_id, player, and leave out the competition column.")
         if not rankings:
             problems.append(team_problem(query))

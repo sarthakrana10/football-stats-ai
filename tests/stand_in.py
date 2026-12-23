@@ -2,6 +2,7 @@ import json
 from types import SimpleNamespace
 
 from app import answer
+from app.main import Ask, pick_first
 
 NO_USAGE = SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0)
 
@@ -15,22 +16,31 @@ def asked(kwargs):
     try:
         sent = json.loads(content)
     except ValueError:
-        sent = None
-    if isinstance(sent, dict):
-        return sent["question"], sent.get("previous_request")
-    return content, None
+        return content
+    return TYPED.get(sent["question"], sent["question"]) if isinstance(sent, dict) else content
 
 
-def names(request):
-    players = [request.get("player")]
-    teams = [request.get("team")]
-    (players if request.get("query") == "player_comparison" else teams).append(request.get("opponent"))
-    return {"players": [p for p in players if p], "teams": [t for t in teams if t]}
+# What a test typed, for each question that picking its names turned into a longer one.
+TYPED = {}
+
+
+def post_picking(client, body, **options):
+    """Asks like a fan who picks the first choice each time the page asks who they meant."""
+    typed = body["question"]
+    for _ in range(4):
+        response = client.post("/api/ask", json=body, **options)
+        given = response.json() if response.status_code == 200 else {}
+        if not given.get("candidates"):
+            return response
+        body = pick_first(Ask(**body), given).model_dump()
+        TYPED[body["rewritten"] or body["question"]] = given.get("rewritten") or typed
+    raise AssertionError(f"Still asked about {given['candidates']} after picking")
 
 
 class StandInAI:
-    def __init__(self, requests):
+    def __init__(self, requests, rewrites=None):
         self.requests = requests
+        self.rewrites = rewrites or {}
         self.messages = self
         self.sent = []
         self.efforts = []
@@ -39,9 +49,10 @@ class StandInAI:
         system = kwargs["system"][0]["text"]
         self.sent.append((system, kwargs["messages"][0]["content"]))
         self.efforts.append(kwargs["output_config"]["effort"])
-        request = self.requests(*asked(kwargs))
-        if system == answer.FIND:
-            return reply(json.dumps(names(request)))
+        if system == answer.REWRITE:
+            latest = json.loads(kwargs["messages"][0]["content"])["latest"]
+            return reply(json.dumps({"question": self.rewrites.get(latest, latest)}))
+        request = self.requests(asked(kwargs))
         if system == answer.COMPUTE:
             tries = request.get("computed") or [{"sql": "select 1 where false", "headline": "Nothing"}]
             return reply(json.dumps(tries[min(len([s for s, _ in self.sent if s == answer.COMPUTE]), len(tries)) - 1]))

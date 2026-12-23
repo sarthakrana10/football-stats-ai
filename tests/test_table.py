@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app import answer, db, espn
 from app.main import app, get_client, get_conn
-from tests.stand_in import StandInAI
+from tests.stand_in import StandInAI, post_picking
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures" / "standings"
 
@@ -33,9 +33,9 @@ def ask(conn, monkeypatch):
     monkeypatch.setattr(answer, "today", lambda: date(2026, 12, 12))
     conn.execute("savepoint test_table")
     app.dependency_overrides[get_conn] = lambda: conn
-    app.dependency_overrides[get_client] = lambda: StandInAI(lambda question, previous: QUESTIONS[question])
+    app.dependency_overrides[get_client] = lambda: StandInAI(lambda question: QUESTIONS[question])
     client = TestClient(app)
-    yield lambda q: client.post("/api/ask", json={"question": q}).json()
+    yield lambda q: post_picking(client, {"question": q}).json()
     app.dependency_overrides.clear()
     conn.execute("rollback to savepoint test_table")
 

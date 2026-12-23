@@ -4,7 +4,8 @@ import { Shirt } from './drawings.tsx'
 
 const LONGEST = 300
 
-export type Chosen = Record<string, string>
+/** The id of each full name that was picked, or null for words that were "None of these". */
+export type Chosen = Record<string, string | null>
 
 type Props = {
   names: Name[]
@@ -70,6 +71,8 @@ export default function AskBox({ names, placeholder, working = false, opensUp = 
       return
     }
     setText(target.value)
+    // An edited name has to be picked again, even if it is typed back as it was.
+    setPicked(picked.filter(([, name]) => target.value.includes(name)))
     setCursor(target.selectionStart ?? target.value.length)
     setActive(0)
     if (!deleted) setOpen(true)

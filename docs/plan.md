@@ -37,8 +37,8 @@ Premier League, Current season, basic stats only.
 
 ## 5. Names
 
-- **Candidates**: accent- and case-insensitive matching over players with an Appearance in the Covered seasons. Answer directly when exactly one is an Active player; otherwise show the list. Same rule for teams.
-- Header shows full name and club, with "Not who you meant?".
+- **Candidates**: the visitor always picks each player and team from a list, even when the full name was typed (ADR 0009). Accents, case and small misspellings don't matter.
+- Header shows full name and club.
 - Clear messages for "no such player" and "no Appearances this season".
 
 ## 6. Detailed stats
@@ -48,7 +48,7 @@ Premier League, Current season, basic stats only.
 
 ## 7. Follow-ups
 
-- Send the previous structured request with the new question.
+- Rewrite the new question as a full one, using the last three questions and what the page showed for each (ADR 0008).
 
 ## 8. Public safety
 

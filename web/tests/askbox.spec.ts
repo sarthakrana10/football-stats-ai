@@ -52,7 +52,7 @@ test('a tapped name goes into the question, is sent with its id and is kept for 
   expect(sent[0]).toMatchObject({ question: 'how many goals has Cole Palmer got', chosen: { 'Cole Palmer': 'p1' } })
   await page.getByRole('button', { name: 'And assists?' }).click()
   await expect.poll(() => sent.length).toBe(2)
-  expect(sent[1]).toMatchObject({ chosen: { 'Cole Palmer': 'p1' } })
+  expect(sent[1]).toMatchObject({ chosen: {}, known: { 'Cole Palmer': 'p1' } })
 })
 
 test('a name picked in the middle of a question leaves the cursor right after it', async ({ page }) => {
@@ -231,4 +231,26 @@ test('a name that would make the question too long is not put in', async ({ page
   await press(page, 'Enter')
   await expect(box(page)).toHaveValue(long)
   await expect(options(page)).toHaveCount(0)
+})
+
+test('editing a picked name drops the pick, even if it is typed back', async ({ page }) => {
+  const sent = await open(page)
+  const box = page.getByRole('combobox')
+  await box.pressSequentially('ann b')
+  await page.keyboard.press('Enter')
+  await expect(box).toHaveValue('Ann Bee ')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Escape')
+  await page.keyboard.type('e')
+  await page.keyboard.press('Escape')
+  await expect(box).toHaveValue('Ann Bee ')
+  await page.getByRole('button', { name: 'Ask', exact: true }).click()
+  expect(sent[0]).toMatchObject({ question: 'Ann Bee', chosen: {} })
+})
+
+test('a club typed by its nickname is suggested before players with a name like it', async ({ page }) => {
+  await open(page, undefined, { names: [['p1', 'Romano Schmid', 'Werder Bremen'], ['t1', 'AS Roma', null, ['roma']]] })
+  await page.getByRole('combobox').pressSequentially('roma')
+  await expect(page.getByRole('option').first()).toContainText('AS Roma')
 })

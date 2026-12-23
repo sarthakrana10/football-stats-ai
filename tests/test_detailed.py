@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from app import db, espn
 from app.main import app, get_client, get_conn
-from tests.stand_in import StandInAI
+from tests.stand_in import StandInAI, post_picking
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures" / "detailed"
 NO_XG_MATCH = "401878753"
@@ -41,9 +41,9 @@ def detailed(conn):
 @pytest.fixture
 def ask(conn):
     app.dependency_overrides[get_conn] = lambda: conn
-    app.dependency_overrides[get_client] = lambda: StandInAI(lambda question, previous: QUESTIONS[question])
+    app.dependency_overrides[get_client] = lambda: StandInAI(lambda question: QUESTIONS[question])
     client = TestClient(app)
-    yield lambda question: client.post("/api/ask", json={"question": question}).json()
+    yield lambda question: post_picking(client, {"question": question}).json()
     app.dependency_overrides.clear()
 
 

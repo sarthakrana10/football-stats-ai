@@ -1,4 +1,4 @@
-export type Name = [id: string, name: string, club: string | null]
+export type Name = [id: string, name: string, club: string | null, nicknames?: string[]]
 
 // Checked against Wikipedia's 2026/27 home kits. Body, sleeves, striped. A club that is missing gets the plain slate kit.
 export const KITS: Record<string, [string, string, boolean?]> = {
@@ -57,10 +57,6 @@ export function clubColour(club: string | null) {
   return { colour, darkText: 1.05 / (light(colour) + 0.05) < 4.5 }
 }
 
-const ALIASES: Record<string, string> = {
-  'Manchester City': 'man city', 'Manchester United': 'man utd|man united', 'Tottenham Hotspur': 'spurs', 'Paris Saint-Germain': 'psg', Barcelona: 'barca',
-  Internazionale: 'inter milan', 'Wolverhampton Wanderers': 'wolves', 'Nottingham Forest': 'notts forest', 'Borussia Dortmund': 'bvb',
-}
 const FOLD: Record<string, string> = { ø: 'o', ł: 'l', đ: 'd', ı: 'i', ß: 'ss', æ: 'ae', œ: 'oe' }
 const fold = (text: string) => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[øłđıßæœ]/g, (c) => FOLD[c]).replace(/’/g, "'")
 
@@ -76,11 +72,14 @@ export function suggest(before: string, names: Name[]) {
     const typed = words.slice(-size)
     const tail = typed.map((word) => fold(word).replace(/'s?$/, ''))
     if (tail.join('').replaceAll('-', '').length < 3 || tail.some((word) => !word || COMMON.has(word))) continue
-    const found = names.filter(([, name]) => {
+    const found = names.filter(([, name, , nicknames]) => {
       const parts = fold(name).split(/[\s-]+/)
-      return tail.every((word) => word.split('-').every((bit) => parts.some((part) => part.startsWith(bit)))) || ALIASES[name]?.split('|').some((alias) => alias.startsWith(tail.join(' ')))
-    }).slice(0, 5)
-    if (found.length) return { found, length: before.match(new RegExp(`(?:\\S+\\s+){${size - 1}}\\S+$`))![0].length }
+      return tail.every((word) => word.split('-').every((bit) => parts.some((part) => part.startsWith(bit)))) || nicknames?.some((nickname) => nickname.startsWith(tail.join(' ')))
+    })
+    // A club typed by its whole nickname comes first: "roma" is AS Roma before Romano.
+    const nicknamed = found.findIndex((entry) => entry[3]?.includes(tail.join(' ')))
+    if (nicknamed > 0) found.unshift(...found.splice(nicknamed, 1))
+    if (found.length) return { found: found.slice(0, 5), length: before.match(new RegExp(`(?:\\S+\\s+){${size - 1}}\\S+$`))![0].length }
   }
   return { found: [], length: 0 }
 }

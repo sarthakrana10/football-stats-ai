@@ -24,6 +24,7 @@ type Detail = Question & {
   trace: {
     calls: Call[]
     request: Record<string, unknown> | null
+    rewritten?: string | null
     error: string | null
     answer: Record<string, unknown> | null
     sql?: string
@@ -120,7 +121,7 @@ export default function Admin() {
 
   function copyForTestSet() {
     if (!detail) return
-    const text = JSON.stringify({ question: detail.question, answer: detail.trace?.answer }, null, 2)
+    const text = JSON.stringify({ question: detail.trace?.rewritten ?? detail.question, answer: detail.trace?.answer }, null, 2)
     navigator.clipboard.writeText(text).then(() => setNotice('Copied for the test set.'), () => setNotice("Couldn't copy."))
   }
 
@@ -187,6 +188,7 @@ export default function Admin() {
           </p>
           {notice && <p className="message" role="status">{notice}</p>}
           {!detail.trace && <p>The trace has been removed.</p>}
+          {detail.trace?.rewritten && <p>Rewritten as: {detail.trace.rewritten}</p>}
           {typeof answer?.read_as === 'string' && <p>Read as: {answer.read_as}</p>}
           {Array.isArray(answer?.assumptions) && answer.assumptions.length > 0 && <p>Assumed: {answer.assumptions.join(', ')}</p>}
           <h3>Answer as shown</h3>

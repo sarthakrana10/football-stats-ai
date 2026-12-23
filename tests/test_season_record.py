@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app import answer, db, espn
 from app.main import app, get_client, get_conn
-from tests.stand_in import StandInAI
+from tests.stand_in import StandInAI, post_picking
 
 CHAMPIONS = json.loads((pathlib.Path(__file__).parent / "fixtures" / "champions" / "401915285.json").read_text())
 
@@ -34,9 +34,9 @@ def ask(conn, monkeypatch):
     conn.execute("savepoint test_season_record")
     monkeypatch.setattr(answer, "today", lambda: date(2026, 12, 12))
     app.dependency_overrides[get_conn] = lambda: conn
-    app.dependency_overrides[get_client] = lambda: StandInAI(lambda question, previous: QUESTIONS[question])
+    app.dependency_overrides[get_client] = lambda: StandInAI(lambda question: QUESTIONS[question])
     client = TestClient(app)
-    yield lambda q: without_id(client.post("/api/ask", json={"question": q}).json())
+    yield lambda q: without_id(post_picking(client, {"question": q}).json())
     app.dependency_overrides.clear()
     conn.execute("rollback to savepoint test_season_record")
 
@@ -115,5 +115,5 @@ def test_team_with_no_match_this_season(ask, conn):
 
 def test_team_not_found(ask):
     assert ask("Nobody record") == {
-        "message": 'No team called "Nobody FC" has played in the covered competitions over the last five seasons.'
+        "message": answer.nobody("Nobody FC")
     }

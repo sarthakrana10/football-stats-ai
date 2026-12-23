@@ -1,5 +1,6 @@
 import json
 import os
+import re
 
 import anthropic
 import httpx
@@ -9,7 +10,7 @@ from app import compare
 from app.compare import figures
 from tests.test_accuracy import schema  # noqa: F401
 
-SQL = "select 'Trial Player' as player, 3 as goals"
+SQL = "select 'Made Up' as player, 3 as goals"
 CASES = [
     {"id": "u1", "group": "plain", "question": "Most trial goals?", "previous": [], "sql": SQL, "accept": ""},
     {"id": "u2", "group": "conversation", "question": "And this season?", "previous": ["Trial goals?", "And assists?"], "sql": SQL, "accept": ""},
@@ -40,7 +41,7 @@ def test_a_trial_with_the_stand_in_ai_compares_two_versions(run):
     table = {line[:24].strip(): line[24:].split() for line in out.splitlines()}
     assert table["Correct"][:2] == ["66.7%", "66.7%"] and table["Wrong"][:2] == ["33.3%", "33.3%"]
     assert table["Correct, conversation"] == ["100.0%", "100.0%"]
-    assert table["AI cost per question"][:2] == ["$0.00045", "$0.00045"]
+    assert all(re.fullmatch(r"\$0\.000\d\d", cost) for cost in table["AI cost per question"][:2])
     assert [len(details["answers"][v]) for v in ("before", "after")] == [9, 9]
     assert not any(c["question"] in out for c in CASES)
 

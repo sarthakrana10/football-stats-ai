@@ -70,23 +70,20 @@ def first_season(sql):
     return max((COVERAGE[c] for c in limited_stats(sql)), default=0)
 
 
-def asked_seasons(question, previous, current):
-    for text in (question, previous):
-        asked = {int(y) for y in re.findall(r"\b(20\d\d)[/-](?:20)?\d\d\b", text)}
-        asked |= {2000 + int(a) for a, b in re.findall(r"(?<![\d/-])(\d\d)/(\d\d)\b(?![/-])", text) if int(b) == int(a) + 1}
-        asked |= {meant_season(w, current) for w in SEASON_WORDS.findall(text)}
-        if SEASON_RANGE.search(text):
-            return None
-        if asked:
-            return asked
-        if re.search(r"\b(?:seasons?|career|ever|history|all[- ]time|since|last|first|20\d\d)\b", text, re.I):
-            return None
-    return set()
+def asked_seasons(question, current):
+    """The seasons a question names: none if it names none, or None if it covers several that it doesn't list."""
+    asked = {int(y) for y in re.findall(r"\b(20\d\d)[/-](?:20)?\d\d\b", question)}
+    asked |= {2000 + int(a) for a, b in re.findall(r"(?<![\d/-])(\d\d)/(\d\d)\b(?![/-])", question) if int(b) == int(a) + 1}
+    asked |= {meant_season(w, current) for w in SEASON_WORDS.findall(question)}
+    if SEASON_RANGE.search(question):
+        return None
+    if not asked and re.search(r"\b(?:seasons?|career|ever|history|all[- ]time|since|last|first|20\d\d)\b", question, re.I):
+        return None
+    return asked
 
 
-def coverage_note(sql, question, previous, seasons, covered):
-    text = question if asked_seasons(question, "", covered[-1]) != set() else previous
-    years = {int(y) for y in re.findall(r"(?<![/-])\b20\d\d\b", text)} | (asked_seasons(text, "", covered[-1]) or set())
+def coverage_note(sql, question, seasons, covered):
+    years = {int(y) for y in re.findall(r"(?<![/-])\b20\d\d\b", question)} | (asked_seasons(question, covered[-1]) or set())
     outside = {y for y in years if y < covered[0]}
     if outside and seasons:
         return (f"{season_names(outside)} is outside the data, which covers {season_name(covered[0])} to "
@@ -94,9 +91,9 @@ def coverage_note(sql, question, previous, seasons, covered):
     stats = limited_stats(sql) or [c for c in COVERAGE if re.search(rf"\b{re.escape(stat_name(c))}(?!\w)", question, re.I)]
     stats = [c for c in stats if c.endswith("_per90") or c in db.RATIOS] or [c for c in stats if c not in db.QUALIFIED]
     first = max((COVERAGE[c] for c in stats), default=0)
-    if stats and (MANY_SEASONS.search(text) or any(y < first for y in years)):
+    if stats and (MANY_SEASONS.search(question) or any(y < first for y in years)):
         return stats_note(stats, first, seasons)
-    if outside or ALL_TIME.search(text):
+    if outside or ALL_TIME.search(question):
         return f"The data covers {season_name(covered[0])} to {season_name(covered[-1])} only."
     return None
 

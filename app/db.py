@@ -1,5 +1,4 @@
 import os
-import re
 import unicodedata
 
 import psycopg
@@ -289,25 +288,16 @@ def fold_map():
 
 
 FOLD = fold_map()
-FOLD_FROM = "".join(FOLD)
-FOLD_TO = "".join(FOLD.values())
-ALIASES = {"jr": "junior", "sr": "senior"}
-
-
-def name_words(name):
-    words = re.findall(r"[^\s.]+", name.translate(str.maketrans(FOLD)).lower())
-    return [ALIASES.get(w, w) for w in words]
-
-
-def escape_like(word):
-    return word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
-def name_filter(column, name):
-    words = name_words(name)
-    clause = " and ".join(f"lower(translate({column}, %s, %s)) like %s" for _ in words) or "false"
-    params = [x for w in words for x in (FOLD_FROM, FOLD_TO, f"%{escape_like(w)}%")]
-    return clause, params
+ALIASES = {"jr": "junior", "sr": "senior", "utd": "united"}
+# Club nicknames, in plain lower case, and the one club each means. The page gets the same list with the names.
+NICKNAMES = {
+    "spurs": "Tottenham Hotspur", "man city": "Manchester City", "man utd": "Manchester United", "man united": "Manchester United", "man u": "Manchester United",
+    "wolves": "Wolverhampton Wanderers", "villa": "Aston Villa", "notts forest": "Nottingham Forest",
+    "barca": "Barcelona", "atleti": "Atlético Madrid", "atletico": "Atlético Madrid", "athletic bilbao": "Athletic Club",
+    "bayern": "Bayern Munich", "bayern munchen": "Bayern Munich", "bvb": "Borussia Dortmund", "gladbach": "Borussia Mönchengladbach", "koln": "FC Cologne",
+    "inter": "Internazionale", "inter milan": "Internazionale", "milan": "AC Milan", "juve": "Juventus", "roma": "AS Roma",
+    "psg": "Paris Saint-Germain", "rennes": "Stade Rennais", "sporting lisbon": "Sporting CP", "copenhagen": "F.C. København",
+}
 
 
 def save_detailed(conn, match_id, stats):
@@ -335,41 +325,9 @@ def match_players(conn, match_id):
     ).fetchall()
 
 
-def find_players(conn, name):
-    clause, params = name_filter("p.name", name)
-    return conn.execute(
-        f"""select p.id, p.name,
-                   coalesce(bool_or(m.season = (select max(season) from matches)), false) as active,
-                   (array_agg(t.name order by m.kickoff desc))[1] as club,
-                   sum((2 + 3 * (coalesce((a.stats->>'totalGoals')::float, 0) + coalesce((a.stats->>'goalAssists')::float, 0)))
-                       * case when m.season = (select max(season) from matches) then 3 else 1 end) as fame
-            from players p
-            join appearances a on a.player_id = p.id
-            join matches m on m.id = a.match_id
-            join teams t on t.id = a.team_id
-            where {clause}
-            group by p.id, p.name
-            order by active desc, fame desc, p.name""",
-        params,
-    ).fetchall()
-
-
-def find_teams(conn, name):
-    clause, params = name_filter("t.name", name)
-    return conn.execute(
-        f"""select t.id, t.name,
-                   coalesce(bool_or(m.season = (select max(season) from matches)), false) as active
-            from teams t
-            join matches m on t.id in (m.home_team_id, m.away_team_id)
-            where {clause}
-            group by t.id, t.name
-            order by active desc, t.name""",
-        params,
-    ).fetchall()
-
-
-def names(conn):
-    """Everyone the page can suggest while a visitor types, best known first, scored as in find_players. A team has no club."""
+def names(conn, everyone=False):
+    """The players and teams, best known first: everyone, or those the page suggests while a visitor types. A team has no club.
+    How well known a player is: 2 points for each Appearance and 3 for each goal or assist, with this season counted three times."""
     return conn.execute(
         """with now as (select max(season) as season from player_seasons_ai),
            famous as (
@@ -380,7 +338,7 @@ def names(conn):
                from player_seasons_ai s, now
                group by player_id
                -- Everyone from this season, plus anyone with about a full season of games before it.
-               having bool_or(s.season = now.season) or sum(apps) >= 38
+               having %s or bool_or(s.season = now.season) or sum(apps) >= 38
            )
            select id, name, club from (
                select id, name, club, fame from famous
@@ -388,7 +346,8 @@ def names(conn):
                -- A team sits just below its best-known player.
                select team_id, club, null, max(fame) / 2 from famous group by team_id, club
            ) everyone
-           order by fame desc, name"""
+           order by fame desc, name""",
+        (everyone,),
     ).fetchall()
 
 

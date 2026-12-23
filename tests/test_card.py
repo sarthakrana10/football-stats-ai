@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app import answer, db
 from app.main import app, get_client, get_conn, get_run_sql
-from tests.stand_in import StandInAI
+from tests.stand_in import StandInAI, post_picking
 
 BLANK = {"player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None}
 PSV, AJAX = ("801", "PSV"), ("802", "Ajax")
@@ -35,11 +35,13 @@ def ask(conn):
     play(conn, 3, 9, PSV, AJAX, (1, 2), [("x1", "Ann Bee", PSV, 1, 0), ("x2", "Cy Dee", AJAX, 0, 2)], "esp.1")
     app.dependency_overrides[get_conn] = lambda: conn
 
-    def post(request, /, question="Q", **extra):
-        post.ai = StandInAI(lambda *_: request)
+    def post(request, /, question=None, **extra):
+        question = question or " and ".join(request[k] for k in ("player", "team", "opponent") if request[k]) or "Q"
+        run_sql = extra.pop("run_sql", None)
+        post.ai = StandInAI(lambda *_: request, extra.pop("rewrites", None))
         app.dependency_overrides[get_client] = lambda: post.ai
-        app.dependency_overrides[get_run_sql] = lambda: extra.pop("run_sql", None)
-        return TestClient(app).post("/api/ask", json={"question": question, **{k: v for k, v in extra.items() if k != "run_sql"}}).json()
+        app.dependency_overrides[get_run_sql] = lambda: run_sql
+        return post_picking(TestClient(app), {"question": question, **extra}).json()
 
     yield post
     app.dependency_overrides.clear()
@@ -95,7 +97,7 @@ def test_penalty_questions_are_declined_without_asking_the_ai(ask, question):
 @pytest.mark.parametrize("question", ["Which matches have PSV won on penalties?", "PSV penalty shootouts", "When did PSV last go to penalties?", "Which teams won after extra time and penalties?",
     "Did PSV lose in penalties?", "Which finals needed penalties?", "Who scored penalties in the shoot out?", "PSV beat Ajax in extra time or penalties", "PSV goals from outside the penalty area"])
 def test_a_match_won_on_penalties_is_not_a_penalty_question(ask, question):
-    assert "headline" in ask(q("team_recent_form", team="PSV", games=5), question)
+    assert ask(q("team_recent_form", team="PSV", games=5), question)["message" if "PSV" not in question else "headline"] != answer.NO_PENALTIES
 
 
 def test_zero_and_one_read_naturally(ask):
@@ -224,7 +226,6 @@ def rio(name="Rio", query="player_season_stat"):
 
 
 def test_a_name_picked_while_typing_is_not_asked_about_again(ask, rios):
-    assert "More than one player" in ask(rio(), "Rio goals")["message"]
     body = ask(rio(), "Rio goals", chosen={"Rio": "x3"})
     assert body["headline"].startswith("Rio (PSV): 1 goal")
 
@@ -232,26 +233,17 @@ def test_a_name_picked_while_typing_is_not_asked_about_again(ask, rios):
 def test_a_picked_player_is_kept_when_the_ai_shortens_the_name(ask, rios):
     body = ask(rio(), "Rio Ray goals", chosen={"Rio Ray": "x4"})
     assert body["headline"].startswith("Rio Ray (Ajax): 1 goal")
-    assert sent_players(ask, answer.PICK) == {"Rio": ["Rio Ray (Ajax)"]}
-
-
-def test_a_follow_up_keeps_the_picked_player(ask, rios):
-    body = ask({**rio(), "stat": "assists"}, "And assists?", chosen={"Rio": "x4"}, previous=rio(), previous_question="Rio goals")
-    assert body["headline"].startswith("Rio Ray (Ajax): ")
-
-
-def test_a_player_picked_from_candidates_beats_one_picked_while_typing(ask, rios):
-    body = ask(rio(), "Rio goals", request=rio(), chosen={"Rio": "x4"}, picks={"player": "x3"})
-    assert body["headline"].startswith("Rio (PSV): ")
+    assert sent_players(ask, answer.PICK) == {"Rio Ray": ["Rio Ray (Ajax)"]}
 
 
 def test_a_computed_answer_is_told_only_about_the_picked_player(ask, rios):
     computed = {**rio(query="none"), "computed": [{"sql": "select player, goals from player_seasons_ai where season = 2026", "headline": "{1.player} has {1.goals} goals"}]}
-    ask(computed, "Rio away goals", chosen={"Rio": "x4"}, run_sql=lambda sql, timeout_ms: [{"player": "Rio Ray", "goals": 1}])
-    assert sent_players(ask, answer.COMPUTE) == {"Rio": ["Rio Ray (Ajax)"]}
+    ask(computed, "Rio Ray away goals", chosen={"Rio Ray": "x4"}, run_sql=lambda sql, timeout_ms: [{"player": "Rio Ray", "goals": 1}])
+    assert sent_players(ask, answer.COMPUTE) == {"Rio Ray": ["Rio Ray (Ajax)"]}
 
 
-def test_a_picked_id_that_does_not_match_the_name_is_ignored(ask, rios):
-    body = ask(rio(), "Rio goals", chosen={"Rio": "x1"})
-    assert "More than one player" in body["message"]
-    assert len(sent_players(ask, answer.PICK)["Rio"]) == 2
+def test_two_players_with_the_same_name_are_told_apart_by_their_id(ask, conn):
+    play(conn, 7, 15, PSV, AJAX, (3, 0), [("v1", "Vitinha", PSV, 3, 0), ("v2", "Vitinha", AJAX, 0, 0)])
+    computed = {**q("none"), "computed": [{"sql": "select player, goals from player_seasons_ai where season = 2026", "headline": "{1.player} has {1.goals} goals"}]}
+    ask(computed, "Vitinha away goals", chosen={"Vitinha": "v2"}, run_sql=lambda sql, timeout_ms: [{"player": "Vitinha", "goals": 1}])
+    assert sent_players(ask, answer.COMPUTE) == {"Vitinha": ["Vitinha (Ajax, player_id v2)"]}

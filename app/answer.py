@@ -11,7 +11,7 @@ import anthropic
 import psycopg
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
-from app import db, rules, sql_checks
+from app import db, names, rules, sql_checks
 from app.card import STAT_WORDS, card, computed_card, names_list, the
 from app.rules import season_name, season_names
 
@@ -53,12 +53,6 @@ VERIFIED = {
 }
 
 
-class Names(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    players: list[str]
-    teams: list[str]
-
-
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
     query: Literal[tuple(VERIFIED) + ("none",)]
@@ -70,16 +64,20 @@ class Request(BaseModel):
     competition: Literal[tuple(COMPETITIONS)] | None
     limit: int | None
     rephrasings: list[str] | None = Field(None, exclude=True)
-    _found: dict = PrivateAttr(default_factory=dict)
+    _named: dict = PrivateAttr(default_factory=dict)
 
 
-FIND = """You list the players and teams a football stats question names, as JSON: "players" and "teams", each name exactly as written.
-If the message is a JSON object with "previous_request" and "question", the question may be a follow-up. When it refers back ("him", "them", "And assists?"), also list the previous request's player, team or opponent.
-A name that is not a player or a team is left out."""
+REWRITE = """You rewrite the latest question sent to a football stats app so that it makes sense on its own, as JSON: "question".
+
+The message is a JSON object with "earlier" (what was asked before and the answer shown, oldest first) and "latest".
+If the latest question only makes sense after the earlier ones, write it out in full. Keep every player, team, opponent, competition, season, home or away and ranking size (top 5) that the conversation is still about, unless the latest question changes it. Replace words like "him", "they", "that team" with the name from the earlier questions or answers.
+Keep season words as they were asked, such as "last season". If the latest question already makes sense on its own, return it unchanged.
+Never answer it, and never add a condition nobody asked for."""
 
 PICK = f"""You pick the Verified query that answers a football stats question and fill its blanks, as a JSON request.
 
-The message is a JSON object with "question", "found" and sometimes "previous_request". "found" lists the players and teams the question names, each with the records that match it. found.players and found.teams are keyed by the name as written in the question. A player or opponent blank on a player query takes one of the found.players keys; a team or opponent blank on a team query takes one of the found.teams keys. Never copy one of the matching records into a blank. Never put a player in a team blank or a team in a player blank.
+The message is a JSON object with "question" and "found". "found" lists the players and teams the question names, each with the records that match it. found.players and found.teams are keyed by the name as written in the question. A player or opponent blank on a player query takes one of the found.players keys; a team or opponent blank on a team query takes one of the found.teams keys. Never copy one of the matching records into a blank. Never put a player in a team blank or a team in a player blank.
+"unknown", if it is there, lists words that match no player or team in the data. If the question uses them as the name of a player or team, put them in the blank as they are written, or in full for a short name such as "KDB".
 
 The Verified queries are:
 
@@ -134,9 +132,7 @@ If no Verified query fits, the question asks for something a query's blanks can'
 
 These everyday words mean a stat, so a question that uses one is never an opinion: {json.dumps(rules.GLOSSARY)}. If no Verified query has that stat, the query is "none" and "rephrasings" is null.
 
-Only if the question asks for an opinion or a prediction, such as "Who is the most underrated player?", "Who is the most important player at Arsenal?" or "Who will win the league?", the query is "none" and "rephrasings" lists exactly two questions that ask for a number one of the Verified queries can measure, such as "Top 10 players by assists in the Premier League". For every other question "rephrasings" is null.
-
-If there is a "previous_request", the question may be a follow-up to it, such as "And assists?" or "Compare him with Saka". Keep the previous request's player, team, competition and games unless the question changes them, and pick the query that fits. "him" and "them" refer to the previous request's player or team. If the question stands on its own, ignore the previous request."""
+Only if the question asks for an opinion or a prediction, such as "Who is the most underrated player?", "Who is the most important player at Arsenal?" or "Who will win the league?", the query is "none" and "rephrasings" lists exactly two questions that ask for a number one of the Verified queries can measure, such as "Top 10 players by assists in the Premier League". For every other question "rephrasings" is null."""
 
 RULES = f"""You may read only these two views:
 player_matches_ai: one row per player per match. Columns: player_id, player, team_id, team, match_id, competition, season, match_date, at_home, opponent, goals_for, goals_against, started, {", ".join(db.MATCH_STATS)}.
@@ -157,7 +153,7 @@ COMPUTE = f"""You answer a football stats question that no Verified query fits b
 
 {RULES}
 
-The message's "found" lists, for each name in the question, the players (with their club in brackets) and teams it matches in the data. Filter on those full names exactly, without the club, such as player = 'Erling Haaland'. If a name matches several players, return a row for each. For a player not in "found", match the full name with ilike.
+The message's "found" lists, for each name in the question, the players (with their club in brackets) and teams it matches in the data. Filter on those full names exactly, without the club, such as player = 'Erling Haaland'. If the brackets give a player_id, filter on that instead of the name. For a player not in "found", match the full name with ilike. "unknown", if it is there, lists words that match nobody in the data. If the question is about a player or team with that name, return "sql" and "headline" as empty strings.
 
 A rate is a per-90, a per-game average, a ratio or a percentage. A ranking of players by a rate counts only qualified players, so the query that ranks filters on the matching flag:
 - {json.dumps({f"{c}_per90": "qualified_minutes" for c in db.PER90} | {c: sql_checks.FLAG_FOR[bottom] for c, (_, bottom, _) in db.RATIOS.items()})}
@@ -170,15 +166,13 @@ Keep ties: use fetch first n rows with ties, never limit, and order by the ranke
 
 "headline" is one sentence that answers the question. Never type a number in it: quote every value from the rows as {{1.column}}, where 1 is the row number, such as {{1.goals}} for the goals column of the first row. "per 90" is the one number you may write. Rows count from 1.
 
-If the message has "follow_up_of", the question may be a follow-up to that earlier question, such as "And assists?". "request" is that question's structured request, and "sql" is the query that answered it. Keep what the earlier question asked unless the question changes it. If the question stands on its own, ignore it.
-
 If the message has a "problem", your query in "previous_sql" failed a check. Write a new query that fixes the problem.
 
 Only if the views cannot answer the question at all, because it needs a competition not listed above (such as the World Cup or a domestic cup) or a fact with no column and no way to work it out from the columns (such as goal minutes, penalties, positions, ages, managers, possession or saves), return "sql" and "headline" as empty strings. Never answer with a different stat or competition instead. Team results, points, streaks and records can be worked out from goals_for and goals_against, one row per match_id and team."""
 
 FIX = """You write the one-sentence headline that answers a football stats question from the rows a query returned, as JSON: "headline".
 
-The message is a JSON object with "question", "seasons" (the seasons the rows cover), "rows" (row 1 is the first) and sometimes "previous_question", which the question may follow up. Answer the question asked, in plain words for a football fan.
+The message is a JSON object with "question", "seasons" (the seasons the rows cover) and "rows" (row 1 is the first). Answer the question asked, in plain words for a football fan.
 Never type a number in it: quote every value from the rows as {1.column}, where 1 is the row number, such as {1.goals} for the goals column of the first row. Rows count from 1. Quote only rows and columns that exist.
 If the question claims a number ("did he score 20 goals?"), do not repeat it. Say yes or no, and quote the real number, such as "No, he scored {1.goals}".
 If several rows share the best value, name every one of them, such as {1.team}, {2.team} and {3.team}. If more than NAME_ALL_TIED share it, say it is tied.
@@ -189,7 +183,12 @@ OUTSIDE_DATA = f"I can't answer that from my data. It only covers {COVERS}."
 OUT_OF_TIME = "I couldn't work that one out. Try asking it another way."
 COULDNT_VERIFY = f"I couldn't verify an answer to that. My data only covers {COVERS}. Try asking it another way."
 
-PROMPT_VERSION = hashlib.sha256((FIND + PICK + COMPUTE + FIX).encode()).hexdigest()[:12]
+PROMPT_VERSION = hashlib.sha256((REWRITE + PICK + COMPUTE + FIX).encode()).hexdigest()[:12]
+
+
+class Rewritten(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: str
 
 
 class Computed(BaseModel):
@@ -208,17 +207,16 @@ PLACEHOLDER = re.compile(r"\{(\d+)\.(\w+)\}")
 REPEATABLE = re.compile(r"\b(?:top|last|first|at least|more than|minimum) \w+\b|\b\w+ or more\b|\bsince (?:\d+ )?[a-z]+ 20\d\d\b(?!/)|\b(?:20)?\d\d/\d\d\b|\b20\d\d\b|\b\d-\d\b", re.I)
 
 
-def computed_answer(conn, question, client, run_sql, probe, follow_up=None, found=None):
+def computed_answer(conn, question, client, run_sql, probe, found=None):
     current = db.current_season(conn)
     context = {"current_season": current}
     if found:
-        context["found"] = found
-    if follow_up:
-        context["follow_up_of"] = follow_up
+        context.update({k: v for k, v in found.items() if k != "found"})
+        if named := {k: v for k, v in found["found"].items() if v}:
+            context["found"] = named
     sent = {"question": question, **context}
     covered = range(current - 4, current + 1)
     word = rules.everyday_word(question)
-    previous = (follow_up or {}).get("question", "")
     for effort in ("low", "medium"):
         reply = ask_ai(client, COMPUTE, json.dumps(sent), Computed, effort)
         if not reply.sql.strip():
@@ -230,20 +228,20 @@ def computed_answer(conn, question, client, run_sql, probe, follow_up=None, foun
         else:
             rows = [{k: shown(v) for k, v in r.items()} for r in raw]
             seasons = seasons_in(reply, rows)
-            every_season = not re.search(r"\bseason\b", reply.sql, re.I) and rules.asked_seasons(question, previous, current) == set() and re.search(r"\bopponent\s*=", reply.sql, re.I)
+            every_season = not re.search(r"\bseason\b", reply.sql, re.I) and rules.asked_seasons(question, current) == set() and re.search(r"\bopponent\s*=", reply.sql, re.I)
             problem, note = check_computed(reply, rows, seasons, covered), None
             if not problem:
-                problem, note = sql_checks.check_query(reply.sql, raw, seasons, question, previous, current, covered, probe, every_season)
+                problem, note = sql_checks.check_query(reply.sql, raw, seasons, question, current, covered, probe, every_season)
             if not problem and word and not sql_checks.reads_stat(reply.sql, word[1]):
                 problem = f'"{word[0]}" means {word[1]}. Answer with {word[1]}.'
             if not problem:
                 rows = [{k: quoted(v) if k == "season" or v is None else COMPETITIONS.get(v, v) if k == "competition" else v for k, v in r.items()} for r in rows]
                 usable = {s for s in covered if s >= rules.first_season(reply.sql) or s in seasons}
-                wrong = lambda: headline_fault(reply, raw, rows, question, previous, seasons, usable, current)
+                wrong = lambda: headline_fault(reply, raw, rows, question, seasons, usable, current)
                 season = one_season(reply.sql, seasons)
                 reply.headline = tidy_headline(reply.headline, season, current)
                 if wrong():
-                    reply.headline = tidy_headline(repaired_headline(client, question, previous, seasons, rows), season, current)
+                    reply.headline = tidy_headline(repaired_headline(client, question, seasons, rows), season, current)
                     if wrong():
                         break
                 headline = filled(reply.headline, rows)
@@ -252,8 +250,8 @@ def computed_answer(conn, question, client, run_sql, probe, follow_up=None, foun
                 result["card"] = computed_card(reply.headline, headline, rows)
                 if note:
                     result["cutoff_note"] = note
-                result["assumptions"] = computed_assumptions(reply.sql, question, previous, seasons, current, note)
-                coverage = rules.coverage_note(reply.sql, question, previous, seasons, covered)
+                result["assumptions"] = computed_assumptions(reply.sql, question, seasons, current, note)
+                coverage = rules.coverage_note(reply.sql, question, seasons, covered)
                 if every_season:
                     first = max(covered[0], rules.first_season(reply.sql))
                     result["assumptions"].insert(0, f"Seasons: {season_name(first)} to {season_name(current)}" if first < current else f"Season: {season_name(current)}")
@@ -266,10 +264,10 @@ def computed_answer(conn, question, client, run_sql, probe, follow_up=None, foun
     return {"message": COULDNT_VERIFY, "answer_type": "computed"}
 
 
-def computed_assumptions(sql, question, previous, seasons, current, note):
-    word = next((w for w in map(rules.everyday_word, (question, previous)) if w and sql_checks.reads_stat(sql, w[1])), None)
+def computed_assumptions(sql, question, seasons, current, note):
+    word = rules.everyday_word(question)
     return [label for label in (
-        rules.asked_seasons(question, previous, current) == set() and seasons and f"Season: {season_names(seasons)}",
+        rules.asked_seasons(question, current) == set() and seasons and f"Season: {season_names(seasons)}",
         not re.search(r"\bcompetition\b", sql, re.I) and "All competitions",
         word and rules.word_label(word),
         note and note.split(". ")[0].rstrip("."),
@@ -322,8 +320,8 @@ def tidy_headline(headline, season, current):
     return re.sub(rf"(\b(?:in|of|during|for|from|since) )?{rules.SEASON_WORDS.pattern}('s)?", named, headline, flags=re.I)
 
 
-def repaired_headline(client, question, previous, seasons, rows):
-    sent = {"question": question, **({"previous_question": previous} if previous else {}), "seasons": [season_name(s) for s in sorted(seasons)],
+def repaired_headline(client, question, seasons, rows):
+    sent = {"question": question, "seasons": [season_name(s) for s in sorted(seasons)],
             "rows": rows[:REPAIR_ROWS]}
     try:
         return ask_ai(client, FIX, json.dumps(sent, ensure_ascii=False), Headline, think=False).headline
@@ -364,7 +362,7 @@ def check_computed(reply, rows, seasons, covered):
     return None
 
 
-def headline_fault(reply, raw, rows, question, previous, seasons, usable, current):
+def headline_fault(reply, raw, rows, question, seasons, usable, current):
     """Whether the headline is wrong for rows that are right."""
     headline = reply.headline
     named = {rules.meant_season(w, current) for w in rules.SEASON_WORDS.findall(headline)}
@@ -372,7 +370,7 @@ def headline_fault(reply, raw, rows, question, previous, seasons, usable, curren
         not headline.strip()
         or bool(named - usable or seasons and named - seasons)
         or re.search(r"\b(?:history|all[- ]time)\b", headline, re.I)
-        or typed_numbers(headline, f"{question} {previous}", usable, seasons)
+        or typed_numbers(headline, question, usable, seasons)
         or any(not 0 < int(m[1]) <= len(rows) or m[2] not in rows[0] for m in PLACEHOLDER.finditer(headline))
         or re.search(r"[{}]", filled(headline, rows))
         or len(rows) > 1 and re.search(r"\bthe only\b", headline, re.I)
@@ -389,21 +387,29 @@ def sql_read_as(query):
 def example_requests():
     blank = {"player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None}
     return [
-        ("Haaland's goals in his last 5 games", {**blank, "query": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5}),
+        ("Erling Haaland's goals in his last 5 games", {**blank, "query": "player_recent_form", "player": "Erling Haaland", "stat": "goals", "games": 5}),
         ("How has Arsenal performed in their last 5 games?", {**blank, "query": "team_recent_form", "team": "Arsenal", "games": 5}),
         ("Top 5 scorers in the Premier League", {**blank, "query": "top_players", "stat": "goals", "competition": "eng.1", "limit": 5}),
         ("Show me the Premier League table", {**blank, "query": "competition_table", "competition": "eng.1"}),
     ]
 
 
+def with_names(conn, request):
+    """Fills in the players and teams of a question the owner wrote, or gives nothing if one is not in the data."""
+    kind = "teams" if request.query in TEAM_QUERIES else "players"
+    request._named = {slot: names.of(conn, kind, name) for slot in ("player", "team", "opponent") if (name := getattr(request, slot))}
+    return request if all(request._named.values()) else None
+
+
 def compute_examples(conn):
     synced = db.data_as_of(conn)
     examples = []
     for question, fields in example_requests():
-        result = build_answer(conn, Request(**fields), question=question)
-        if "message" in result:
+        request = with_names(conn, Request(**fields))
+        result = request and build_answer(conn, request, question)
+        if not result or "message" in result:
             continue
-        result.pop("candidates", None)
+        result["names"] = names_shown(conn, result, None)
         result["request"] = fields
         result["source"] = "ESPN"
         result["data_as_of"] = synced and synced.astimezone(timezone.utc).isoformat()
@@ -441,80 +447,92 @@ def ask_ai(client, system, content, schema, effort="low", think=True):
     return schema.model_validate_json(text)
 
 
-def only_picked(found, name, chosen):
-    """The Candidates the visitor picked while typing, or all of them if none was picked."""
-    chosen = chosen or {}
-    # The AI may write part of the picked name, so any picked id among them counts.
-    return [c for c in found if c["id"] == chosen.get(name)] or [c for c in found if c["id"] in chosen.values()] or found
+def in_full(client, question, earlier):
+    """The question as one that stands on its own. The one typed comes back if only marks or capitals differ."""
+    sent = {"earlier": earlier, "latest": question}
+    text = ask_ai(client, REWRITE, json.dumps(sent, ensure_ascii=False), Rewritten).question.strip()
+    words = lambda t: re.findall(r"\w+", t.casefold())
+    return question if words(text) == words(question) else text
 
 
-def chosen_picks(conn, request, chosen):
-    find = db.find_teams if request.query in TEAM_QUERIES else db.find_players
-    named = {slot: getattr(request, slot) for slot in ("player", "opponent", "team") if chosen and getattr(request, slot)}
-    matches = {slot: only_picked(find(conn, name), name, chosen) for slot, name in named.items()}
-    return {slot: found[0]["id"] for slot, found in matches.items() if len(found) == 1}
+def as_found(conn, read):
+    """What the AI is told about the names in the question."""
+    found = {"players": {n: [names.label(conn, row)] for n, row in read.named["players"].items()}, "teams": {n: [n] for n in read.named["teams"]}}
+    return {"found": found, **({"unknown": read.unknown} if read.unknown else {})}
 
 
-def interpret(conn, question, client=None, previous=None, chosen=None):
+def interpret(conn, question, client=None, read=None):
     client = client or ai_client()
-    sent = {"question": question}
-    if previous and previous.query != "none":
-        sent["previous_request"] = previous.model_dump()
-    names = ask_ai(client, FIND, json.dumps(sent) if len(sent) > 1 else question, Names)
-    sent["found"] = {
-        "players": {n: [player_label(c) for c in only_picked(db.find_players(conn, n), n, chosen)[:5]] for n in names.players[:4]},
-        "teams": {n: [c["name"] for c in only_picked(db.find_teams(conn, n), n, chosen)[:5]] for n in names.teams[:4]},
-    }
-    request = ask_ai(client, PICK, json.dumps(sent), Request)
-    written = {name: k for names in sent["found"].values() for k, records in names.items() for r in records for name in (r, r.split(" (")[0]) if name not in names}
-    request = request.model_copy(update={f: written.get(getattr(request, f), getattr(request, f)) for f in ("player", "opponent", "team")})
-    request._found = {k: v for k, v in sent["found"].items() if v}
-    return request
+    read = read or names.read(conn, question, shown=question)
+    return ask_ai(client, PICK, json.dumps({"question": question, **as_found(conn, read)}), Request)
 
 
-CLEARLY_AHEAD = 2
+def settle(conn, request, read, question):
+    """Puts the players and teams that were picked in the request's blanks. For a name nobody picked it returns the Candidates or a message, never a guess."""
+    kind = "teams" if request.query in TEAM_QUERIES else "players"
+    asked = []
+    for slot in [s for s in ("player", "team", "opponent") if request.query != "none" and s in VERIFIED[request.query][1]]:
+        if name := getattr(request, slot):
+            row, problem = settled_name(conn, read, kind, name, question)
+            if "message" in problem:
+                return problem
+            if problem:
+                asked.append(problem)
+            else:
+                request._named[slot] = row
+                setattr(request, slot, row["name"])
+    return who_was_meant(asked) if asked else None
 
 
-def best_known_first(found, name):
-    """Players with every typed word whole in their name come before partial matches."""
-    words = set(db.name_words(name))
-    whole = lambda c: words <= set(re.split(r"[\s-]+", " ".join(db.name_words(c["name"]))))
-    return sorted(((whole(c), c) for c in found), key=lambda w: (not w[0], -w[1]["fame"]))
+def settled_name(conn, read, kind, name, question):
+    """The picked player or team the AI means by a name, or what to show instead."""
+    words = set(names.word_list(name.split(" (")[0]))
+    meant = [row for row in read.named[kind].values() if words == set(row["words"])] or [row for row in read.named[kind].values() if words <= set(row["words"])]
+    if len(meant) == 1:
+        return meant[0], {}
+    if unknown := read.like_nobody(name):
+        return None, {"message": nobody(unknown)}
+    if ask := names.unsettled(conn, question, read, name, [kind]):
+        return None, ask if ask["options"] else {"message": nobody(name)}
+    return None, {"message": COULDNT_VERIFY}
 
 
-def likely_players(ranked):
-    """The player a partial name most likely means, or the Active ones when two are about as well known."""
-    first, *rest = best = [c for whole, c in ranked if whole == ranked[0][0]]
-    if not rest or first["fame"] >= CLEARLY_AHEAD * rest[0]["fame"]:
-        return [first]
-    return [c for c in best if c["active"]]
+def unpicked_in_sql(conn, sql, read, question):
+    """What to show instead of a Computed Answer whose query uses a name that nobody picked, or one that also fits somebody else."""
+    asked = []
+    for name in dict.fromkeys(n.replace("''", "'") for n in re.findall(r"'((?:[^']|'')*)'", sql)):
+        words = set(names.word_list(name))
+        if not words:
+            continue
+        if meant := [row for rows in read.named.values() for row in rows.values() if words <= set(row["words"])]:
+            if any(f"'{row['id']}'" in sql or not names.others(conn, name, row) for row in meant):
+                continue
+            return {"message": COULDNT_VERIFY, "answer_type": "computed"}
+        if unknown := read.like_nobody(name):
+            return {"message": nobody(unknown)}
+        if ask := names.unsettled(conn, question, read, name):
+            asked += [ask] if ask["options"] else []
+        elif names.only_players(conn, name):
+            return {"message": COULDNT_VERIFY, "answer_type": "computed"}
+    return who_was_meant(asked) if asked else None
 
 
-def choose(conn, kind, name, picks, slot):
-    find = db.find_players if kind == "player" else db.find_teams
-    found = find(conn, name)
-    if not found:
-        return None, [], {"message": f'No {kind} called "{name}" has played in the covered competitions over the last five seasons.'}
-    pick = (picks or {}).get(slot)
-    if kind == "player":
-        ranked = best_known_first(found, name)
-        likely = likely_players(ranked)
-        found = [c for _, c in ranked]
-    else:
-        likely = found if len(found) == 1 else [c for c in found if c["active"]]
-    chosen = [c for c in found if c["id"] == pick] or likely
-    options = lambda rows: [{k: c[k] for k in ("id", "name", "club") if k in c} for c in rows[:20]]
-    if len(chosen) != 1:
-        message = f'More than one {kind} matches "{name}". Pick the one you meant.'
-        return None, [], {"message": message, "candidates": [{"slot": slot, "options": options(found)}]}
-    others = [c for c in found if c["id"] != chosen[0]["id"]]
-    return chosen[0], [{"slot": slot, "options": options(others)}] if others else [], None
+def who_was_meant(asked):
+    asked = sorted(asked, key=lambda group: group["at"])
+    return {"message": f"Who did you mean by “{asked[0]['written']}”?", "candidates": asked}
 
 
-def with_candidates(result, alternatives):
-    if alternatives and "message" not in result:
-        result["candidates"] = alternatives
-    return result
+def nobody(name):
+    return f"I have nobody called “{name}”. My data only covers {COVERS}."
+
+
+def names_shown(conn, answer, read):
+    """The id of each player and team the app itself names in an Answer, so its buttons and the next Follow-up need no new pick."""
+    card = answer.get("card") or {}
+    picked = {row["name"]: row["id"] for rows in read.named.values() for row in rows.values()} if read else {}
+    text = " ; ".join([answer.get("headline", ""), *card.get("chips", []), *answer.get("rephrasings", [])])
+    shown = names.read(conn, text, shown=text).named
+    return {**{row["name"]: row["id"] for rows in shown.values() for row in rows.values()}, **picked, **answer.get("names", {})}
 
 
 def player_label(player):
@@ -535,7 +553,7 @@ def another_way(conn, request, question):
     if (request.query == "none" or request.query == "top_players" and not request.stat) and not re.search(r"\b(?:will|should|could)\b", question, re.I):
         return any(re.search(rf"\b{re.escape(rules.stat_name(c))}\b", question, re.I) for c in db.MATCH_STATS)
     current = db.current_season(conn)
-    return request.query != "none" and bool((rules.asked_seasons(question, "", current) or {current}) - {current})
+    return request.query != "none" and bool((rules.asked_seasons(question, current) or {current}) - {current})
 
 
 def verified_assumptions(request, question, season):
@@ -544,7 +562,7 @@ def verified_assumptions(request, question, season):
     default_stat = request.stat == DEFAULT_STAT.get(request.query, "goals") and not re.search(r"goal|scor|assist|g\+a", question, re.I)
     word = rules.everyday_word(question)
     return [label for label in (
-        "games" not in blanks and not rules.asked_seasons(question, "", 0) and f"Season: {season}",
+        "games" not in blanks and not rules.asked_seasons(question, 0) and f"Season: {season}",
         "competition" in blanks and not request.competition and "All competitions",
         "games" in blanks and request.games == 5 and "5" not in numbers and f"Last 5 {'matches' if request.query in TEAM_QUERIES else 'games'}",
         "limit" in blanks and request.limit == 10 and "10" not in numbers and "Top 10",
@@ -553,30 +571,30 @@ def verified_assumptions(request, question, season):
     ) if label]
 
 
-def build_answer(conn, request, picks=None, question=""):
+def build_answer(conn, request, question=""):
     request = request.model_copy(update={
         "games": min(max(request.games or 5, 1), 50),
         "limit": min(max(request.limit or 10, 1), 50),
         "stat": request.stat or DEFAULT_STAT.get(request.query),
     })
-    result = run_query(conn, request, picks)
+    result = run_query(conn, request)
     if "headline" in result:
         result["answer_type"] = "verified"
-        result["read_as"] = read_as(conn, request, picks)
+        result["read_as"] = read_as(request)
         result["assumptions"] = verified_assumptions(request, question, result.get("season"))
         result["summary"] = summary(request, result["proof"])
         result["card"] = card(request, result, question)
     return result
 
 
-def read_as(conn, request, picks):
+def read_as(request):
     label, blanks = VERIFIED[request.query]
     team = request.query in TEAM_QUERIES
     parts = []
     for blank in blanks:
         value = getattr(request, blank)
         if blank in ("player", "team", "opponent"):
-            chosen = choose(conn, "team" if team else "player", value, picks, blank)[0]
+            chosen = request._named[blank]
             parts.append(chosen["name"] if team else player_label(chosen))
         elif blank == "stat":
             parts.append(STAT_WORDS.get(value, value))
@@ -626,30 +644,28 @@ def summary_text(request, rows):
     return text[0].upper() + text[1:]
 
 
-def run_query(conn, request, picks):
+def run_query(conn, request):
     if request.query == "top_players":
         return top_players(conn, request)
     if request.query == "team_recent_form" and request.team:
-        return team_recent_form(conn, request, picks)
+        return team_recent_form(conn, request)
     if request.query == "team_season_record" and request.team:
-        return team_season_record(conn, request, picks)
+        return team_season_record(conn, request)
     if request.query == "competition_table":
         return competition_table(conn, request)
     if request.query == "player_season_stat" and request.player:
-        return player_season_stat(conn, request, picks)
+        return player_season_stat(conn, request)
     if request.query == "head_to_head":
-        return head_to_head(conn, request, picks)
+        return head_to_head(conn, request)
     if request.query == "player_comparison":
-        return player_comparison(conn, request, picks)
+        return player_comparison(conn, request)
     if request.query == "none" and len(request.rephrasings or []) >= 2:
         return {"message": OPINION, "rephrasings": request.rephrasings[:2]}
     if request.query != "player_recent_form" or not request.player:
         return {"message": UNSUPPORTED}
     games = request.games
     stat = request.stat
-    player, alternatives, failure = choose(conn, "player", request.player, picks, "player")
-    if failure:
-        return failure
+    player = request._named["player"]
     rows = db.recent_appearances(conn, player["id"], games)
     if stat in DETAILED_STATS:
         result = recent_detailed(player_label(player), rows, stat, games)
@@ -657,7 +673,7 @@ def run_query(conn, request, picks):
             result["coverage_note"] = rules.stats_note([stat], rules.COVERAGE[stat])
     else:
         result = recent_form(player_label(player), rows, stat, games)
-    return with_candidates(with_season(conn, result, rows), alternatives)
+    return with_season(conn, result, rows)
 
 
 def with_season(conn, result, rows):
@@ -725,12 +741,10 @@ def season_detailed(name, rows, stat, where, current):
     return {"headline": headline, "proof": proof, "season": season_label(current, current)}
 
 
-def player_season_stat(conn, request, picks):
+def player_season_stat(conn, request):
     if request.stat not in ("goals", "assists", "goals_and_assists", *DETAILED_STATS):
         return {"message": "Season totals work for goals or assists, and for minutes, xG, xA, chances created and shots. Try \"How many goals has Haaland scored this season?\"."}
-    player, alternatives, failure = choose(conn, "player", request.player, picks, "player")
-    if failure:
-        return failure
+    player = request._named["player"]
     current = db.current_season(conn)
     competition = request.competition if request.competition in COMPETITIONS else None
     rows = db.season_appearances(conn, player["id"], current, competition)
@@ -738,7 +752,7 @@ def player_season_stat(conn, request, picks):
     if not rows:
         return {"message": f"{player['name']} has no appearances{where} this season yet."}
     if request.stat in DETAILED_STATS:
-        return with_candidates(season_detailed(player_label(player), rows, request.stat, where, current), alternatives)
+        return season_detailed(player_label(player), rows, request.stat, where, current)
     keys = {"goals": "totalGoals", "assists": "goalAssists"}
     stats = ("goals", "assists") if request.stat == "goals_and_assists" else (request.stat,)
     totals = {}
@@ -762,22 +776,13 @@ def player_season_stat(conn, request, picks):
     if len(totals) > 1:
         split = [(c, totals[c]) for c in COMPETITIONS.values() if c in totals]
         headline += " (" + ", ".join(f"{worded(t) if len(stats) > 1 else t[stats[0]]} {c}" for c, t in split) + ")"
-    return with_candidates({"headline": headline, "proof": proof, "season": season_label(current, current)}, alternatives)
+    return {"headline": headline, "proof": proof, "season": season_label(current, current)}
 
 
-def player_comparison(conn, request, picks):
+def player_comparison(conn, request):
     if not request.player or not request.opponent:
         return {"message": 'Please name two players, for example "Compare Saka and Foden in goals and assists".'}
-    if request.stat not in (None, "goals", "assists", "goals_and_assists"):
-        return {"message": "Comparisons work for goals, assists, or goals and assists. Try \"Compare Saka and Foden in goals and assists\"."}
-    pair = []
-    alternatives = []
-    for slot, name in (("player", request.player), ("opponent", request.opponent)):
-        player, others, failure = choose(conn, "player", name, picks, slot)
-        if failure:
-            return failure
-        pair.append(player)
-        alternatives += others
+    pair = [request._named["player"], request._named["opponent"]]
     if pair[0]["id"] == pair[1]["id"]:
         return {"message": "Please name two different players."}
     stat = request.stat
@@ -805,14 +810,12 @@ def player_comparison(conn, request, picks):
             proof.append({"player": player["name"], "competition": "All competitions", **totals, "url": url})
         what = " and ".join(plural(totals[s], s[:-1]) for s in stats)
         parts.append(f'{player_label(player)}: {what}')
-    return with_candidates({"headline": "; ".join(parts) + f" this season{where}", "proof": proof, "season": season_label(current, current)}, alternatives)
+    return {"headline": "; ".join(parts) + f" this season{where}", "proof": proof, "season": season_label(current, current)}
 
 
-def team_recent_form(conn, request, picks):
+def team_recent_form(conn, request):
     games = request.games
-    team, alternatives, failure = choose(conn, "team", request.team, picks, "team")
-    if failure:
-        return failure
+    team = request._named["team"]
     rows = db.recent_team_matches(conn, team["id"], games)
     proof = []
     for r in rows:
@@ -835,13 +838,11 @@ def team_recent_form(conn, request, picks):
     headline = f"{team['name']}: {record} in their last {plural(len(rows), 'match')}"
     if len(rows) < games:
         headline += f" (only {len(rows)} in the last five seasons)"
-    return with_candidates(with_season(conn, {"headline": headline, "proof": proof}, rows), alternatives)
+    return with_season(conn, {"headline": headline, "proof": proof}, rows)
 
 
-def team_season_record(conn, request, picks):
-    team, alternatives, failure = choose(conn, "team", request.team, picks, "team")
-    if failure:
-        return failure
+def team_season_record(conn, request):
+    team = request._named["team"]
     competition = request.competition if request.competition in COMPETITIONS else None
     where = f" in {the(COMPETITIONS[competition])}" if competition else ""
     rows = db.team_season_record(conn, team["id"], competition)
@@ -874,21 +875,14 @@ def team_season_record(conn, request, picks):
         f'{plural(total["clean_sheets"], "clean sheet")}{where}'
     )
     current = db.current_season(conn)
-    return with_candidates({"headline": headline, "proof": proof, "season": season_label(current, current)}, alternatives)
+    return {"headline": headline, "proof": proof, "season": season_label(current, current)}
 
 
-def head_to_head(conn, request, picks):
+def head_to_head(conn, request):
     if not request.team or not request.opponent:
         return {"message": 'Please name two teams, for example "Show the last 5 Liverpool vs Manchester City results".'}
     games = request.games
-    pair = []
-    alternatives = []
-    for slot, name in (("team", request.team), ("opponent", request.opponent)):
-        team, others, failure = choose(conn, "team", name, picks, slot)
-        if failure:
-            return failure
-        pair.append(team)
-        alternatives += others
+    pair = [request._named["team"], request._named["opponent"]]
     first, second = pair
     if first["id"] == second["id"]:
         return {"message": "Please name two different teams."}
@@ -928,7 +922,7 @@ def head_to_head(conn, request, picks):
     )
     if len(rows) < games:
         headline += f" (only {len(rows)} in the last five seasons)"
-    return with_candidates(with_season(conn, {"headline": headline, "proof": proof}, rows), alternatives)
+    return with_season(conn, {"headline": headline, "proof": proof}, rows)
 
 
 def recent_form(player_name, rows, stat, games):
@@ -978,7 +972,8 @@ def top_players(conn, request):
     if len(proof) > limit:
         headline += f" ({len(proof)} players, as ties at the cut-off are included)"
     current = db.current_season(conn)
-    return {"headline": headline, "proof": proof, "season": season_label(current, current)}
+    # A button is about the leader, who may share his name with another player.
+    return {"headline": headline, "proof": proof, "season": season_label(current, current), "names": {rows[0]["name"]: rows[0]["player_id"]}}
 
 
 TABLE_COLUMNS = {

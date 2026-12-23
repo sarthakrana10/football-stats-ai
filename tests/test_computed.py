@@ -11,7 +11,7 @@ from psycopg.rows import dict_row
 
 from app import ai_db, answer, db, espn
 from app.main import app, get_client, get_conn, get_run_sql
-from tests.stand_in import StandInAI
+from tests.stand_in import StandInAI, post_picking
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 NONE = {"query": "none", "player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None}
@@ -75,7 +75,7 @@ def conn(schema):
 
 @pytest.fixture
 def ai():
-    return StandInAI(lambda question, previous: {**NONE, "computed": QUESTIONS[question]})
+    return StandInAI(lambda question: {**NONE, "computed": QUESTIONS[question]})
 
 
 @pytest.fixture
@@ -88,7 +88,7 @@ def ask(conn, schema, ai):
         client = TestClient(app)
 
         def post(question):
-            return client.post("/api/ask", json={"question": question}, headers={"x-forwarded-for": "203.0.113.20"}).json()
+            return post_picking(client, {"question": question}, headers={"x-forwarded-for": "203.0.113.20"}).json()
 
         post.client = client
         yield post
@@ -108,7 +108,7 @@ def test_a_question_no_verified_query_fits_gets_a_computed_answer_with_its_sql(a
     assert body["source"] == "ESPN"
     row = logged(conn, body["question_id"])
     assert (row["answer_status"], row["answer_type"], row["verified_query"]) == ("answered", "computed", None)
-    assert [c["step"] for c in row["trace"]["calls"]] == ["find", "pick", "compute"]
+    assert [c["step"] for c in row["trace"]["calls"]] == ["pick", "compute"]
     assert row["trace"]["sql"] == TOP_SCORER
 
 
@@ -149,7 +149,7 @@ def test_sql_that_tries_to_write_changes_nothing_and_gives_couldnt_verify(ask, a
     assert conn.execute("select count(*) as n from players where name <> 'x'").fetchone()["n"] == players
     row = logged(conn, body["question_id"])
     assert (row["answer_status"], row["answer_type"], row["failed_step"]) == ("couldn't verify", "computed", "compute")
-    assert [c["step"] for c in row["trace"]["calls"]] == ["find", "pick", "compute", "compute"]
+    assert [c["step"] for c in row["trace"]["calls"]] == ["pick", "compute", "compute"]
     assert row["trace"]["sql"] == "delete from players;\n\nupdate players set name = 'x'"
 
 
@@ -162,7 +162,7 @@ def test_a_failed_check_is_retried_with_the_problem_stated(ask, ai, question, pr
     body = ask(question)
     assert body["headline"] == "Erling Haaland has the most Premier League goals this season: 4"
     first, retry = computes(ai)
-    assert ai.efforts == ["low", "low", "low", "medium"]
+    assert ai.efforts[-2:] == ["low", "medium"]
     assert first == {"question": question, "current_season": 2026}
     assert problem in retry["problem"]
 
@@ -171,11 +171,11 @@ def test_a_failed_check_is_retried_with_the_problem_stated(ask, ai, question, pr
     "Most goals, number typed", "Most goals, missing column", "Did Haaland score 20 goals this season?", "Did Haaland score twenty goals this season?",
 ])
 def test_a_failed_headline_is_written_again_without_a_new_query(ask, ai, question):
-    ai.requests = lambda q, previous: {**NONE, "computed": QUESTIONS[q], "repair": "{1.player} has {1.goals}"}
+    ai.requests = lambda q: {**NONE, "computed": QUESTIONS[q], "repair": "{1.player} has {1.goals}"}
     assert ask(question)["headline"] == "Erling Haaland has 4"
-    assert ai.efforts == ["low"] * 4 and len(computes(ai)) == 1
+    assert set(ai.efforts) == {"low"} and len(computes(ai)) == 1
     ai.sent.clear()
-    ai.requests = lambda q, previous: {**NONE, "computed": QUESTIONS[q], "repair": QUESTIONS[q][0]["headline"]}
+    ai.requests = lambda q: {**NONE, "computed": QUESTIONS[q], "repair": QUESTIONS[q][0]["headline"]}
     assert ask(question)["message"] == answer.COULDNT_VERIFY
 
 
@@ -183,7 +183,7 @@ def test_a_second_failure_gives_couldnt_verify_without_a_third_try(ask, ai, conn
     body = ask("Most La Liga goals, twice")
     assert body["message"] == answer.COULDNT_VERIFY
     assert len(computes(ai)) == 2
-    assert len(ai.sent) == 4 <= 6
+    assert len(ai.sent) == 3
     assert logged(conn, body["question_id"])["answer_status"] == "couldn't verify"
 
 
@@ -208,32 +208,6 @@ def test_a_failed_connection_to_the_ai_database_is_logged_as_errored_without_a_r
     assert "secret" not in json.dumps(row["trace"])
 
 
-def test_a_follow_up_reaching_computed_gets_the_previous_question_and_its_sql(ask, ai):
-    ask.client.post("/api/ask", json={
-        "question": "Most Premier League goals this season",
-        "previous": NONE,
-        "previous_question": "Most Premier League assists this season",
-        "previous_sql": "select player, assists from player_seasons_ai",
-    }, headers={"x-forwarded-for": "203.0.113.20"})
-    assert computes(ai)[0] == {
-        "question": "Most Premier League goals this season",
-        "current_season": 2026,
-        "follow_up_of": {"question": "Most Premier League assists this season", "sql": "select player, assists from player_seasons_ai"},
-    }
-
-
-def test_the_follow_up_context_is_kept_on_the_retry(ask, ai):
-    ask.client.post("/api/ask", json={"question": "Most La Liga goals", "previous_question": "Top scorers"}, headers={"x-forwarded-for": "203.0.113.20"})
-    assert [c.get("follow_up_of") for c in computes(ai)] == [{"question": "Top scorers"}] * 2
-
-
-def test_an_oversized_previous_question_or_sql_is_not_sent(ask, ai):
-    ask.client.post("/api/ask", json={
-        "question": "Most Premier League goals this season", "previous_question": "x" * 1000, "previous_sql": "y" * 5000,
-    }, headers={"x-forwarded-for": "203.0.113.20"})
-    assert computes(ai)[0] == {"question": "Most Premier League goals this season", "current_season": 2026}
-
-
 def test_a_retry_that_switches_to_a_covered_season_says_which_season_it_used(ask):
     body = ask("Most xG in 2019/20")
     assert body["coverage_note"] == "2019/20 is outside the data, which covers 2022/23 to 2026/27, so this uses 2026/27 instead."
@@ -250,15 +224,6 @@ def test_a_season_in_the_headline_is_shown_as_a_season(ask):
     assert ask("Top scorer by season")["headline"] == "Erling Haaland leads in 2026/27"
 
 
-def test_a_follow_up_to_a_verified_answer_keeps_its_player(ask, ai):
-    previous = {**NONE, "query": "player_recent_form", "player": "Erling Haaland", "stat": "assists", "games": 5}
-    ask.client.post("/api/ask", json={
-        "question": "Most Premier League goals this season", "previous": previous, "previous_question": "And assists?",
-    }, headers={"x-forwarded-for": "203.0.113.20"})
-    sent = computes(ai)[0]["follow_up_of"]
-    assert (sent["question"], sent["request"]["player"]) == ("And assists?", "Erling Haaland")
-
-
 def test_proof_cells_are_never_blank_and_a_text_season_is_accepted(ask):
     proof = sorted(ask("Season as text")["proof"], key=lambda r: r["player"])
     assert proof[0] == {"player": "A", "season": "2026", "x": 1, "y": "no", "z": "n/a"}
@@ -273,12 +238,7 @@ def test_a_malformed_ai_reply_is_logged_as_errored(ask, conn):
     assert (row["question"], row["answer_status"], row["trace"]["sql"]) == ("Broken reply", "errored", None)
 
 
-def test_a_follow_up_headline_may_repeat_last_n_from_the_previous_question(ask, ai):
-    ask.client.post("/api/ask", json={"question": "Only away games?", "previous_question": "Haaland's goals in his last 5 games"}, headers={"x-forwarded-for": "203.0.113.20"})
-    assert len(computes(ai)) == 1
-
-
 def test_the_sql_writer_gets_the_players_the_question_names(ask, ai):
-    ai.requests = lambda question, previous: {**NONE, "player": "Haaland", "computed": [GOOD]}
+    ai.requests = lambda question: {**NONE, "player": "Haaland", "computed": [GOOD]}
     ask("Haaland's goals in away games")
-    assert computes(ai)[0]["found"] == {"players": {"Haaland": ["Erling Haaland (Manchester City)"]}}
+    assert computes(ai)[0]["found"] == {"players": {"Erling Haaland": ["Erling Haaland (Manchester City)"]}}

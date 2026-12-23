@@ -2,15 +2,16 @@ import '@fontsource-variable/sofia-sans/wght.css'
 import '@fontsource-variable/sofia-sans-extra-condensed/wght.css'
 import './app.css'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import AnswerView, { type Answer } from './AnswerView.tsx'
+import AnswerView, { type Answer, type Option } from './AnswerView.tsx'
 import AskBox, { type Chosen } from './AskBox.tsx'
 import { clubColour, type Name } from './clubs.ts'
 import { Cross, House, Pitch } from './drawings.tsx'
 import Loading from './Loading.tsx'
 
-/** What a follow-up is read together with. */
-type Context = { previous: object; previous_question: string; previous_sql?: string; follow_up_of?: number; chosen: Chosen }
-type Tab = { id: number; question: string; chosen: Chosen; context?: Context; answer?: Answer; request?: AbortController }
+/** What a follow-up is read together with: up to three questions, each with what the page showed for it, and the ids of the names in them. */
+type Context = { earlier: { question: string; headline: string }[]; follow_up_of?: number; known: Chosen }
+/** The context is what this tab's own follow-ups are asked in. "from" is what its question was asked in. */
+type Tab = { id: number; question: string; chosen: Chosen; from?: Context; context?: Context; answer?: Answer; request?: AbortController }
 type Example = { question: string; answer: Answer }
 
 const HOME = 0
@@ -54,12 +55,12 @@ export default function App() {
   useEffect(() => {
     scrollTo(0, 0)
     page.current?.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest', inline: 'start' })
-    if (canHover) page.current?.querySelector<HTMLInputElement>('.ask input')?.focus({ preventScroll: true })
+    if (canHover && !answer?.candidates) page.current?.querySelector<HTMLInputElement>('.ask input')?.focus({ preventScroll: true })
   }, [openId, answer])
 
   const change = (id: number, changes: Partial<Tab>) => setTabs((all) => all.map((entry) => (entry.id === id ? { ...entry, ...changes } : entry)))
 
-  async function send(id: number, question: string, chosen: Chosen, context: Context | undefined, extra: object, request: AbortController) {
+  async function send(id: number, question: string, chosen: Chosen, from: Context | undefined, extra: object, request: AbortController) {
     let next: Answer
     try {
       const response = await fetch('/api/ask', {
@@ -73,29 +74,44 @@ export default function App() {
       if (request.signal.aborted) return
       next = { message: 'Could not reach the server. Please try again.' }
     }
-    change(id, { answer: next, context: contextOf(question, next, chosen) ?? context })
+    change(id, { answer: next, context: contextOf(question, next, chosen, from) })
   }
 
-  function contextOf(question: string, next: Answer, chosen: Chosen): Context | undefined {
-    return next.request && { previous: next.request, previous_question: question, previous_sql: next.sql, follow_up_of: next.question_id, chosen }
+  function contextOf(question: string, next: Answer, chosen: Chosen, from?: Context): Context | undefined {
+    if (!next.request) return from
+    const turn = { question: next.rewritten ?? question, headline: next.card?.say ?? next.headline ?? next.message ?? '' }
+    return { earlier: [...(from?.earlier ?? []), turn].slice(-3), follow_up_of: next.question_id, known: { ...from?.known, ...chosen, ...next.names } }
   }
 
-  function ask(question: string, picked: Chosen = {}, context?: Context) {
+  function ask(typed: string, chosen: Chosen = {}, from?: Context) {
     const id = nextId.current++
-    const chosen = { ...context?.chosen, ...picked }
+    // The server says where a name is by counting letters, so an accented letter must be one letter here too.
+    const question = typed.normalize('NFC')
     const request = new AbortController()
-    setTabs((all) => [...all, { id, question, chosen, context, request }])
+    setTabs((all) => [...all, { id, question, chosen, from, context: from, request }])
     setOpenId(id)
-    send(id, question, chosen, context, { ...context, chosen }, request)
+    send(id, question, chosen, from, from ?? {}, request)
   }
 
-  function choose(slot: string, option: { id: string }) {
-    if (!tab?.answer) return
-    const { request: read, picks } = tab.answer
-    const chosen = { ...tab.chosen, [String(read?.[slot])]: option.id }
+  /** Asks a question the app wrote. Its names were never typed, so their ids go with it. */
+  function askOurs(question: string, from?: Context) {
+    const ours = Object.entries({ ...tab?.context?.known, ...answer?.names }).filter(([name, id]) => id && question.includes(name))
+    ask(question, Object.fromEntries(ours), from)
+  }
+
+  /** Puts the full names that were picked in the question and sends it again in the same tab. */
+  function pick(picks: (Option | null)[]) {
+    if (!tab || !answer?.candidates) return
+    const groups = answer.candidates
+    const letters = [...(answer.rewritten ?? tab.question)]
+    const places = groups.flatMap(({ at }, i) => at.map(([start, end]) => ({ start, end, name: picks[i]?.name })))
+    for (const { start, end, name } of places.sort((a, b) => b.start - a.start)) if (name) letters.splice(start, end - start, name)
+    const text = letters.join('')
+    const chosen = { ...tab.chosen, ...Object.fromEntries(groups.map(({ written }, i) => [picks[i]?.name ?? written, picks[i]?.id ?? null])) }
+    const question = answer.rewritten ? tab.question : text
     const request = new AbortController()
-    change(tab.id, { answer: undefined, chosen, request })
-    send(tab.id, tab.question, chosen, tab.context, { request: read, picks: { ...picks, [slot]: option.id } }, request)
+    change(tab.id, { question, answer: undefined, chosen, request })
+    send(tab.id, question, chosen, tab.from, { ...tab.from, ...(answer.rewritten && { rewritten: text }) }, request)
   }
 
   function openExample(example: Example) {
@@ -138,10 +154,11 @@ export default function App() {
         <>
           <main key={tab.id}>
             <p className="question">{tab.question}</p>
-            {answer ? <AnswerView answer={answer} onChoose={choose} onAsk={(rephrased) => ask(rephrased)} /> : <Loading />}
+            {answer?.rewritten && <p className="full-question">Answering: {answer.rewritten}</p>}
+            {answer ? <AnswerView answer={answer} onPick={pick} onAsk={(rephrased) => askOurs(rephrased)} /> : <Loading />}
           </main>
           <div className="dock">
-            {chips.length > 0 && <div className="chips">{chips.map((chip) => <button type="button" key={chip} onClick={() => ask(chip, {}, tab.context)}>{chip}</button>)}</div>}
+            {chips.length > 0 && <div className="chips">{chips.map((chip) => <button type="button" key={chip} onClick={() => askOurs(chip, tab.context)}>{chip}</button>)}</div>}
             <AskBox key={tab.id} names={names} opensUp working={!answer} onAsk={(question, picked) => ask(question, picked, tab.context)} placeholder={!answer || tab.context ? 'Ask a follow-up' : 'Ask another question'} />
           </div>
         </>
