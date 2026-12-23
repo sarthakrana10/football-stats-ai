@@ -13,6 +13,7 @@ export const goals = {
 const NAMES = [
   ['p1', 'Cole Palmer', 'Chelsea'], ['p2', 'Rasmus Højlund', 'Napoli'], ['x1', 'Ann Bee', 'Arsenal'], ['t1', 'Arsenal', null], ['p3', 'Ashley Cole', 'Chelsea'],
   ['t2', 'Tottenham Hotspur', null], ['p4', 'Andy Cole', 'Fulham'], ['p5', 'Cole Un', 'Burnley'], ['p6', 'Cole Deux', 'Burnley'], ['p7', 'Cole Trois', 'Burnley'], ['p8', 'Ashley Young', 'Everton'],
+  ['p9', 'Rodri', 'Manchester City'], ['p10', 'Pascal Groß', 'Brighton & Hove Albion'], ['p11', 'Rodrigo Bentancur', 'Tottenham Hotspur'],
 ]
 
 /** Opens the page with made-up server replies and returns every question sent. */

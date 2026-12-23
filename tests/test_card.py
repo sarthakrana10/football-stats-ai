@@ -75,9 +75,9 @@ def test_a_stat_we_do_not_have_shows_no_number(ask):
 def test_a_missing_value_is_never_shown_as_a_code(ask, conn):
     db.save_detailed(conn, "83", {"x1": {"expectedGoals": 0.5}})
     season = ask(q("player_season_stat", player="Ann Bee", stat="xg"))["card"]
-    assert "n/a" not in json.dumps(season)
+    assert season["line"] == "In 3 games. Not available in the Premier League, 0.5 in La Liga."
     recent = ask(q("player_recent_form", player="Ann Bee", stat="xg", games=3))["card"]
-    assert [(g["value"], g["note"]) for g in recent["strip"]][0] == ("–", "3-1, isn't available")
+    assert [(g["value"], g["note"]) for g in recent["strip"]][0] == ("–", "3-1, not available")
     assert "n/a" not in json.dumps(recent)
 
 
@@ -140,11 +140,24 @@ def test_a_computed_answer_about_two_numbers_has_no_big_number(ask):
     ("Ann Bee ranks {1.n} in La Liga", None, None),
     ("Ann Bee scored {1.n} against Ajax", None, None),
     ("Ann Bee had {1.n} shots on target against Ajax", 3, "shots on target"),
+    ("Ann Bee ranks {1.n} among qualified players", None, None),
+    ("Ann Bee ranks {1.n} overall", None, None),
+    ("Ann Bee has {1.n} goals after coming on as a substitute", 3, "goals"),
+    ("Ann Bee has {1.n} goals but no assists", 3, "goals"),
+    ("Ann Bee has {1.n} goals and assists", 3, "goals and assists"),
+    ("Ann Bee averages {1.n} goals per 90 this season", 3, "goals per 90"),
+    ("Ann Bee has {1.n} Premier League goals", 3, "Premier League goals"),
 ])
 def test_a_big_number_needs_a_unit_that_says_what_it_counts(ask, headline, number, unit):
     computed = {**q("none"), "computed": [{"sql": "select player, goals as n from player_seasons_ai where season = 2026", "headline": headline}]}
     card = ask(computed, "Ann Bee against Ajax this season", run_sql=lambda sql: [{"player": "Ann Bee", "n": 3}])["card"]
     assert (card.get("number"), card.get("unit")) == (number, unit)
+
+
+def test_a_computed_answer_with_a_missing_value_has_no_big_number(ask):
+    rows = [{"player": "Ann Bee", "xg": 3.2}, {"player": "Cy Dee", "xg": None}]
+    computed = {**q("none"), "computed": [{"sql": "select player, xg from player_seasons_ai where season = 2026", "headline": "Ann Bee has {1.xg} xG and Cy Dee has {2.xg} xG"}]}
+    assert ask(computed, "Ann Bee and Cy Dee xG this season", run_sql=lambda sql: rows)["card"] == {"say": "Ann Bee has 3.2 xG and Cy Dee has unavailable xG."}
 
 
 def test_stored_examples_have_cards(ask, conn):

@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent, ty
 import { suggest, type Name } from './clubs.ts'
 import { Shirt } from './drawings.tsx'
 
+const LONGEST = 300
+
 export type Chosen = Record<string, string>
 
 type Props = {
@@ -46,9 +48,11 @@ export default function AskBox({ names, placeholder, working = false, opensUp = 
 
   function pick(option: Name) {
     const start = text.slice(0, cursor - match.length) + option[1] + ' '
+    const rest = text.slice(cursor).trimStart()
+    if (start.length + rest.length > LONGEST) return setOpen(false)
     setUndo({ text, cursor, picked: chosen })
     setPicked([...chosen, option])
-    setText(start + text.slice(cursor).trimStart())
+    setText(start + rest)
     setCursor(start.length)
     setOpen(false)
     moveTo.current = start.length
@@ -90,7 +94,7 @@ export default function AskBox({ names, placeholder, working = false, opensUp = 
       <input
         ref={input}
         value={text}
-        maxLength={300}
+        maxLength={LONGEST}
         disabled={working}
         autoComplete="off"
         autoCapitalize="off"

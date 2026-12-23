@@ -34,6 +34,13 @@ test('a Computed Answer with several rows starts with the numbers open and shows
   await expect(page.locator('main')).not.toContainText(/computed|select 1/i)
 })
 
+test('the page takes the colour of the player named, not of one whose name is part of his', async ({ page }) => {
+  await open(page, () => ({ ...computed, headline: 'Rodrigo Bentancur has 3 goals away', proof: [{ goals: 3 }] }))
+  await ask(page, 'bentancur away')
+  await expect(sentence(page)).toBeVisible()
+  await expect(page.locator('.site')).toHaveAttribute('style', '--club: #131f45;')
+})
+
 test('an Example question stored without a Card shows its headline, with no wrong answer link', async ({ page }) => {
   await open(page, undefined, { examples: [{ question: 'Old example', answer: { headline: 'Ann Bee: 3 goals', proof: goals.proof, source: 'ESPN' } }] })
   await page.getByRole('button', { name: 'Old example' }).click()

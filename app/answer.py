@@ -372,9 +372,9 @@ def ask_ai(client, system, content, schema, effort="low"):
 
 
 def only_picked(found, name, chosen):
-    """The matches the visitor picked while typing, or every match if none of them was picked."""
+    """The Candidates the visitor picked while typing, or all of them if none was picked."""
     chosen = chosen or {}
-    # The AI may write part of the picked name, so any picked id among the matches counts.
+    # The AI may write part of the picked name, so any picked id among them counts.
     return [c for c in found if c["id"] == chosen.get(name)] or [c for c in found if c["id"] in chosen.values()] or found
 
 

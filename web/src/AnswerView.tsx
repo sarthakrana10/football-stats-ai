@@ -1,10 +1,10 @@
 import { useState } from 'react'
 
-export type Row = Record<string, string | number>
+type Row = Record<string, string | number>
 type Option = { id: string; name: string; club?: string }
-export type Group = { slot: string; options: Option[] }
+type Group = { slot: string; options: Option[] }
 
-export type Card = {
+type Card = {
   say: string
   line?: string
   tab?: string

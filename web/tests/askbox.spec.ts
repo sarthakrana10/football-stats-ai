@@ -24,6 +24,8 @@ test('suggestions ignore accents and know short names', async ({ page }) => {
   await expect(names(page)).toHaveText(['Rasmus Højlund'])
   await box(page).fill('spurs')
   await expect(names(page)).toHaveText(['Tottenham Hotspur'])
+  await box(page).fill('gross')
+  await expect(names(page)).toHaveText(['Pascal Groß'])
 })
 
 test('question words bring up nobody, but names that are also ordinary words do', async ({ page }) => {
@@ -214,4 +216,19 @@ test('Tab moves on to the Ask button and never picks a name', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeFocused()
   await expect(options(page)).toHaveCount(0)
   expect(sent).toEqual([])
+})
+
+test('dashes on their own bring up nobody', async ({ page }) => {
+  await open(page)
+  await type(page, 'goals ---')
+  await expect(options(page)).toHaveCount(0)
+})
+
+test('a name that would make the question too long is not put in', async ({ page }) => {
+  await open(page)
+  const long = `${'x'.repeat(290)} pal`
+  await box(page).fill(long)
+  await press(page, 'Enter')
+  await expect(box(page)).toHaveValue(long)
+  await expect(options(page)).toHaveCount(0)
 })

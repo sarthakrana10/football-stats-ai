@@ -16,6 +16,8 @@ type Example = { question: string; answer: Answer }
 const HOME = 0
 const canHover = matchMedia('(hover: hover)').matches
 
+const spaced = (text: string) => ` ${text.replace(/[^\p{L}\p{N}]+/gu, ' ')} `
+
 function clubFor(answer: Answer | undefined, names: Name[]) {
   if (!answer || answer.message) return null
   const ahead = answer.card?.versus?.reduce((a, b) => (b.value > a.value ? b : a)).name
@@ -23,10 +25,11 @@ function clubFor(answer: Answer | undefined, names: Name[]) {
   const who = ahead ?? first?.player
   const named = answer.headline?.match(/\(([^()]+)\):/)?.[1]
   const team = first?.team ?? answer.request?.team
-  const headline = answer.headline ?? ''
+  const headline = spaced(answer.headline ?? '')
+  const at = (entry: Name) => headline.indexOf(spaced(entry[1]))
   const find = (name: unknown) => names.find((entry) => entry[1] === name)
-  const known = find(who) ?? (!named && !team ? names.find((entry) => entry[2] && headline.includes(entry[1])) : undefined)
-  const teamNamed = names.filter((entry) => !entry[2] && headline.includes(entry[1])).sort((a, b) => headline.indexOf(a[1]) - headline.indexOf(b[1]))[0]
+  const known = find(who) ?? (!named && !team ? names.find((entry) => entry[2] && at(entry) >= 0) : undefined)
+  const teamNamed = names.filter((entry) => !entry[2] && at(entry) >= 0).sort((a, b) => at(a) - at(b))[0]
   return (known && (known[2] ?? known[1])) ?? named ?? find(team)?.[1] ?? teamNamed?.[1] ?? null
 }
 

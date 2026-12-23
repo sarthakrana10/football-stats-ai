@@ -61,7 +61,7 @@ const ALIASES: Record<string, string> = {
   'Manchester City': 'man city', 'Manchester United': 'man utd|man united', 'Tottenham Hotspur': 'spurs', 'Paris Saint-Germain': 'psg', Barcelona: 'barca',
   Internazionale: 'inter milan', 'Wolverhampton Wanderers': 'wolves', 'Nottingham Forest': 'notts forest', 'Borussia Dortmund': 'bvb',
 }
-const FOLD: Record<string, string> = { ø: 'o', ł: 'l', đ: 'd', ı: 'i', ß: 's', æ: 'a', œ: 'o' }
+const FOLD: Record<string, string> = { ø: 'o', ł: 'l', đ: 'd', ı: 'i', ß: 'ss', æ: 'ae', œ: 'oe' }
 const fold = (text: string) => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[øłđıßæœ]/g, (c) => FOLD[c]).replace(/’/g, "'")
 
 const COMMON = new Set(`a an and any are as at best better by can compare did do does doing for form from game games get goal goals assist assists
@@ -75,7 +75,7 @@ export function suggest(before: string, names: Name[]) {
   for (let size = Math.min(3, words.length); size; size--) {
     const typed = words.slice(-size)
     const tail = typed.map((word) => fold(word).replace(/'s?$/, ''))
-    if (tail.join('').length < 3 || tail.some((word) => !word || COMMON.has(word))) continue
+    if (tail.join('').replaceAll('-', '').length < 3 || tail.some((word) => !word || COMMON.has(word))) continue
     const found = names.filter(([, name]) => {
       const parts = fold(name).split(/[\s-]+/)
       return tail.every((word) => word.split('-').every((bit) => parts.some((part) => part.startsWith(bit)))) || ALIASES[name]?.split('|').some((alias) => alias.startsWith(tail.join(' ')))

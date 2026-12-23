@@ -2,9 +2,12 @@
 import re
 
 STRIP_GAMES = 10
-MISSING = "isn't available"
-UNIT = re.compile(r" (?!(?:in|against|for|this|from|at|since|across|with|and|over|during|on|to|of|than|by|as)\b)([a-zA-Z][a-zA-Z ]*?)"
-                  r"(?= (?:in|against|for|this|from|at|since|across|with|and|over|during|to|than|on(?! target))\b|[.,]|$)")
+# What a big number may count, with a competition or a few plain words before it.
+UNIT = re.compile(
+    r" ((?:[A-Z]\w+ ){0,3}(?:(?:league|home|away|big|key|own|yellow|red) )*"
+    r"(?:goal(?: involvement| contribution)?s?|assists?|xG|xA|shots?|chances?|touch(?:es)?|pass(?:es)?|tackles?|interceptions?|fouls?|cards?|minutes?"
+    r"|games?|match(?:es)?|appearances?|starts?|wins?|draws?|loss(?:es)?|defeats?|points?|clean sheets?)"
+    r"(?: on target| created| won| committed| suffered| conceded| and assists)?(?: per (?:90|game|match|shot on target|shot|goal))?)(?![\w-])")
 STAT_WORDS = {"goals_and_assists": "goals and assists", "xg": "xG", "xa": "xA", "chances_created": "chances created", "shots_on_target": "shots on target"}
 
 
@@ -23,7 +26,8 @@ def surname(name):
 def natural(text):
     text = re.sub(r"\b(?<!\.)0 (?=[a-z])", "no ", text)
     text = re.sub(r"\bin the (?=La Liga|Serie A|Ligue 1)", "in ", text)
-    return re.sub(r"\blast 1 (game|match|meeting)\b", r"last \1", text) + "."
+    text = re.sub(r"\blast 1 (game|match|meeting)\b", r"last \1", text)
+    return re.sub(r"^no\b", "No", text) + "."
 
 
 def split_note(text):
@@ -33,7 +37,8 @@ def split_note(text):
         return text, ""
     if m[1].startswith("only"):
         return text[:m.start()], f"Only {m[1][5:]}."
-    return text[:m.start()], ", ".join(re.sub(r"^(\S+) (.+)$", lambda p: f"{MISSING if p[1] == 'n/a' else p[1]} in {the(p[2])}", part) for part in m[1].split(", ")) + "."
+    parts = ", ".join(re.sub(r"^(\S+) (.+)$", lambda p: f"{'not available' if p[1] == 'n/a' else p[1]} in {the(p[2])}", part) for part in m[1].split(", "))
+    return text[:m.start()], parts[0].upper() + parts[1:] + "."
 
 
 def card(request, result, question=""):
@@ -56,7 +61,7 @@ def player_card(request, result, question):
         ],
     }
     if " is n/a " in rest:
-        return {**made, "say": natural(f"{name}'s " + rest.replace(" is n/a ", f" {MISSING} "))}
+        return {**made, "say": natural(f"{name}'s " + rest.replace(" is n/a ", " isn't available "))}
     made["say"] = natural(f"{name} has {rest}")
     if len(stats) == 2:
         made["number"], made["unit"] = sum(r[s] for r in proof for s in stats), STAT_WORDS[stat]
@@ -67,7 +72,7 @@ def player_card(request, result, question):
         column = {"xg": "expected goals", "xa": "expected assists"}.get(stat, STAT_WORDS.get(stat, stat))
         values = [sum(r[s] for s in stats) if len(stats) == 2 else r[column] for r in proof]
         made["strip"] = [
-            {"value": "–" if v == "n/a" else v, "name": r["opponent"][:-4], "note": r["score"] + (f", {MISSING}" if v == "n/a" else ""), "hit": v not in (0, "n/a")} for v, r in zip(values, proof)
+            {"value": "–" if v == "n/a" else v, "name": r["opponent"][:-4], "note": r["score"] + (", not available" if v == "n/a" else ""), "hit": v not in (0, "n/a")} for v, r in zip(values, proof)
         ][::-1]
     return made
 
@@ -178,10 +183,11 @@ CARDS = {
 
 def computed_card(template, headline, rows):
     """A big number only when the sentence is about one number and says what it counts."""
-    made = {"say": headline if headline.endswith((".", "!", "?")) else f"{headline}."}
+    say = headline.replace("n/a", "unavailable")
+    made = {"say": say if say.endswith((".", "!", "?")) else f"{say}."}
     numbers = [(m, rows[int(m[1]) - 1][m[2]]) for m in re.finditer(r"\{(\d+)\.(\w+)\}", template)]
-    numbers = [(m, v) for m, v in numbers if isinstance(v, (int, float)) and not isinstance(v, bool)]
-    if len(numbers) == 1:
+    numbers = [(m, v) for m, v in numbers if isinstance(v, (int, float)) or v == "n/a"]
+    if len(numbers) == 1 and numbers[0][1] != "n/a":
         m, value = numbers[0]
         unit = UNIT.match(template[m.end():])
         if unit and len(unit[1]) <= 24:

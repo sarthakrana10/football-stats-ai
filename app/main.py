@@ -179,7 +179,7 @@ def examples(conn=Depends(get_conn)):
 
 @app.get("/api/names")
 def names(response: Response, conn=Depends(get_conn)):
-    response.headers["cache-control"] = "public, s-maxage=3600, stale-while-revalidate=86400"
+    response.headers["cache-control"] = "public, s-maxage=3600"
     return [[r["id"], r["name"], r["club"]] for r in db.names(conn)]
 
 
