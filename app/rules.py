@@ -22,13 +22,17 @@ SEASON = r"(?:20\d\d[/-](?:20)?\d\d|\d\d/\d\d)\b"
 SEASON_RANGE = re.compile(rf"\b(?:since|from|between|before|after|until) (?:the |start of |beginning of |seasons? )*{SEASON}|{SEASON} (?:up )?(?:to|through|until|-|–) ", re.I)
 
 SEASON_WORDS = re.compile(r"\b(?:the )?(season before last(?: season)?|(?:two|2) seasons ago|last season|this season)\b", re.I)
-SHOOTOUT = re.compile(r"\bshoot-?outs?\b", re.I)
-PENALTY = re.compile(r"(?<!\bon )(?<!\bby )(?<!\bafter )(?<!\bto )(?<!\bvia )\b(?:penalt(?:y|ies)|pens)\b(?! (?:area|box))", re.I)
+PENALTY = re.compile(r"\b(?:penalt(?:y|ys|ies)|pens|spot[- ]kicks?)\b(?! (?:area|box))", re.I)
+SHOOTOUT = re.compile(r"\bshoot[- ]?outs?\b", re.I)
+DECIDED_ON_PENALTIES = re.compile(
+    r"\b(?:won|win(?:s|ning)?|lost|los(?:e|es|ing)|beat(?:en)?|decided|settled|went|go(?:es|ne|ing)?|through|out|eliminated)\b"
+    r"(?:(?!\b(?:scored|goals?)\b)[^?.])*?\b(?:on|by|after|to|via|in|and|or) (?:penalties|pens)\b"
+    r"|\b(?:need(?:ed|s)?|extra[- ]time (?:and|or)) (?:penalties|pens)\b", re.I)
 
 
 def asks_penalties(question):
     """Penalties scored, taken, missed or won, but not a match decided on penalties."""
-    return bool(PENALTY.search(question)) and not SHOOTOUT.search(question)
+    return not SHOOTOUT.search(question) and bool(PENALTY.search(DECIDED_ON_PENALTIES.sub("", question)))
 
 
 def everyday_word(text):

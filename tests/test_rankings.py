@@ -311,6 +311,13 @@ def test_a_season_that_fits_the_question_passes(ask, question, seasons):
     accepted(ask, question, GOALS.format(seasons))
 
 
+def test_season_words_are_left_alone_when_the_query_reads_more_than_one_season(ask):
+    sql = ("select player, sum(case when season = 2026 then goals else 0 end) as now, sum(case when season < 2026 then goals else 0 end) as before "
+           "from player_matches_ai where player = 'Star' group by player_id, player")
+    body = ask("Is Star improving?", sql, headline="{1.now} this season, against {1.before} last season", repair="{1.now} now, {1.before} before")
+    assert body["headline"] == "11 now, 4 before"
+
+
 @pytest.mark.parametrize("words", ["the season before last", "two seasons ago", "the season before last season"])
 def test_the_season_before_last_is_the_current_one_minus_two(ask, words):
     sql = f"select player, sum(goals) + 1 as goals from player_matches_ai where player = 'Star' and season = {{}} group by player"

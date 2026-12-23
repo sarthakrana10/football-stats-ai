@@ -37,7 +37,7 @@ _Avoid_: Last updated, freshness
 ### Questions
 
 **Verified query**:
-A hand-checked query with typed blanks (player, team, stat, competition, season, window, limit) that answers a whole family of questions however they are worded. Every blank is resolved before the query runs, a player blank only against players and a team blank only against teams. The library starts with the eight common kinds of question below and grows when a Computed Answer is checked and promoted. A factual question that no Verified query fits gets a Computed Answer; only a question that asks for an opinion rather than a number ("most underrated") is declined, with two rephrasings that can be measured.
+A hand-checked query with typed blanks (player, team, stat, competition, season, window, limit) that answers a whole family of questions however they are worded. Every blank is resolved before the query runs, a player blank only against players and a team blank only against teams. The library starts with the eight common kinds of question below and grows when a Computed Answer is checked and promoted. A factual question that no Verified query fits gets a Computed Answer; only a question that asks for an opinion rather than a number ("most underrated") is declined, with two rephrasings that can be measured, or one that needs a fact the data lacks, such as penalties.
 _Avoid_: Template, saved query, trusted asset, question type
 
 **Read as line**:

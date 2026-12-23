@@ -1,10 +1,12 @@
 import json
 import os
 
+import anthropic
+import httpx
 import pytest
 
 from app import compare
-from app.compare import summary
+from app.compare import figures
 from tests.test_accuracy import schema  # noqa: F401
 
 SQL = "select 'Trial Player' as player, 3 as goals"
@@ -50,15 +52,37 @@ def test_the_run_stops_at_the_cap_and_prints_no_comparison(run):
     assert 0 < details["spent"] <= 0.01
 
 
+def test_a_dropped_call_still_counts_towards_the_cap(tmp_path, monkeypatch):
+    calls = []
+
+    class Dropping:
+        max_retries = 2
+        messages = property(lambda self: self)
+
+        def with_options(self, **options):
+            return self
+
+        def create(self, **kwargs):
+            calls.append(kwargs)
+            raise anthropic.APIConnectionError(request=httpx.Request("POST", "https://example.com"))
+
+    ledger = tmp_path / "spent"
+    ledger.write_text("0")
+    call = {"system": "", "messages": [], "output_config": {}, "max_tokens": 4000}
+    with pytest.raises(compare.Stopped):
+        compare.CappedAI(Dropping(), str(ledger), 0.005).create(**call)
+    assert (len(calls), float(ledger.read_text()) > 0.004) == (2, True)
+
+
 def answered(verdict, seconds=1.0, cost=0.001):
     return {"verdict": verdict, "seconds": seconds, "cost": cost}
 
 
 def test_the_numbers_count_wrong_and_not_answered_separately():
     results = [answered(v, s) for v, s in zip(["correct"] * 6 + ["partly", "wrong", "wrong", "not answered"], range(1, 11))]
-    s = summary(results)
+    s = figures(results)
     assert [s[k] for k in ("correct", "partly", "wrong", "not answered")] == [60, 10, 20, 10]
-    assert (s["typical"], s["slow"], s["slowest"]) == (5.5, 10, 10)
+    assert (s["typical"], s["slow"], s["slowest"]) == (5.5, 9, 10)
     assert s["cost"] == pytest.approx(0.001)
 
 

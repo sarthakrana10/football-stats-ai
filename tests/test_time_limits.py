@@ -159,3 +159,21 @@ def test_a_verified_query_that_takes_too_long_gives_the_same_message(ask, conn, 
     ask.ai.takes = {"pick": 19.9}
     monkeypatch.setattr(answer.db, "top_players", lambda conn, *_: conn.execute("select pg_sleep(3)"))
     timed_out(ask, "answer", "QueryCanceled")
+
+
+def test_a_name_lookup_gets_only_the_time_left(ask, monkeypatch):
+    ask.ai.requests = lambda *_: {**COMPUTED, "player": "Ann"}
+    ask.ai.takes = {"find": 19.9}
+    monkeypatch.setattr(answer.db, "find_players", lambda conn, name: conn.execute("select pg_sleep(3)"))
+    timed_out(ask, "find", "QueryCanceled")
+
+
+@pytest.mark.parametrize("error", [psycopg.errors.QueryCanceled("stopped"), ConnectionError("no connection")])
+def test_a_last_query_that_uses_up_the_time_gives_the_same_message(ask, clock, error):
+    def slow(sql, timeout_ms):
+        clock.now += 10
+        raise error if clock.now >= 120 else psycopg.errors.QueryCanceled("stopped")
+
+    ask.run_sql = slow
+    timed_out(ask, "compute", "No time left")
+    assert len(ask.ai.sent) == 4

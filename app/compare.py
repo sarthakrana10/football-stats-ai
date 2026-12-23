@@ -5,6 +5,7 @@ the app can read them. The details go in a file that they should leave closed.""
 import argparse
 import fcntl
 import json
+import math
 import os
 import random
 import re
@@ -43,7 +44,7 @@ wrong: a wrong name, number, season, club, competition or player, or an answer t
 Decide only from the text given. First the reason in one short sentence, then the verdict."""
 
 
-class Verdict(BaseModel):
+class Grade(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reason: str
     verdict: Literal["correct", "partly", "wrong"]
@@ -56,7 +57,9 @@ class Stopped(Exception):
 class CappedAI:
     """Counts what every process spends in one file, and stops before the cap could be passed."""
     def __init__(self, client, ledger, cap):
-        self.client, self.ledger, self.cap = client, ledger, cap
+        # The library's own retries would not be counted, so they are made here instead.
+        self.tries = 1 + client.max_retries
+        self.client, self.ledger, self.cap = client.with_options(max_retries=0), ledger, cap
         self.messages = self
 
     def add(self, cost):
@@ -73,12 +76,18 @@ class CappedAI:
         prices = answer.USD_PER_MILLION_TOKENS
         size = len(str((kwargs["system"], kwargs["messages"], kwargs["output_config"])).encode())
         worst = (size * max(prices["input"], prices["cache_write"]) + kwargs["max_tokens"] * prices["output"]) / 1e6
-        self.add(worst)
-        try:
-            response = self.client.messages.create(**kwargs)
-        except anthropic.APIStatusError:
-            self.add(-worst)
-            raise
+        for left in reversed(range(self.tries)):
+            self.add(worst)
+            try:
+                response = self.client.messages.create(**kwargs)
+                break
+            except anthropic.APIError as e:
+                refused = isinstance(e, anthropic.APIStatusError)
+                if refused:
+                    self.add(-worst)
+                if not left or refused and e.status_code < 500 and e.status_code not in (408, 409, 429):
+                    raise
+                time.sleep(0.5)
         self.add(cost_of(response.usage) - worst)
         return response
 
@@ -91,8 +100,13 @@ def cost_of(usage):
 
 class StandInAI:
     """Gives every question the same made-up answer, for a free trial of the whole run."""
+    max_retries = 0
+
     def __init__(self):
         self.messages = self
+
+    def with_options(self, **options):
+        return self
 
     def create(self, **kwargs):
         schema = kwargs["output_config"]["format"]["schema"]
@@ -101,7 +115,7 @@ class StandInAI:
             "Names": {"players": [], "teams": []},
             "Request": {**dict.fromkeys(schema["properties"]), "query": "none"},
             "Computed": {"sql": f"select 'Trial Player' as player, 3 as goals, {season and season[1]} as season", "headline": "{1.player} has {1.goals} goals"},
-            "Verdict": {"reason": "Trial", "verdict": "correct"},
+            "Grade": {"reason": "Trial", "verdict": "correct"},
         }.get(schema["title"], {"headline": "{1.player} has {1.goals} goals", "question": "Trial?"}))
         usage = SimpleNamespace(input_tokens=1000, output_tokens=100, cache_read_input_tokens=0, cache_creation_input_tokens=0)
         return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], usage=usage)
@@ -190,18 +204,18 @@ def judge(client, case, given, right, right_later):
             "app_rows": given["rows"], "app_row_count": given["row_count"]}
     for last in (False, True):
         try:
-            got = answer.ask_ai(client, JUDGE, json.dumps(sent, default=str, ensure_ascii=False), Verdict, "medium")
+            got = answer.ask_ai(client, JUDGE, json.dumps(sent, default=str, ensure_ascii=False), Grade, "medium")
             return got.verdict, got.reason
         except (anthropic.APIError, ValueError):
             if last:
                 raise
 
 
-def summary(results):
+def figures(results):
     """The numbers the owner compares. Shares are of every answer asked for."""
     n, waits = len(results), sorted(r["seconds"] for r in results)
     share = {m: 100 * sum(r["verdict"] == m for r in results) / n for m in MARKS}
-    return {**share, "typical": statistics.median(waits), "slow": waits[min(int(0.9 * n), n - 1)], "slowest": waits[-1], "cost": statistics.mean(r["cost"] for r in results)}
+    return {**share, "typical": statistics.median(waits), "slow": waits[math.ceil(0.9 * n) - 1], "slowest": waits[-1], "cost": statistics.mean(r["cost"] for r in results)}
 
 
 def print_table(old, new, groups):
@@ -285,9 +299,9 @@ def main(argv=None):
     if stopped or unmarked or any(len(rs) < len(order) for rs in marked.values()):
         print(f"Not finished, so there is no comparison: {len(marked['before'])} and {len(marked['after'])} of {len(order)} asked, {unmarked} not graded.")
         return 1
-    correct = lambda rs, group: summary([r for r in rs if by_id[r["id"]]["group"] == group])["correct"]
+    correct = lambda rs, group: figures([r for r in rs if by_id[r["id"]]["group"] == group])["correct"]
     groups = {g: (correct(marked["before"], g), correct(marked["after"], g)) for g in dict.fromkeys(c["group"] for c in cases)}
-    print_table(summary(marked["before"]), summary(marked["after"]), groups)
+    print_table(figures(marked["before"]), figures(marked["after"]), groups)
     return 0
 
 

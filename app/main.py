@@ -81,9 +81,10 @@ class OutOfTime(Exception):
 
 
 class RecordingAI:
-    def __init__(self, client, arrived=None):
+    def __init__(self, client, arrived_at=None, conn=None):
         self.client = client
-        self.deadline = (clock() if arrived is None else arrived) + QUESTION_SECONDS
+        self.conn = conn
+        self.deadline = (clock() if arrived_at is None else arrived_at) + QUESTION_SECONDS
         self.messages = self
         self.calls = []
         self.step = None
@@ -131,6 +132,8 @@ class RecordingAI:
             "cost_usd": round(sum(v * USD_PER_MILLION_TOKENS[k] for k, v in tokens.items()) / 1e6, 6),
             "ms": ms_since(started),
         })
+        if self.conn:
+            limit_statements(self.conn, max(self.deadline - clock(), 0.001))
         return response
 
 
@@ -235,7 +238,7 @@ def ask(body: Ask, http: Request, arrived_at=Depends(arrived), conn=Depends(get_
     if limited:
         return {"message": limit_message(*limited)}
     started = datetime.now(timezone.utc)
-    ai = RecordingAI(client, arrived_at)
+    ai = RecordingAI(client, arrived_at, conn)
     state = {"step": None, "request": None, "sql": []}
     try:
         with conn.transaction():
@@ -395,15 +398,19 @@ def clear_flag(question_id: int, conn=Depends(get_conn)):
 app.include_router(admin_api)
 
 
-def limit_statements(conn, ai):
-    conn.execute("select set_config('statement_timeout', %s, true)", (str(math.ceil(1000 * ai.left())),))
+def limit_statements(conn, seconds):
+    conn.execute("select set_config('statement_timeout', %s, true)", (str(math.ceil(1000 * seconds)),))
 
 
 def respond(body, conn, ai, state, run_sql):
     def timed(sql):
-        return run_sql(sql, math.ceil(1000 * min(SQL_SECONDS, ai.left())))
+        try:
+            return run_sql(sql, math.ceil(1000 * min(SQL_SECONDS, ai.left())))
+        except (psycopg.errors.QueryCanceled, ConnectionError):
+            ai.left()
+            raise
 
-    limit_statements(conn, ai)
+    limit_statements(conn, ai.left())
     previous = body.previous
     if previous and len(previous.model_dump_json()) > MAX_QUESTION:
         previous = None
@@ -425,7 +432,6 @@ def respond(body, conn, ai, state, run_sql):
                 follow_up["sql"] = body.previous_sql
         answer = computed_answer(conn, body.question, ai, lambda sql: state["sql"].append(sql) or timed(sql), timed, follow_up, request._found)
     else:
-        limit_statements(conn, ai)
         picks = {**chosen_picks(conn, request, body.chosen), **(body.picks or {})}
         answer = build_answer(conn, request, picks, body.question)
     if "message" not in answer or "candidates" in answer:

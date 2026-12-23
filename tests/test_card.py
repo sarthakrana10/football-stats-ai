@@ -84,6 +84,7 @@ def test_a_club_record_for_one_competition_counts_only_that_one(ask):
 
 @pytest.mark.parametrize("question", [
     "How many penalties has Haaland scored?", "Who has missed the most penalties?", "Penalties won by Saka", "pens taken by Kane this season", "Who scores the most penalty goals?",
+    "How many goals has Kane scored on penalties?", "Most goals by penalty this season", "Spot kicks taken by Palmer", "Which player has won the most penalties?",
 ])
 def test_penalty_questions_are_declined_without_asking_the_ai(ask, question):
     body = ask(q("player_season_stat", player="Ann Bee", stat="goals"), question)
@@ -91,7 +92,8 @@ def test_penalty_questions_are_declined_without_asking_the_ai(ask, question):
     assert ask.ai.sent == []
 
 
-@pytest.mark.parametrize("question", ["Which matches have PSV won on penalties?", "PSV penalty shootouts", "When did PSV last go to penalties?", "PSV goals from outside the penalty area"])
+@pytest.mark.parametrize("question", ["Which matches have PSV won on penalties?", "PSV penalty shootouts", "When did PSV last go to penalties?", "Which teams won after extra time and penalties?",
+    "Did PSV lose in penalties?", "Which finals needed penalties?", "Who scored penalties in the shoot out?", "PSV beat Ajax in extra time or penalties", "PSV goals from outside the penalty area"])
 def test_a_match_won_on_penalties_is_not_a_penalty_question(ask, question):
     assert "headline" in ask(q("team_recent_form", team="PSV", games=5), question)
 

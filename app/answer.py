@@ -181,8 +181,8 @@ FIX = """You write the one-sentence headline that answers a football stats quest
 The message is a JSON object with "question", "seasons" (the seasons the rows cover), "rows" (row 1 is the first) and sometimes "previous_question", which the question may follow up. Answer the question asked, in plain words for a football fan.
 Never type a number in it: quote every value from the rows as {1.column}, where 1 is the row number, such as {1.goals} for the goals column of the first row. Rows count from 1. Quote only rows and columns that exist.
 If the question claims a number ("did he score 20 goals?"), do not repeat it. Say yes or no, and quote the real number, such as "No, he scored {1.goals}".
-If several rows share the best value, name every one of them, such as {1.team}, {2.team} and {3.team}. If more than 5 share it, say it is tied.
-Name a season only as {1.season} if the rows have that column, or as it is written in "seasons"."""
+If several rows share the best value, name every one of them, such as {1.team}, {2.team} and {3.team}. If more than NAME_ALL_TIED share it, say it is tied.
+Name a season only as {1.season} if the rows have that column, or as it is written in "seasons".""".replace("NAME_ALL_TIED", str(sql_checks.NAME_ALL_TIED))
 
 COVERS = "the last 5 seasons of the Premier League, La Liga, Bundesliga, Serie A, Ligue 1 and Champions League"
 OUTSIDE_DATA = f"I can't answer that from my data. It only covers {COVERS}."
@@ -240,9 +240,10 @@ def computed_answer(conn, question, client, run_sql, probe, follow_up=None, foun
                 rows = [{k: quoted(v) if k == "season" or v is None else COMPETITIONS.get(v, v) if k == "competition" else v for k, v in r.items()} for r in rows]
                 usable = {s for s in covered if s >= rules.first_season(reply.sql) or s in seasons}
                 wrong = lambda: headline_fault(reply, raw, rows, question, previous, seasons, usable, current)
-                reply.headline = tidy_headline(reply.headline, seasons, current)
+                season = one_season(reply.sql, seasons)
+                reply.headline = tidy_headline(reply.headline, season, current)
                 if wrong():
-                    reply.headline = tidy_headline(repaired_headline(client, question, previous, seasons, rows), seasons, current)
+                    reply.headline = tidy_headline(repaired_headline(client, question, previous, seasons, rows), season, current)
                     if wrong():
                         break
                 headline = filled(reply.headline, rows)
@@ -298,14 +299,19 @@ def filled(headline, rows):
     return PLACEHOLDER.sub(lambda m: str(rows[int(m[1]) - 1][m[2]]), headline)
 
 
-def tidy_headline(headline, seasons, current):
+def one_season(sql, seasons):
+    """The season the rows cover, or None unless every season filter in the query names the same one."""
+    others = re.search(r"\bseason\s*(?:<|>|!|(?:not\s+)?(?:in|between)\b|=(?!\s*\d{4}\b(?!\s*[-+])))", sql, re.I)
+    return next(iter(seasons)) if len(seasons) == 1 and not others else None
+
+
+def tidy_headline(headline, season, current):
     """Fixes what code can without the AI: badly written placeholders, and season words the rows contradict."""
     if "{0." in headline:
         headline = PLACEHOLDER.sub(lambda m: f"{{{int(m[1]) + 1}.{m[2]}}}", headline)
     headline = re.sub(r"\{row\.(\w+)\}", r"{1.\1}", headline)
-    if len(seasons) != 1:
+    if season is None:
         return headline
-    [season] = seasons
 
     def named(m):
         before, words, owner = m.groups()
@@ -734,7 +740,7 @@ def player_season_stat(conn, request, picks):
     if request.stat in DETAILED_STATS:
         return with_candidates(season_detailed(player_label(player), rows, request.stat, where, current), alternatives)
     keys = {"goals": "totalGoals", "assists": "goalAssists"}
-    stats = request.stat.split("_and_")
+    stats = ("goals", "assists") if request.stat == "goals_and_assists" else (request.stat,)
     totals = {}
     proof = []
     for r in rows:
