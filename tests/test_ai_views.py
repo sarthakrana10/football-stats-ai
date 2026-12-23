@@ -225,8 +225,20 @@ def test_an_old_database_changes_over_to_the_stored_match_table(old_database, ai
     assert not conn.execute("select has_table_privilege(%s, 'player_matches_ai', 'select') as ok", (preview_db.ROLE,)).fetchone()["ok"]
 
     built = stored(conn)
+    assert {"player_matches_ai_key", "player_matches_ai_season_idx", "player_seasons_ai_key"} <= {r["name"] for r in built}
     db.create_tables(conn)
     assert stored(conn) == built, "a later sync built the tables again"
+    db.refresh_ai_views(conn)
+
+
+@pytest.mark.parametrize("missing", ["materialized view player_seasons_ai", "index player_matches_ai_key", "index player_matches_ai_season_idx"])
+def test_a_missing_table_or_index_is_built_again(old_database, missing):
+    conn, _ = old_database
+    db.create_tables(conn)
+    names = [r["name"] for r in stored(conn)]
+    conn.execute(f"drop {missing}")
+    db.create_tables(conn)
+    assert [r["name"] for r in stored(conn)] == names
     db.refresh_ai_views(conn)
 
 

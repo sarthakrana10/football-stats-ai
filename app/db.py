@@ -163,11 +163,12 @@ def ratio(top, bottom, scale):
             f" / nullif(sum({bottom}) filter (where ({top}) is not null), 0)")
 
 
-# Built under new names and then swapped in, so readers only wait for the swap. One DO block is one transaction.
-# shortcut: a database that already has the stored match table is left alone, so changing these columns needs its own changeover.
+# Built under new names and then swapped in, so readers only wait for the swap and its indexes. One DO block is one transaction.
+# shortcut: a database that already has both stored tables and their indexes is left alone, so changing these columns needs its own changeover.
 AI_VIEWS = f"""
 do $$ begin
-if exists (select from pg_matviews where schemaname = current_schema() and matviewname = 'player_matches_ai') then
+if (select count(*) from pg_indexes where schemaname = current_schema()
+    and indexname in ('player_matches_ai_key', 'player_matches_ai_season_idx', 'player_seasons_ai_key')) = 3 then
     return;
 end if;
 
@@ -215,8 +216,12 @@ join players p on p.id = s.player_id
 join teams t on t.id = s.team_id
 join team_games tg on tg.team_id = s.team_id and tg.competition = s.competition and tg.season = s.season;
 
-drop materialized view if exists player_seasons_ai;
-drop view if exists player_matches_ai;
+execute format('drop materialized view if exists %I.player_seasons_ai', current_schema());
+if exists (select from pg_matviews where schemaname = current_schema() and matviewname = 'player_matches_ai') then
+    execute format('drop materialized view %I.player_matches_ai', current_schema());
+else
+    execute format('drop view if exists %I.player_matches_ai', current_schema());
+end if;
 alter materialized view player_matches_ai_new rename to player_matches_ai;
 alter materialized view player_seasons_ai_new rename to player_seasons_ai;
 create unique index player_matches_ai_key on player_matches_ai (player_id, match_id);
