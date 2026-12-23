@@ -11,7 +11,7 @@ from psycopg.rows import dict_row
 
 from app import ai_db, answer, db, espn
 from app.main import app, get_client, get_conn, get_run_sql
-from tests.stand_in import StandInAI
+from tests.stand_in import StandInAI, post_picking
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 NONE = {"query": "none", "player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None}
@@ -88,7 +88,7 @@ def ask(conn, schema, ai):
         client = TestClient(app)
 
         def post(question):
-            return client.post("/api/ask", json={"question": question}, headers={"x-forwarded-for": "203.0.113.20"}).json()
+            return post_picking(client, {"question": question}, headers={"x-forwarded-for": "203.0.113.20"}).json()
 
         post.client = client
         yield post
@@ -241,4 +241,4 @@ def test_a_malformed_ai_reply_is_logged_as_errored(ask, conn):
 def test_the_sql_writer_gets_the_players_the_question_names(ask, ai):
     ai.requests = lambda question: {**NONE, "player": "Haaland", "computed": [GOOD]}
     ask("Haaland's goals in away games")
-    assert computes(ai)[0]["found"] == {"players": {"Haaland": ["Erling Haaland (Manchester City)"]}}
+    assert computes(ai)[0]["found"] == {"players": {"Erling Haaland": ["Erling Haaland (Manchester City)"]}}

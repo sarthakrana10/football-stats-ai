@@ -5,28 +5,29 @@ from fastapi.testclient import TestClient
 
 from app import answer
 from app.main import app, get_client, get_conn, get_run_sql
-from tests.stand_in import StandInAI
+from tests.stand_in import StandInAI, post_picking
+from tests.test_candidates import play
 
 BLANK = {"player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None}
-GOALS = {**BLANK, "query": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5}
+GOALS = {**BLANK, "query": "player_recent_form", "player": "Erling Haaland", "stat": "goals", "games": 5}
 AWAY = {**BLANK, "query": "none", "computed": [{"sql": "select player, goals from player_seasons_ai where season = 2025", "headline": "{1.player} has {1.goals} away goals"}]}
 
 FULL = {
-    "And assists?": "Haaland assists last 5",
-    "last season?": "Haaland goals last season",
-    "away from home only": "Haaland goals away from home last season",
-    "and for Foden?": "Phil Foden goals away from home last season",
+    "And assists?": "Erling Haaland assists last 5",
+    "last season?": "Erling Haaland goals last season",
+    "away from home only": "Erling Haaland goals away from home last season",
+    "and for Phil Foden?": "Phil Foden goals away from home last season",
     "how many assists did he get?": "How many assists did Phil Foden get?",
     "same words": "Same words?",
 }
 REQUESTS = {
-    "Haaland goals last 5": GOALS,
-    "Haaland assists last 5": {**GOALS, "stat": "assists"},
-    "Haaland goals last season": AWAY,
-    "Haaland goals away from home last season": AWAY,
+    "Erling Haaland goals last 5": GOALS,
+    "Erling Haaland assists last 5": {**GOALS, "stat": "assists"},
+    "Erling Haaland goals last season": AWAY,
+    "Erling Haaland goals away from home last season": AWAY,
     "Phil Foden goals away from home last season": {**AWAY, "player": "Phil Foden"},
     "How many assists did Phil Foden get?": {**GOALS, "player": "Phil Foden", "stat": "assists"},
-    "same words": GOALS,
+    "same words": {**BLANK, "query": "top_players", "stat": "goals", "competition": "eng.1", "limit": 5},
 }
 
 
@@ -44,8 +45,11 @@ def ask(conn, ai):
     client = TestClient(app)
 
     def post(question, **extra):
+        """The names the app wrote in earlier Answers come back with a Follow-up, as the page does it."""
         ai.sent.clear()
-        return client.post("/api/ask", json={"question": question, **extra}).json()
+        if extra.get("earlier"):
+            extra.setdefault("known", {"Erling Haaland": "253989"})
+        return post_picking(client, {"question": question, **extra}).json()
 
     yield post
     app.dependency_overrides.clear()
@@ -65,21 +69,21 @@ def last_log(conn):
 
 
 def test_every_answer_returns_its_structured_request(ask):
-    assert ask("Haaland goals last 5")["request"] == GOALS
+    assert ask("Erling Haaland goals last 5")["request"] == GOALS
 
 
 def test_a_follow_up_is_answered_as_the_full_question(ask, ai, conn):
-    body = ask("And assists?", earlier=[turn("Haaland goals last 5", "Erling Haaland has 5 goals")])
+    body = ask("And assists?", earlier=[turn("Erling Haaland goals last 5", "Erling Haaland has 5 goals")])
     assert body["request"] == {**GOALS, "stat": "assists"}
-    assert body["rewritten"] == "Haaland assists last 5"
-    assert sent(ai, answer.REWRITE) == [{"earlier": [turn("Haaland goals last 5", "Erling Haaland has 5 goals")], "latest": "And assists?"}]
-    assert [p["question"] for p in sent(ai, answer.PICK)] == ["Haaland assists last 5"]
+    assert body["rewritten"] == "Erling Haaland assists last 5"
+    assert sent(ai, answer.REWRITE) == [{"earlier": [turn("Erling Haaland goals last 5", "Erling Haaland has 5 goals")], "latest": "And assists?"}]
+    assert [p["question"] for p in sent(ai, answer.PICK)] == ["Erling Haaland assists last 5"]
     row = last_log(conn)
-    assert (row["question"], row["trace"]["rewritten"], row["trace"]["calls"][0]["step"]) == ("And assists?", "Haaland assists last 5", "rewrite")
+    assert (row["question"], row["trace"]["rewritten"], row["trace"]["calls"][0]["step"]) == ("And assists?", "Erling Haaland assists last 5", "rewrite")
 
 
 def test_a_four_question_conversation_ends_with_every_condition(ask, ai):
-    earlier, asked = [], ["Haaland goals last 5", "last season?", "away from home only", "and for Foden?"]
+    earlier, asked = [], ["Erling Haaland goals last 5", "last season?", "away from home only", "and for Phil Foden?"]
     for question in asked:
         body = ask(question, earlier=earlier)
         earlier.append(turn(body.get("rewritten", question), body["headline"]))
@@ -96,14 +100,14 @@ def test_he_can_be_a_player_named_only_in_the_last_headline(ask):
 
 
 def test_a_first_question_makes_no_rewrite_call(ask, ai):
-    body = ask("Haaland goals last 5")
+    body = ask("Erling Haaland goals last 5")
     assert sent(ai, answer.REWRITE) == [] and "rewritten" not in body
 
 
-@pytest.mark.parametrize("question", ["Haaland goals last 5", "same words"])
+@pytest.mark.parametrize("question", ["Erling Haaland goals last 5", "same words"])
 def test_a_question_that_stands_alone_is_left_as_typed(ask, ai, conn, question):
     body = ask(question, earlier=[turn("Top scorers in La Liga")])
-    assert "rewritten" not in body and body["request"] == GOALS
+    assert "rewritten" not in body and body["request"] == REQUESTS[question]
     assert [p["question"] for p in sent(ai, answer.PICK)] == [question]
     assert last_log(conn)["trace"]["rewritten"] is None
 
@@ -111,7 +115,7 @@ def test_a_question_that_stands_alone_is_left_as_typed(ask, ai, conn, question):
 @pytest.mark.parametrize("rewritten", ["", "  ", "x" * 301])
 def test_an_empty_or_too_long_rewrite_gives_couldnt_verify(ask, ai, conn, rewritten):
     ai.rewrites = {"And assists?": rewritten}
-    body = ask("And assists?", earlier=[turn("Haaland goals last 5")])
+    body = ask("And assists?", earlier=[turn("Erling Haaland goals last 5")])
     assert body["message"] == answer.COULDNT_VERIFY
     assert len(ai.sent) == 1
     row = last_log(conn)
@@ -121,34 +125,100 @@ def test_an_empty_or_too_long_rewrite_gives_couldnt_verify(ask, ai, conn, rewrit
 def test_earlier_turns_over_the_limits_are_cut_or_dropped(ask, ai):
     ask("And assists?", earlier=[turn("one"), turn("two"), turn("x" * 301), turn("three"), turn("four", "h" * 1000)])
     assert sent(ai, answer.REWRITE)[0]["earlier"] == [turn("two"), turn("three"), turn("four", "h" * 300)]
-    ask("Haaland goals last 5", earlier=[turn("x" * 301), turn(" ")])
+    ask("Erling Haaland goals last 5", earlier=[turn("x" * 301), turn(" ")])
     assert sent(ai, answer.REWRITE) == []
 
 
 def test_a_follow_up_that_asks_for_penalties_is_declined_before_any_ai_call(ask, ai):
-    earlier = [turn("Haaland goals last 5")]
+    earlier = [turn("Erling Haaland goals last 5")]
     assert ask("And penalties?", earlier=earlier)["message"] == answer.NO_PENALTIES
     assert ai.sent == []
-    ai.rewrites = {"And from the spot?": "Haaland penalties scored"}
+    ai.rewrites = {"And from the spot?": "Erling Haaland penalties scored"}
     assert ask("And from the spot?", earlier=earlier)["message"] == answer.NO_PENALTIES
     assert len(ai.sent) == 1
 
 
-def test_a_candidates_pick_skips_interpretation(ask, ai):
-    ask("Haaland goals last 5", request=GOALS, picks={"player": "nobody"})
-    assert ai.sent == []
+def plain(client, **body):
+    return client.post("/api/ask", json=body).json()
 
 
-def test_a_candidates_pick_after_a_follow_up_keeps_the_rewritten_question(ask, ai, conn):
-    body = ask("And assists?", rewritten="Haaland assists last 5", request={**GOALS, "stat": "assists"}, picks={"player": "nobody"}, earlier=[turn("Haaland goals last 5")])
-    assert ai.sent == [] and body["rewritten"] == "Haaland assists last 5"
-    assert last_log(conn)["trace"]["rewritten"] == "Haaland assists last 5"
-    ask("and for Foden?", rewritten=FULL["and for Foden?"], request={**BLANK, "query": "none"})
-    assert sent(ai, answer.COMPUTE)[0]["question"] == FULL["and for Foden?"]
-    assert "too long" in ask("And assists?", rewritten="x" * 301)["message"]
+def test_a_name_typed_in_a_follow_up_is_asked_about_before_the_rewrite(ask, ai, conn):
+    client, earlier = TestClient(app), [turn("Erling Haaland goals last 5")]
+    for question in ("and for foden?", "and for Erling Haaland?"):
+        body = plain(client, question=question, earlier=earlier, known={"Erling Haaland": "253989"})
+        assert body["candidates"] and ai.sent == []
+    [group] = plain(client, question="and for foden?", earlier=earlier)["candidates"]
+    foden = group["options"][0]
+    body = plain(client, question="and for Phil Foden?", earlier=earlier, chosen={foden["name"]: foden["id"]}, known={"Erling Haaland": "253989"})
+    assert body["headline"] == "Phil Foden has 2 away goals"
+    assert [system for system, _ in ai.sent].count(answer.REWRITE) == 1
+
+
+def namesakes(conn):
+    for number, player, club in ((70, "v1", ("c1", "PSG")), (71, "v2", ("c2", "Genoa"))):
+        play(conn, number, 2026, 11, club, ("906", "Al Hilal"), [(player, "Vitinha", club[0])])
+
+
+def test_a_name_two_players_share_follows_the_earlier_pick(ask, ai, conn):
+    namesakes(conn)
+    ai.rewrites["and assists?"] = "Vitinha assists last 5"
+    ai.requests = lambda _: {**GOALS, "player": "Vitinha", "stat": "assists"}
+    body = plain(TestClient(app), question="and assists?", earlier=[turn("Vitinha goals")], known={"Vitinha": "v2"})
+    assert body["headline"].startswith("Vitinha (Genoa): ")
+
+
+def test_a_shared_name_the_rewrite_brings_in_is_asked_about_and_not_rewritten_again(ask, ai, conn):
+    namesakes(conn)
+    ai.rewrites["how many assists did he get?"] = "How many assists did Vitinha get?"
+    ai.requests = lambda _: {**GOALS, "player": "Vitinha", "stat": "assists"}
+    sent = {"question": "how many assists did he get?", "earlier": [turn("Top scorer", "Vitinha leads.")]}
+    body = plain(TestClient(app), **sent)
+    assert body["rewritten"] == "How many assists did Vitinha get?"
+    assert [o["id"] for o in body["candidates"][0]["options"]] == ["v1", "v2"]
+    assert last_log(conn)["answer_status"] == "no data"
+    ai.sent.clear()
+    body = plain(TestClient(app), **sent, rewritten=body["rewritten"], chosen={"Vitinha": "v2"})
+    assert body["headline"].startswith("Vitinha (Genoa): ") and body["rewritten"] == "How many assists did Vitinha get?"
+    assert [system for system, _ in ai.sent] == [answer.PICK]
+    assert last_log(conn)["trace"]["rewritten"] == "How many assists did Vitinha get?"
+    assert "too long" in plain(TestClient(app), question="And assists?", rewritten="x" * 301)["message"]
+
+
+@pytest.mark.parametrize("rewritten", ["Ben White goals", "Gabriel goals"])
+def test_a_name_the_rewrite_makes_up_or_shortens_two_ways_is_never_guessed(ask, ai, conn, rewritten):
+    play(conn, 72, 2026, 12, ("c3", "Arsenal B"), ("906", "Al Hilal"), [("w1", "Ben White", "c3"), ("w2", "Gabriel", "c3"), ("w3", "Gabriel Jesus", "c3")])
+    ai.rewrites["and white?"] = rewritten
+    body = plain(TestClient(app), question="and white?", earlier=[turn("Top scorer", "Gabriel leads")], known={"Gabriel Jesus": "w3"})
+    assert body["candidates"][0]["written"] == rewritten.removesuffix(" goals")
+
+
+def test_an_earlier_question_a_pick_made_long_is_still_remembered(ask, ai):
+    long = turn("Erling Haaland goals " + "x" * 285)
+    ai.requests = lambda _: GOALS
+    ask("And assists?", earlier=[long])
+    assert sent(ai, answer.REWRITE)[0]["earlier"] == [long]
+
+
+def test_a_question_cannot_skip_the_pick_by_being_sent_as_rewritten(ask):
+    assert plain(TestClient(app), question="goals", rewritten="Erling Haaland goals")["candidates"]
+
+
+def test_none_of_these_still_holds_when_the_rewrite_writes_the_name_in_full(ask, ai, conn):
+    play(conn, 73, 2026, 12, ("c3", "Inter B"), ("906", "Al Hilal"), [("m1", "Lautaro Martínez", "c3")])
+    ai.rewrites["and martinez?"] = "Lautaro Martínez goals"
+    ai.requests = lambda _: {**GOALS, "player": "Lautaro Martínez"}
+    body = plain(TestClient(app), question="and martinez?", earlier=[turn("Top scorer")], chosen={"martinez": None})
+    assert body["message"] == answer.nobody("martinez")
+
+
+def test_a_name_that_was_none_of_these_is_not_asked_about_again_in_the_conversation(ask, ai):
+    ai.rewrites["and assists?"] = "Harry Redknapp assists"
+    ai.requests = lambda _: {**GOALS, "player": "Harry Redknapp"}
+    body = plain(TestClient(app), question="and assists?", earlier=[turn("Harry Redknapp goals")], known={"Harry Redknapp": None})
+    assert body["message"] == answer.nobody("Harry Redknapp")
 
 
 @pytest.mark.parametrize("copied", ["Erling Haaland (Manchester City)", "Erling Haaland"])
 def test_a_matching_record_copied_into_a_blank_is_read_as_the_typed_name(ask, ai, copied):
-    ai.requests = lambda question: {**GOALS, "player": copied if ai.sent[-1][0] == answer.PICK else "Haaland"}
-    assert ask("Haaland goals last 5")["request"] == GOALS
+    ai.requests = lambda question: {**GOALS, "player": copied if ai.sent[-1][0] == answer.PICK else "Erling Haaland"}
+    assert ask("Erling Haaland goals last 5")["request"] == GOALS

@@ -10,7 +10,7 @@ from psycopg.rows import dict_row
 
 from app import ai_db, answer, db
 from app.main import app, get_client, get_conn, get_run_sql
-from tests.stand_in import StandInAI
+from tests.stand_in import StandInAI, post_picking
 from tests.test_computed import NONE
 
 LEAGUE = "competition = 'eng.1' and season = 2026"
@@ -95,7 +95,7 @@ def ask(schema):
             ai.requests = lambda q: {**pick, "computed": [{"sql": s, "headline": headline} for s in sqls], "repair": repair}
             post.conn = conn
             conn.execute("delete from asks")
-            return TestClient(app).post("/api/ask", json={"question": question, **extra}, headers={"x-forwarded-for": "203.0.113.30"}).json()
+            return post_picking(TestClient(app), {"question": question, "chosen": {"Star": "star", "Reds": "r", "Blues": "b"}, **extra}, headers={"x-forwarded-for": "203.0.113.30"}).json()
 
         post.problems = lambda: [json.loads(c).get("problem") for s, c in ai.sent if s == answer.COMPUTE][1:]
         post.repairs = lambda: [json.loads(c) for s, c in ai.sent if s == answer.FIX]

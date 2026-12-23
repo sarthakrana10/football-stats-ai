@@ -12,14 +12,14 @@ import pytest
 from app import accuracy, ai_db, answer, db, espn
 from app.accuracy_set import questions
 from app.check_ai import req
-from tests.stand_in import asked, names, reply
+from tests.stand_in import asked, reply
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 HAALAND = "from player_matches_ai where player = 'Erling Haaland' and season = 2026"
 AWAY = "How many goals has Erling Haaland scored away from home this season?"
 AWAY_CASE = {"answer_type": "computed", "question": AWAY, "names": {"player": "Haaland"},
              "reference": "select sum(goals) as goals from player_matches_ai where player_id = %(player)s and season = %(season)s and not at_home"}
-SEASON = "How many goals has Haaland scored this season?"
+SEASON = "How many goals has Erling Haaland scored this season?"
 SEASON_CASE = {"answer_type": "verified", "question": SEASON, "names": {"player": "Haaland"},
                "reference": {"query": "player_season_stat", "player": "{player}", "stat": "goals"}}
 GONE = {**SEASON_CASE, "question": "How many goals has Nobodyatall scored this season?", "names": {"player": "Nobodyatall"}}
@@ -52,7 +52,7 @@ class ScriptedAI:
         pick = self.picks[asked(kwargs)]
         if system == answer.COMPUTE:
             return reply(json.dumps(self.sql), USAGE)
-        return reply(json.dumps(names(pick) if system == answer.FIND else pick), USAGE)
+        return reply(json.dumps(pick), USAGE)
 
 
 @pytest.fixture(scope="module")

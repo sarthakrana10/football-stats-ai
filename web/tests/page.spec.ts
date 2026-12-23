@@ -5,7 +5,9 @@ const computed = {
   ...goals, answer_type: 'computed', sql: 'select 1', question_id: 8, request: { query: 'none' },
   card: { say: 'Ann Bee leads the way.' }, proof: [{ player: 'Ann Bee', goals: 3 }, { player: 'Cy Dee', goals: 1 }],
 }
-const candidates = [{ slot: 'player', options: [{ id: 'x3', name: 'Zed Bee', club: 'Everton' }, { id: 'x2', name: 'Al Bee', club: 'Chelsea' }] }]
+const bee = { written: 'bee', at: [[0, 3]], options: [{ id: 'x3', name: 'Zed Bee', club: 'Everton' }, { id: 'x2', name: 'Al Bee', club: 'Chelsea' }] }
+const arsenal = { written: 'gunners', at: [[7, 14]], options: [{ id: 't1', name: 'Arsenal' }] }
+const asked = (...candidates: unknown[]) => ({ message: 'Who did you mean?', candidates })
 
 async function ask(page: Page, question: string) {
   await page.getByRole('combobox').fill(question)
@@ -155,15 +157,54 @@ test('an Answer without an Everyday word has no such line', async ({ page }) => 
   await expect(page.locator('details')).not.toContainText('means')
 })
 
-test('"Not who you meant?" lists players in the server’s order and replaces the Answer in the same tab', async ({ page }) => {
-  const sent = await open(page, (body) => (body.picks ? { ...goals, card: { say: 'Zed Bee has no goals.' } } : { ...goals, candidates }))
+test('picking who was meant sends the full question once, in the same tab', async ({ page }) => {
+  const sent = await open(page, (body) => (body.question === 'bee goals' ? asked(bee) : goals))
   await ask(page, 'bee goals')
-  await page.getByRole('button', { name: 'Not who you meant?' }).click()
-  await expect(page.locator('main .chips button')).toHaveText(['Zed Bee (Everton)', 'Al Bee (Chelsea)'])
-  await page.getByRole('button', { name: 'Zed Bee (Everton)' }).click()
-  await expect(sentence(page)).toHaveText('Zed Bee has no goals.')
+  await expect(sentence(page)).toHaveText('Who did you mean by “bee”?')
+  await expect(page.locator('main .chips button')).toHaveText(['Zed Bee (Everton)', 'Al Bee (Chelsea)', 'None of these'])
+  await page.getByRole('button', { name: 'Al Bee (Chelsea)' }).click()
+  await expect(sentence(page)).toHaveText('Ann Bee has 3 goals this season.')
+  await expect(page.locator('.question')).toHaveText('Al Bee goals')
   await expect(tabs(page)).toHaveCount(1)
-  expect(sent[1]).toMatchObject({ picks: { player: 'x3' }, request: goals.request })
+  expect(sent).toHaveLength(2)
+  expect(sent[1]).toMatchObject({ question: 'Al Bee goals', chosen: { 'Al Bee': 'x2' } })
+})
+
+test('two names are asked about in turn, by keyboard, and sent together', async ({ page }) => {
+  const sent = await open(page, (body) => (String(body.question).startsWith('bee') ? asked(bee, { ...arsenal, at: [[7, 14], [18, 25]] }) : goals))
+  await page.getByRole('combobox').fill('bee vs gunners, 😀 gunners')
+  await page.keyboard.press('Enter')
+  await expect(sentence(page)).toBeFocused()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(sentence(page)).toHaveText('Who did you mean by “gunners”?')
+  await expect(sentence(page)).toBeFocused()
+  expect(sent).toHaveLength(1)
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(sentence(page)).toHaveText('Ann Bee has 3 goals this season.')
+  expect(sent[1]).toMatchObject({ question: 'Zed Bee vs Arsenal, 😀 Arsenal', chosen: { 'Zed Bee': 'x3', Arsenal: 't1' } })
+})
+
+test('"None of these" sends the question as it was typed', async ({ page }) => {
+  const sent = await open(page, (body) => ('bee' in (body.chosen as object) ? goals : asked(bee)))
+  await ask(page, 'bee goals')
+  await page.getByRole('button', { name: 'None of these' }).click()
+  await expect(sentence(page)).toHaveText('Ann Bee has 3 goals this season.')
+  expect(sent[1]).toMatchObject({ question: 'bee goals', chosen: { bee: null } })
+})
+
+test('questions the app wrote are sent with the ids of the names in them', async ({ page }) => {
+  const card = { ...goals.card, chips: ['Ann Bee last 5 games', 'And assists?'] }
+  const sent = await open(page, () => ({ ...goals, card, names: { 'Ann Bee': 'x1', Arsenal: 't1' } }))
+  await ask(page, 'top scorer')
+  await page.getByRole('button', { name: 'Ann Bee last 5 games' }).click()
+  await expect(sentence(page)).toBeVisible()
+  await expect.poll(() => sent.length).toBe(2)
+  expect(sent[1]).toMatchObject({ chosen: { 'Ann Bee': 'x1' }, known: { 'Ann Bee': 'x1', Arsenal: 't1' } })
+  await ask(page, 'and Ann Bee?')
+  await expect.poll(() => sent.length).toBe(3)
+  expect(sent[2]).toMatchObject({ chosen: {}, known: { 'Ann Bee': 'x1' } })
 })
 
 test('the page shows how a follow-up was read, and nothing for a question that stood alone', async ({ page }) => {
@@ -175,18 +216,13 @@ test('the page shows how a follow-up was read, and nothing for a question that s
   await expect(page.getByText('Answering: Ann Bee goals last season')).toBeVisible()
 })
 
-test('picking another player keeps the rewritten question and is not a turn of its own', async ({ page }) => {
-  const guessed = { ...computed, candidates: [{ ...candidates[0], slot: 'Bee' }] }
-  const sent = await open(page, (body) => ({ ...guessed, ...(body.earlier || body.rewritten ? { rewritten: 'Bee away goals' } : {}) }))
-  await ask(page, 'bee goals')
+test('a name asked about after the rewrite is put in the rewritten question', async ({ page }) => {
+  const sent = await open(page, (body) => (body.earlier && !body.rewritten ? { ...asked(bee), rewritten: 'bee assists' } : { ...goals, ...(body.rewritten ? { rewritten: body.rewritten } : {}) }))
+  await ask(page, 'top scorer')
   await expect(sentence(page)).toBeVisible()
-  await ask(page, 'away?')
-  await page.getByRole('button', { name: 'Not who you meant?' }).click()
+  await ask(page, 'his assists?')
   await page.getByRole('button', { name: 'Zed Bee (Everton)' }).click()
-  await expect(sentence(page)).toBeVisible()
-  expect(sent[2]).toMatchObject({ question: 'away?', rewritten: 'Bee away goals', chosen: { Bee: 'x3' } })
-  expect(sent[2]).not.toHaveProperty('earlier')
-  await ask(page, 'and assists?')
-  await expect.poll(() => sent.length).toBe(4)
-  expect(sent[3]).toMatchObject({ chosen: { Bee: 'x3' }, earlier: [{ question: 'bee goals' }, { question: 'Bee away goals' }] })
+  await expect(page.getByText('Answering: Zed Bee assists')).toBeVisible()
+  await expect(page.locator('.question')).toHaveText('his assists?')
+  expect(sent[2]).toMatchObject({ question: 'his assists?', rewritten: 'Zed Bee assists', chosen: { 'Zed Bee': 'x3' } })
 })

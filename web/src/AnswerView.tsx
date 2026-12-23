@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 type Row = Record<string, string | number>
-type Option = { id: string; name: string; club?: string }
-type Group = { slot: string; options: Option[] }
+export type Option = { id: string; name: string; club?: string }
+/** A name the visitor has to pick: the words as typed, every place they are at, and who they could mean. */
+type Group = { written: string; at: [number, number][]; options: Option[] }
 
 type Card = {
   say: string
@@ -33,18 +34,36 @@ export type Answer = {
   rephrasings?: string[]
   request?: Record<string, unknown>
   rewritten?: string
-  picks?: Record<string, string>
+  names?: Record<string, string>
   question_id?: number
 }
 
-function Candidates({ groups, onChoose }: { groups: Group[]; onChoose: (slot: string, option: Option) => void }) {
-  return groups.map((group) => (
-    <div className="chips" key={group.slot}>
-      {group.options.map((option) => (
-        <button type="button" key={option.id} onClick={() => onChoose(group.slot, option)}>{option.club ? `${option.name} (${option.club})` : option.name}</button>
-      ))}
-    </div>
-  ))
+/** Asks about one name at a time, and hands over the picks after the last one. null is "None of these". */
+function WhoWasMeant({ groups, onPick }: { groups: Group[]; onPick: (picks: (Option | null)[]) => void }) {
+  const [picks, setPicks] = useState<(Option | null)[]>([])
+  const heading = useRef<HTMLHeadingElement>(null)
+  const group = groups[picks.length]
+
+  // The button that was pressed is gone, so Tab goes on from the new question.
+  useEffect(() => heading.current?.focus(), [picks])
+
+  function pick(option: Option | null) {
+    const next = [...picks, option]
+    if (next.length === groups.length) onPick(next)
+    else setPicks(next)
+  }
+
+  return (
+    <>
+      <h2 ref={heading} tabIndex={-1} aria-live="polite">Who did you mean by “{group.written}”?</h2>
+      <div className="chips" key={picks.length}>
+        {group.options.map((option) => (
+          <button type="button" key={option.id} onClick={() => pick(option)}>{option.club ? `${option.name} (${option.club})` : option.name}</button>
+        ))}
+        <button type="button" onClick={() => pick(null)}>None of these</button>
+      </div>
+    </>
+  )
 }
 
 function Numbers({ rows }: { rows: Row[] }) {
@@ -81,19 +100,18 @@ function Bars({ bars }: { bars: { name: string; value: number }[] }) {
   )
 }
 
-export default function AnswerView({ answer, onChoose, onAsk }: {
+export default function AnswerView({ answer, onPick, onAsk }: {
   answer: Answer
-  onChoose: (slot: string, option: Option) => void
+  onPick: (picks: (Option | null)[]) => void
   onAsk: (question: string) => void
 }) {
-  const [changing, setChanging] = useState(false)
   const [flagged, setFlagged] = useState(false)
 
+  if (answer.candidates) return <WhoWasMeant groups={answer.candidates} onPick={onPick} />
   if (answer.message) {
     return (
       <>
         <h2>{answer.message}</h2>
-        {answer.candidates && <Candidates groups={answer.candidates} onChoose={onChoose} />}
         {answer.rephrasings && (
           <div className="chips">{answer.rephrasings.map((question) => <button type="button" key={question} onClick={() => onAsk(question)}>{question}</button>)}</div>
         )}
@@ -146,10 +164,8 @@ export default function AnswerView({ answer, onChoose, onAsk }: {
       )}
       <p className="foot">
         {answer.season && `Season ${answer.season}. `}From {answer.source ?? 'ESPN'}{updated && `, updated ${updated}`}.{' '}
-        {answer.candidates && <button type="button" className="quiet" aria-expanded={changing} onClick={() => setChanging(!changing)}>Not who you meant?</button>}{' '}
         {answer.question_id && (flagged ? 'Thanks, we’ll check this answer.' : <button type="button" className="quiet" onClick={flag}>Wrong answer?</button>)}
       </p>
-      {changing && answer.candidates && <Candidates groups={answer.candidates} onChoose={onChoose} />}
     </>
   )
 }

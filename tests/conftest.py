@@ -26,7 +26,35 @@ def conn():
     conn.close()
 
 
+names_index = names.names_index
+
+
 @pytest.fixture(autouse=True)
 def fresh_names(monkeypatch):
-    """Tests add players as they go, so names are read again for each question."""
-    monkeypatch.setattr(names, "RELOAD_SECONDS", 0)
+    """Tests add players as they go, so names are read again as soon as the data changes."""
+    read, seen = db.names, []
+
+    def fresh_index(conn):
+        now = conn.execute("""select (select md5(string_agg(a::text, '' order by match_id, player_id)) from appearances a) as a,
+                              (select md5(string_agg(x::text, '' order by id)) from (select id, name from players union all select id, name from teams) x) as b""").fetchone()
+        if seen != [now]:
+            seen[:] = [now]
+            names.index = None
+        return names_index(conn)
+
+    class Unrefreshed:
+        """Reads what the season view would hold. Refreshing it here would lock out the other connections a test uses."""
+        def __init__(self, conn):
+            self.conn = conn
+
+        def execute(self, sql, params):
+            view = self.conn.execute("select pg_get_viewdef('player_seasons_ai'::regclass) as sql").fetchone()["sql"].rstrip(";").replace("%", "%%")
+            return self.conn.execute(sql.replace("from player_seasons_ai", f"from ({view}) as player_seasons_ai").replace("as player_seasons_ai s,", "as s,"), params)
+
+    def fresh_names(conn, everyone=False):
+        may_read = conn.execute("select has_table_privilege('player_matches_ai', 'select') as ok").fetchone()["ok"]
+        return read(Unrefreshed(conn) if may_read else conn, everyone)
+
+    monkeypatch.setattr(names, "names_index", fresh_index)
+    monkeypatch.setattr(names, "index", None)
+    monkeypatch.setattr(db, "names", fresh_names)

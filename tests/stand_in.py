@@ -2,6 +2,7 @@ import json
 from types import SimpleNamespace
 
 from app import answer
+from app.main import Ask, pick_first
 
 NO_USAGE = SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0)
 
@@ -16,15 +17,24 @@ def asked(kwargs):
         sent = json.loads(content)
     except ValueError:
         return content
-    return sent["question"] if isinstance(sent, dict) else content
+    return TYPED.get(sent["question"], sent["question"]) if isinstance(sent, dict) else content
 
 
-def names(request):
-    players = [request.get("player")]
-    teams = [request.get("team")]
-    (players if request.get("query") == "player_comparison" else teams).append(request.get("opponent"))
-    as_read = lambda names: [{"written": n, "usual": n} for n in names if n]
-    return {"players": as_read(players), "teams": as_read(teams)}
+# What a test typed, for each question that picking its names turned into a longer one.
+TYPED = {}
+
+
+def post_picking(client, body, **options):
+    """Asks like a fan who picks the first choice each time the page asks who they meant."""
+    typed = body["question"]
+    for _ in range(4):
+        response = client.post("/api/ask", json=body, **options)
+        given = response.json() if response.status_code == 200 else {}
+        if not given.get("candidates"):
+            return response
+        body = pick_first(Ask(**body), given).model_dump()
+        TYPED[body["rewritten"] or body["question"]] = given.get("rewritten") or typed
+    raise AssertionError(f"Still asked about {given['candidates']} after picking")
 
 
 class StandInAI:
@@ -43,8 +53,6 @@ class StandInAI:
             latest = json.loads(kwargs["messages"][0]["content"])["latest"]
             return reply(json.dumps({"question": self.rewrites.get(latest, latest)}))
         request = self.requests(asked(kwargs))
-        if system == answer.FIND:
-            return reply(json.dumps(names(request)))
         if system == answer.COMPUTE:
             tries = request.get("computed") or [{"sql": "select 1 where false", "headline": "Nothing"}]
             return reply(json.dumps(tries[min(len([s for s, _ in self.sent if s == answer.COMPUTE]), len(tries)) - 1]))

@@ -1,15 +1,21 @@
 """Finds the players and clubs a question names by comparing its words with the names in the database."""
 import re
 import time
-import unicodedata
 
 from app import db
 
 RELOAD_SECONDS = 600
-LONGEST = 5
+WORDS_IN_A_NAME = 5
+PARTICLES = set("al ben da de del della den der di dos du el la le mac mc saint san st ten ter van von".split())
+CHOICES = 5
 COMPETITION = re.compile(r"\b(?:(?:uefa )?champions league|(?:english )?premier league|la ?liga|serie a|bundesliga|ligue (?:1|un|one)|europa(?: conference)? league|conference league|world cup|fa cup|carabao cup|copa del rey|ucl|epl)\b", re.I)
 # Ordinary and football words, without a plural "s" and none under 3 letters. One that is also a name ("Young", "White") counts as a name only next to another part of it.
 ORDINARY = set("""
+ballon boot fame glove golden kings nicest race stoppage
+african algeria american anfield arabia argentina argentine asian australia austria belgian belgium bernabeu brazil brazilian cameroon canada capped chile clasico coast
+colombia croatia croatian czech danish denmark derbies dutch ecuador egypt egyptian fantasy fpl gambia georgia ghana greece greek hungary iceland india iran iraq ireland irish
+ivory jamaica japan japanese korea korean mali mexico moroccan morocco netherlands nigeria nigerian norway norwegian paraguay poland polish portugal portuguese qatar romania
+russia saudi scotland scottish senegal serbia slovakia slovenia sweden swedish swiss switzerland transfermarkt tunisia turkey turkish ukraine uruguay usa venezuela wales wembley
 able about above accuracy accurate accurately across action active actually add added adding aerial after again against aggregate ago ahead all almost along already also
 although always among and another any anybody anyone anything appear appearance appeared april are around ask assist assisted assister assisting attack attacker attacking
 attempt attempted august average averaged averaging award away back bad bag bagged ball baller bang banged beat beaten beating because become been before began begin beginning
@@ -55,21 +61,71 @@ younger youngest your yourself zero
 """.split())
 
 
+BREAK = re.compile(r"[,;:!?()]")
+
+
 class Index:
+    """Every player and team in the Covered seasons, best known first."""
     def __init__(self, conn):
         self.at = time.monotonic()
-        self.players = self.by_word(conn, "players")
-        self.teams = self.by_word(conn, "teams")
+        self.rows = [{**row, "kind": "players" if row["club"] else "teams", "words": word_list(row["name"])} for row in db.names(conn, everyone=True)]
+        self.by_id = {(row["id"], row["name"]): row for row in self.rows}
+        self.with_word, self.with_nickname_word, self.nicknames = {}, {}, {}
+        self.first_words = {row["words"][0] for row in self.rows if len(row["words"]) > 1}
+        for i, row in enumerate(self.rows):
+            for word in row["words"]:
+                self.with_word.setdefault(word, set()).add(i)
+        team = {row["name"]: i for i, row in enumerate(self.rows) if row["kind"] == "teams"}
+        for nickname, club in db.NICKNAMES.items():
+            if club in team:
+                self.nicknames[nickname] = team[club]
+                for word in nickname.split():
+                    self.with_nickname_word.setdefault(word, set()).add(team[club])
 
-    @staticmethod
-    def by_word(conn, table):
-        """The names each word is in, as sets of words."""
+    def containing(self, run):
+        return set.intersection(*(self.with_word.get(word, set()) for word in run))
+
+    def full(self, run):
+        """Whoever has exactly these words as a full name, or as a nickname."""
+        exact = sorted(i for i in self.containing(run) if self.rows[i]["words"] == run)
+        nicknamed = self.nicknames.get(" ".join(run))
+        return exact + ([nicknamed] if nicknamed is not None and nicknamed not in exact else [])
+
+    def near(self, word):
+        """Everyone with a word like this one, and how far off it is."""
         found = {}
-        for row in conn.execute(f"select distinct name from {table}"):
-            name = frozenset(word for word, _, _ in words(row["name"]))
-            for word in name:
-                found.setdefault(word, set()).add(name)
+        for table in (self.with_word, self.with_nickname_word):
+            for other, rows in table.items():
+                if (d := distance(word, other)) is not None:
+                    for i in rows:
+                        found[i] = min(d, found.get(i, d))
         return found
+
+    def can_start(self, word):
+        """Whether a name could start with this word. "haaland" can't, so "haaland mbappe" is two names, but "harry cane" is one."""
+        if word in self.with_word:
+            return word in self.first_words
+        return not self.near(word) or any(distance(word, other) is not None for other in self.first_words)
+
+    def inside_longer(self, text, spelled, at, size):
+        """Where the words at this place are part of a longer full name, as "Pedro" is in "João Pedro"."""
+        for n in range(WORDS_IN_A_NAME, size, -1):
+            for start in range(max(0, at + size - n), min(at, len(spelled) - n) + 1):
+                part = spelled[start:start + n]
+                if self.full(tuple(word for word, _, _ in part)) and not BREAK.search(text, part[0][1], part[-1][2]):
+                    return start, n
+
+    def options(self, run):
+        """The players and teams these words could mean, the likeliest first."""
+        full = self.full(run)
+        if full:
+            order = full + sorted(self.containing(run) - set(full))
+        else:
+            near = [self.near(word) for word in ([w for w in run if w not in PARTICLES] or run)]
+            missed = {i: sum(i not in n for n in near) for i in set().union(*near)}
+            fewest = min(missed.values(), default=0)
+            order = sorted((i for i in missed if missed[i] == fewest), key=lambda i: (sum(n.get(i, 0) for n in near), i))
+        return [self.rows[i] for i in order[:CHOICES]]
 
 
 index = None
@@ -88,44 +144,211 @@ def words(text):
     return [(db.ALIASES.get(m[0], m[0]), m.start(), m.end()) for m in re.finditer(r"[^\W_]+", folded)]
 
 
+def word_list(text):
+    return tuple(word for word, _, _ in words(text))
+
+
 def is_ordinary(word):
     return word in ORDINARY or word.removesuffix("s") in ORDINARY or len(word) < 3 or word[0].isdigit()
 
 
-def kinds(run, names):
-    """Whether these words are a club, a player or could be either."""
-    if " ".join(run) in db.NICKNAMES:
-        return ["teams"]
-    if all(map(is_ordinary, run)):
-        return []
-    wanted = set(run)
-    named = lambda by_word: set.intersection(*(by_word.get(word, set()) for word in wanted))
-    teams, players = named(names.teams), named(names.players)
-    if wanted in teams:
-        return ["teams"]
-    return [kind for kind, found in (("teams", teams), ("players", players)) if found]
+def distance(typed, word):
+    """How many letters are missing, extra, wrong or swapped, or None if too many. The start of a longer word counts as one."""
+    if typed == word:
+        return 0
+    if len(typed) < 4:
+        return None
+    if word.startswith(typed):
+        return 1
+    if typed[0] != word[0]:
+        return 1 if typed[1:] in (word, word[1:]) or typed in (word[1:], word[1:2] + word[:1] + word[2:]) else None
+    most = 1 if len(typed) < 6 else 2
+    if abs(len(typed) - len(word)) > most:
+        return None
+    before, last = None, list(range(len(word) + 1))
+    for i, a in enumerate(typed, 1):
+        now = [i]
+        for j, b in enumerate(word, 1):
+            now.append(min(last[j] + 1, now[-1] + 1, last[j - 1] + (a != b)))
+            if i > 1 and j > 1 and a == word[j - 2] and typed[i - 2] == b:
+                now[j] = min(now[j], before[j - 2] + 1)
+        if min(now) > most:
+            return None
+        before, last = last, now
+    return last[-1] if last[-1] <= most else None
 
 
-def names_in(conn, question):
-    """The players and clubs named, each as written, and whether the AI should read them too: for a word that is neither a name nor
-    an ordinary word, or two names side by side that belong to no one player, such as "Thierry Henry" when only other Thierrys and Henrys are known."""
-    names, found, unsure, last_player = names_index(conn), {"players": [], "teams": []}, False, None
-    question = unicodedata.normalize("NFC", question).replace("’", "'")
-    left = words(COMPETITION.sub(lambda m: " " * len(m[0]), question))
+class Read:
+    """What code read in a question: who is settled, who the fan still has to pick, and the words that are like no name."""
+    def __init__(self):
+        self.named = {"players": {}, "teams": {}}
+        self.asked, self.unknown, self.free = [], [], []
+
+    def settle(self, row):
+        self.named[row["kind"]][row["name"]] = row
+
+    def like_nobody(self, name):
+        """The words of this name, as typed, if they are like no name we know."""
+        return next((u for u in self.unknown if set(word_list(name)) & set(word_list(u))), None)
+
+
+def runs(text, names):
+    """The words that look like names, as runs of (word, start, end). Names side by side are one run when a word in them is unknown or
+    no one player has them all, such as "harry cane" and "Thierry Henry"."""
+    left, found = words(text), []
     while left:
         start = left[0][1]
-        joined = [w for w in left[:LONGEST] if not re.search(r"[,;:!?()]", question[start:w[1]])]
+        joined = [w for w in left[:WORDS_IN_A_NAME] if not BREAK.search(text, start, w[1])]
         for n in range(len(joined), 0, -1):
-            if match := kinds([word for word, _, _ in left[:n]], names):
-                written = question[start:left[n - 1][2]]
-                if match == ["players"]:
-                    unsure = unsure or last_player is not None and not question[last_player:start].strip()
-                    last_player = left[n - 1][2]
-                for kind in match:
-                    if written not in found[kind]:
-                        found[kind].append(written)
+            run = tuple(word for word, _, _ in left[:n])
+            full, holding = names.full(run), names.containing(run)
+            nickname = " ".join(run) in names.nicknames
+            if nickname or holding and not all(map(is_ordinary, run)):
+                players = not nickname and all(names.rows[i]["kind"] == "players" for i in holding)
+                closed = any(names.rows[i]["kind"] == "teams" for i in full) or bool(full) and n > 1
+                kind = "player" if players else "team"
                 break
         else:
-            unsure = unsure or not is_ordinary(left[0][0])
+            word = left[0][0]
+            closed, kind = False, "particle" if word in PARTICLES else None if is_ordinary(word) or is_ordinary_misspelled(word, names) else "unknown"
+        if kind:
+            last = found[-1] if found else None
+            if last and not closed and not last["closed"] and re.fullmatch(r"\s+|[-'’.]\s?", text[last["run"][-1][2]:start]) \
+                    and ({kind, last["kind"]} & {"unknown", "particle"} or kind == last["kind"] == "player") \
+                    and (last["kind"] == "particle" or names.can_start(last["run"][0][0])):
+                last["run"] += left[:n]
+                last["kind"] = kind
+            else:
+                found.append({"run": left[:n], "kind": kind, "closed": closed})
         left = left[n:]
-    return found, unsure
+    for group in found:
+        run = group["run"]
+        while run and run[-1][0] in PARTICLES:
+            run.pop()
+        if run:
+            yield run
+
+
+def read(conn, question, settled=None, shown=None):
+    """Finds the names in a question. Only one that was picked, sent as its full name and id, is settled; one sent with no id isn't a name we know.
+    "shown" is what the app has shown before, for a question the app wrote. A full name in it that only one player or team has is settled too."""
+    names, result = names_index(conn), Read()
+    text, picked, before = list(question), [], word_list(shown or "")
+    for name, picked_id in sorted((settled or {}).items(), key=lambda s: -len(s[0])):
+        row, run = names.by_id.get((picked_id, name)), word_list(name)
+        if not run or picked_id is not None and not row:
+            continue
+        before_pick = "".join(text)
+        spelled = words(before_pick)
+        for at in range(len(spelled) - len(run) + 1):
+            if tuple(w for w, _, _ in spelled[at:at + len(run)]) != run:
+                continue
+            first, size = at, len(run)
+            if longer := names.inside_longer(before_pick, spelled, at, size):
+                if row or shown is None:
+                    continue
+                first, size = longer
+            start, end = spelled[first][1], spelled[first + size - 1][2]
+            text[start:end] = "," * (end - start)
+            if row:
+                result.settle(row)
+            elif name not in result.unknown:
+                result.unknown.append(name)
+        if row:
+            picked.append(row)
+    text = COMPETITION.sub(lambda m: "," * len(m[0]), "".join(text))
+    result.free = words(text)
+    asked = {}
+    for group in runs(text, names):
+        run, start, end = tuple(w for w, _, _ in group), group[0][1], group[-1][2]
+        was_shown = any(before[i:i + len(run)] == run for i in range(len(before)))
+        if shown is not None:
+            meant = [row for row in picked if set(run) <= set(row["words"])]
+            meant += [row for i in names.full(run) if (row := names.rows[i])["words"] == run and row not in meant]
+            if len(meant) == 1 and (was_shown or meant[0] in picked):
+                result.settle(meant[0])
+                continue
+        options = names.options(run)
+        start, end = widened(result.free, text, start, end, options)
+        if run in asked:
+            asked[run]["at"].append([start, end])
+        elif options:
+            asked[run] = asking(question, [[start, end]], options)
+        elif question[start:end] not in result.unknown:
+            result.unknown.append(question[start:end])
+    result.asked = list(asked.values())
+    return result
+
+
+def is_ordinary_misspelled(word, names):
+    """Whether a word is closer to an ordinary word than to any name, such as "leauge"."""
+    return any(distance(word, w) == 1 and not w.startswith(word) for w in ORDINARY) and min(names.near(word).values(), default=3) > 1
+
+
+def widened(free, text, start, end, options):
+    """The place of a name with the ordinary words beside it that belong to it, such as "real" in "real madird"."""
+    belongs = lambda word, gap: options and word in options[0]["words"] and gap.isspace()
+    for word, at, until in reversed(free):
+        if until < start and belongs(word, text[until:start]):
+            start = at
+    for word, at, until in free:
+        if at > end and belongs(word, text[end:at]):
+            end = until
+    return start, end
+
+
+def asking(question, at, options):
+    """One name the fan has to pick: the words as typed, every place they are at, and who they could mean."""
+    return {"written": question[at[0][0]:at[0][1]], "at": at, "options": [{k: row[k] for k in ("id", "name", "club") if row[k]} for row in options]}
+
+
+def others(conn, name, row):
+    """Whoever else of the same kind a name in a query fits: one with a wildcard or with only part of the full name fits everyone who has its words."""
+    names, run = names_index(conn), word_list(name)
+    loose = "%" in name or run != row["words"]
+    return [other for i in names.containing(run) if (other := names.rows[i])["kind"] == row["kind"] and other["id"] != row["id"] and (loose or other["words"] == run)]
+
+
+def only_players(conn, name):
+    """Whether these words are a name that only players have. Teams are left out: "El Clasico" does mean Real Madrid and Barcelona."""
+    names, run = names_index(conn), word_list(name)
+    kinds = {names.rows[i]["kind"] for i in names.containing(run)}
+    return kinds == {"players"} and not all(map(is_ordinary, run))
+
+
+def label(conn, row):
+    """The player as the AI is told about him, with his id if another has the same name."""
+    shared = others(conn, row["name"], row)
+    return f'{row["name"]} ({row["club"]}{f", player_id {row['id']}" if shared else ""})'
+
+
+def of(conn, kind, name):
+    """The best-known player or team with this name, for questions the owner wrote."""
+    names, run = names_index(conn), word_list(name)
+    found = [*names.full(run), *sorted(names.containing(run))]
+    return next((names.rows[i] for i in found if names.rows[i]["kind"] == kind), None)
+
+
+def unsettled(conn, question, result, name, kinds=("players", "teams")):
+    """The choices for the words in the question that a name the AI read came from, or nothing if it came from none."""
+    names, run, spans = names_index(conn), word_list(name), []
+    for word, start, end in result.free:
+        if word in run and len(word) > 2:
+            if spans and re.fullmatch(r"[\s'’.-]+", question[spans[-1][1]:start]):
+                spans[-1][1] = end
+            else:
+                spans.append([start, end])
+    if spans:
+        span = max(spans, key=lambda s: s[1] - s[0])
+        run = word_list(question[span[0]:span[1]])
+        # An ordinary word is a name only as it is written, or 'home' in a query could ask about someone called Holmes.
+        rows = [names.rows[i] for i in sorted(names.containing(run))] if all(map(is_ordinary, run)) else names.options(run)
+    else:
+        # A short name the AI knew and code didn't: the letters of "KDB" are in "Kevin De Bruyne" in that order.
+        letters = "".join(run)
+        short = [[start, end] for word, start, end in result.free if any(word in word_list(u) for u in result.unknown)
+                 and re.search(".*".join(re.sub(r"\d", "", word)), letters)]
+        if not short:
+            return None
+        span, rows = short[0], names.options(run)
+    return asking(question, [span], [row for row in rows if row["kind"] in kinds][:CHOICES])

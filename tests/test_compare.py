@@ -10,7 +10,7 @@ from app import compare
 from app.compare import figures
 from tests.test_accuracy import schema  # noqa: F401
 
-SQL = "select 'Trial Player' as player, 3 as goals"
+SQL = "select 'Made Up' as player, 3 as goals"
 CASES = [
     {"id": "u1", "group": "plain", "question": "Most trial goals?", "previous": [], "sql": SQL, "accept": ""},
     {"id": "u2", "group": "conversation", "question": "And this season?", "previous": ["Trial goals?", "And assists?"], "sql": SQL, "accept": ""},

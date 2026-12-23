@@ -3,29 +3,31 @@ import json
 import math
 import os
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 import anthropic
 import psycopg
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
-from app import ai_db, db, rules
+from app import ai_db, db, names as name_finder, rules
 from app.db import DETAILED_FROM_SEASON
 from app.sync import COMPETITIONS
 from app.answer import (
-    COMPUTE, COULDNT_VERIFY, FIND, FIX, MODEL, NO_PENALTIES, OUT_OF_TIME, PROMPT_VERSION, REWRITE, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, another_way,
-    build_answer, chosen_picks, computed_answer, in_full, interpret, with_candidates,
+    COMPUTE, COULDNT_VERIFY, FIX, MODEL, NO_PENALTIES, OUTSIDE_DATA, OUT_OF_TIME, PROMPT_VERSION, REWRITE, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, another_way,
+    as_found, build_answer, computed_answer, in_full, interpret, names_shown, nobody, settle, unpicked_in_sql, who_was_meant,
 )
 
 MAX_QUESTION = 300
 MAX_EARLIER = 3
+MAX_NAMES = 1000
 QUESTION_SECONDS = 20
 CALL_SECONDS = 15
 SQL_SECONDS = 10
@@ -36,18 +38,27 @@ DATABASE_LIMIT_BYTES = 500 * 1024 * 1024
 app = FastAPI()
 
 
+def cleaned(text):
+    """The page counts letters in this form of each accent. The database can't hold a null character."""
+    return unicodedata.normalize("NFC", text.replace("\0", " "))
+
+
+Text = Annotated[str, AfterValidator(cleaned)]
+
+
 class Turn(BaseModel):
-    question: str
-    headline: str
+    question: Text
+    headline: Text
 
 
 class Ask(BaseModel):
-    question: str = Field(min_length=1)
+    question: Text = Field(min_length=1)
     earlier: list[Turn] = []
-    rewritten: str | None = None
-    request: AnswerRequest | None = None
-    picks: dict[str, str] | None = None
-    chosen: dict[str, str] | None = None
+    rewritten: Text | None = None
+    # The id of each full name the visitor picked, or null for words they said are "None of these".
+    chosen: dict[str, str | None] = Field({}, max_length=MAX_NAMES)
+    # The same for the earlier turns. They settle only a name the rewrite brings in, never one typed now.
+    known: dict[str, str | None] = Field({}, max_length=MAX_NAMES)
     follow_up_of: int | None = None
 
 
@@ -111,7 +122,7 @@ class RecordingAI:
             pool.shutdown(wait=False)
 
     def create(self, **kwargs):
-        self.step = {REWRITE: "rewrite", FIND: "find", COMPUTE: "compute", FIX: "repair"}.get(kwargs["system"][0]["text"], "pick")
+        self.step = {REWRITE: "rewrite", COMPUTE: "compute", FIX: "repair"}.get(kwargs["system"][0]["text"], "pick")
         started = datetime.now(timezone.utc)
         try:
             response = self.call(**kwargs)
@@ -144,6 +155,8 @@ class RecordingAI:
 def answer_status(request, answer):
     if "headline" in answer:
         return "answered"
+    if "candidates" in answer:
+        return "no data"
     if request is None:
         return "couldn't verify"
     if answer.get("answer_type") == "computed":
@@ -157,7 +170,7 @@ def ms_since(started):
 
 def log_question(conn, body, ai, started, status, state, step=None, shown=None, error=None):
     calls, request = ai.calls, state["request"]
-    shown = shown and {k: v for k, v in shown.items() if k not in ("request", "question_id")}
+    shown = shown and {k: v for k, v in shown.items() if k not in ("request", "question_id", "names")}
     if shown and "proof" in shown:
         shown["proof"] = shown["proof"][:20]
     with conn.transaction():
@@ -240,8 +253,13 @@ def names(response: Response, conn=Depends(get_conn)):
 
 @app.post("/api/ask")
 def ask(body: Ask, http: Request, arrived_at=Depends(arrived), conn=Depends(get_conn), client=Depends(get_client), run_sql=Depends(get_run_sql)):
-    if max(len(body.question), len(body.rewritten or "")) > MAX_QUESTION:
+    if too_long(body.question, body.chosen) or too_long(body.rewritten or "", body.chosen):
         return {"message": f"That question is too long. Please keep it to {MAX_QUESTION} characters or fewer."}
+    # Reading the names opens a transaction. It has to end here, or the count below stays locked until the AI has replied.
+    with conn.transaction():
+        held = names_to_pick(conn, body)
+    if held:
+        return held
     with conn.transaction():
         limited = db.record_question(conn, visitor_id(http))
     if limited:
@@ -254,7 +272,7 @@ def ask(body: Ask, http: Request, arrived_at=Depends(arrived), conn=Depends(get_
             answer = respond(body, conn, ai, state, run_sql)
     except (OutOfTime, psycopg.errors.QueryCanceled) as e:
         answer = {"message": OUT_OF_TIME, **({"answer_type": "computed"} if state["step"] == "compute" else {}), **shown_rewrite(state)}
-        step = "answer" if state["step"] == "answer" else ai.step or "find"
+        step = "answer" if state["step"] == "answer" else ai.step or "pick"
         answer["question_id"] = log_question(conn, body, ai, started, "couldn't verify", state, step, answer, error=repr(e))
         return answer
     except Exception as e:
@@ -411,12 +429,41 @@ def limit_statements(conn, seconds):
     conn.execute("select set_config('statement_timeout', %s, true)", (str(math.ceil(1000 * seconds)),))
 
 
+def too_long(text, chosen):
+    """A name that was picked may be longer than what was typed, so picks can take a question a little over the limit."""
+    return len(text) > MAX_QUESTION + min(sum(len(name) for name in chosen if name in text), MAX_QUESTION)
+
+
+def names_to_pick(conn, body):
+    """The names typed but not picked, for the visitor to choose from. It needs no AI, so a question held here isn't counted or logged."""
+    if rules.asks_penalties(body.question):
+        return None
+    asked = name_finder.read(conn, body.question, body.chosen).asked
+    return who_was_meant(asked) if asked else None
+
+
+def pick_first(body, given):
+    """The question with the first choice picked for every name that was asked about, for test runs, where no visitor can pick."""
+    text = given.get("rewritten") or body.question
+    places = sorted(((at, group["options"][0]) for group in given["candidates"] for at in group["at"]), key=lambda p: p[0], reverse=True)
+    for (start, end), option in places:
+        text = text[:start] + option["name"] + text[end:]
+    chosen = {**body.chosen, **{option["name"]: option["id"] for _, option in places}}
+    return body.model_copy(update={"rewritten" if given.get("rewritten") else "question": text, "chosen": chosen})
+
+
+def turns_before(body):
+    """The last turns of the conversation, which come from the visitor's browser."""
+    earlier = [{"question": t.question, "headline": t.headline[:MAX_QUESTION]} for t in body.earlier if t.question.strip() and not too_long(t.question, body.known)]
+    return earlier[-MAX_EARLIER:]
+
+
 def full_question(body, ai):
-    """The question every later step answers: a Follow-up is rewritten with the turns before it, which come from the visitor's browser."""
+    """The question every later step answers: a Follow-up is rewritten with the turns before it."""
     if body.rewritten:
         return body.rewritten
-    earlier = [{"question": t.question, "headline": t.headline[:MAX_QUESTION]} for t in body.earlier if t.question.strip() and len(t.question) <= MAX_QUESTION]
-    return in_full(ai, body.question, earlier[-MAX_EARLIER:]) if earlier else body.question
+    earlier = turns_before(body)
+    return in_full(ai, body.question, earlier) if earlier else body.question
 
 
 def shown_rewrite(state):
@@ -425,6 +472,17 @@ def shown_rewrite(state):
 
 def respond(body, conn, ai, state, run_sql):
     return {**answer_question(body, conn, ai, state, run_sql), **shown_rewrite(state)}
+
+
+def respond_picking(body, conn, ai, state, run_sql):
+    """Answers for a test run, picking the first choice whenever it is asked who was meant."""
+    given = respond(body, conn, ai, state, run_sql)
+    for _ in range(3):
+        if "candidates" not in given:
+            break
+        body = pick_first(body, given)
+        given = respond(body, conn, ai, state, run_sql)
+    return given
 
 
 def answer_question(body, conn, ai, state, run_sql):
@@ -439,29 +497,37 @@ def answer_question(body, conn, ai, state, run_sql):
     question = body.question
     if not rules.asks_penalties(question):
         question = full_question(body, ai)
-        if not 0 < len(question.strip()) <= MAX_QUESTION:
+        if not question.strip() or too_long(question.strip(), body.chosen):
             return {"message": COULDNT_VERIFY}
         if question != body.question:
             state["rewritten"] = question
     if rules.asks_penalties(question):
         state["request"] = AnswerRequest(query="none", **dict.fromkeys(("player", "team", "opponent", "stat", "games", "competition", "limit")))
         return {"message": NO_PENALTIES}
-    given = body.request if body.request and body.request.query != "none" else None
-    request = state["request"] = given or interpret(conn, question, ai, body.chosen)
+    if question == body.question:
+        read = name_finder.read(conn, question, body.chosen)
+    else:
+        shown = " ; ".join(text for turn in turns_before(body) for text in turn.values())
+        read = name_finder.read(conn, question, {**body.known, **body.chosen}, shown)
+    if read.asked:
+        return who_was_meant(read.asked)
+    request = state["request"] = interpret(conn, question, ai, read)
     state["step"] = "answer"
-    if not given and another_way(conn, request, question):
+    if another_way(conn, request, question):
         request = state["request"] = request.model_copy(update={"query": "none", "rephrasings": None})
     if request.query == "none" and len(request.rephrasings or []) < 2:
         state["step"] = "compute"
-        answer = computed_answer(conn, question, ai, lambda sql: state["sql"].append(sql) or timed(sql), timed, request._found)
-        with_candidates(answer, request._others)
+        answer = computed_answer(conn, question, ai, lambda sql: state["sql"].append(sql) or timed(sql), timed, as_found(conn, read))
+        if (missing := [n for n, i in {**body.known, **body.chosen}.items() if i is None and n in read.unknown]) and answer.get("message") == OUTSIDE_DATA:
+            answer = {"message": nobody(missing[0])}
+        elif state["sql"]:
+            answer = unpicked_in_sql(conn, state["sql"][-1], read, question) or answer
     else:
-        picks = {**chosen_picks(conn, request, body.chosen), **(body.picks or {})}
-        answer = build_answer(conn, request, picks, question)
-        if "candidates" in answer:
-            answer["picks"] = picks
-    if "message" not in answer or "candidates" in answer:
+        answer = settle(conn, request, read, question) or build_answer(conn, request, question)
+    if "message" not in answer:
         answer["request"] = request.model_dump()
+    if "message" not in answer or "rephrasings" in answer:
+        answer["names"] = names_shown(conn, answer, read)
     if "message" in answer:
         return answer
     answer["source"] = "ESPN"

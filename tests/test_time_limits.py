@@ -9,12 +9,12 @@ from fastapi.testclient import TestClient
 
 from app import answer, main
 from app.main import app, get_client, get_conn, get_run_sql
-from tests.stand_in import StandInAI
+from tests.stand_in import StandInAI, post_picking
 
 BLANK = {"player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None}
 COMPUTED = {**BLANK, "query": "none", "computed": [{"sql": "select player, goals from player_matches_ai where season = 2026", "headline": "{1.player} has 3"}], "repair": "{1.player} has {1.goals}"}
 OUT_OF_TIME = "I couldn't work that one out. Try asking it another way."
-SYSTEMS = {"find": answer.FIND, "pick": answer.PICK, "compute": answer.COMPUTE, "repair": answer.FIX}
+SYSTEMS = {"pick": answer.PICK, "compute": answer.COMPUTE, "repair": answer.FIX}
 
 
 def busy(code=529):
@@ -60,7 +60,7 @@ def ask(conn, clock):
         return [{"player": "Ann Bee", "goals": 3}]
 
     def post(question="Ann Bee's goals this season"):
-        response = TestClient(app, raise_server_exceptions=False).post("/api/ask", json={"question": question})
+        response = post_picking(TestClient(app, raise_server_exceptions=False), {"question": question})
         post.log = conn.execute("select * from questions order by id desc limit 1").fetchone()
         return response.json() if response.status_code == 200 else None
 
@@ -78,7 +78,7 @@ def timed_out(ask, step, reason):
     assert reason in ask.log["trace"]["error"]
 
 
-@pytest.mark.parametrize("step, calls", [("find", 1), ("compute", 3), ("repair", 4)])
+@pytest.mark.parametrize("step, calls", [("pick", 1), ("compute", 2), ("repair", 3)])
 def test_an_ai_call_that_hangs_is_stopped_and_not_tried_again(ask, monkeypatch, step, calls):
     monkeypatch.setattr(main, "CALL_SECONDS", 0.2)
     ask.ai.hang = step
@@ -89,13 +89,13 @@ def test_an_ai_call_that_hangs_is_stopped_and_not_tried_again(ask, monkeypatch, 
 def test_a_call_the_ai_library_times_out_is_not_tried_again(ask):
     ask.ai.failures["pick"] = [anthropic.APITimeoutError(httpx.Request("POST", "https://example.com"))]
     timed_out(ask, "pick", "took over")
-    assert len(ask.ai.sent) == 2
+    assert len(ask.ai.sent) == 1
 
 
 def test_an_ai_call_gets_fifteen_seconds_or_the_time_left(ask):
-    ask.ai.takes = {"find": 4, "pick": 3}
+    ask.ai.takes = {"pick": 7}
     assert ask()["headline"] == "Ann Bee has 3"
-    assert ask.ai.timeouts == [15, 15, 13, 13]
+    assert ask.ai.timeouts == [15, 13, 13]
 
 
 @pytest.mark.parametrize("error", [busy(), busy(429), anthropic.APIConnectionError(request=httpx.Request("POST", "https://example.com"))])
@@ -105,11 +105,11 @@ def test_an_ai_call_that_fails_at_once_is_tried_once_more(ask, error):
     ask.ai.failures["pick"] = [error, error]
     ask.ai.sent.clear()
     ask()
-    assert (ask.log["answer_status"], ask.log["failed_step"], len(ask.ai.sent)) == ("errored", "pick", 3)
+    assert (ask.log["answer_status"], ask.log["failed_step"], len(ask.ai.sent)) == ("errored", "pick", 2)
 
 
 def test_a_refused_ai_call_is_not_tried_again(ask):
-    ask.ai.failures["find"] = [busy(401)]
+    ask.ai.failures["pick"] = [busy(401)]
     ask()
     assert (ask.log["answer_status"], len(ask.ai.sent)) == ("errored", 1)
 
@@ -118,13 +118,13 @@ def test_a_failed_call_is_not_tried_again_when_no_time_is_left(ask):
     ask.ai.takes = {"pick": 20}
     ask.ai.failures["pick"] = [busy()]
     timed_out(ask, "pick", "No time left")
-    assert len(ask.ai.sent) == 2
+    assert len(ask.ai.sent) == 1
 
 
 def test_no_step_starts_when_no_time_is_left(ask):
-    ask.ai.takes = {"find": 10, "pick": 10}
+    ask.ai.takes = {"pick": 20}
     timed_out(ask, "compute", "No time left")
-    assert len(ask.ai.sent) == 2
+    assert len(ask.ai.sent) == 1
 
 
 def test_no_query_starts_when_no_time_is_left(ask):
@@ -142,7 +142,7 @@ def test_no_sentence_repair_starts_when_no_time_is_left(ask, clock):
 
     ask.run_sql = slow
     timed_out(ask, "repair", "No time left")
-    assert len(ask.ai.sent) == 3
+    assert len(ask.ai.sent) == 2
 
 
 def test_the_ais_query_gets_ten_seconds_or_the_time_left(ask):
@@ -161,13 +161,6 @@ def test_a_verified_query_that_takes_too_long_gives_the_same_message(ask, conn, 
     timed_out(ask, "answer", "QueryCanceled")
 
 
-def test_a_name_lookup_gets_only_the_time_left(ask, monkeypatch):
-    ask.ai.requests = lambda *_: {**COMPUTED, "player": "Ann"}
-    ask.ai.takes = {"find": 19.9}
-    monkeypatch.setattr(answer.db, "find_players", lambda conn, name: conn.execute("select pg_sleep(3)"))
-    timed_out(ask, "find", "QueryCanceled")
-
-
 @pytest.mark.parametrize("error", [psycopg.errors.QueryCanceled("stopped"), ConnectionError("no connection")])
 def test_a_last_query_that_uses_up_the_time_gives_the_same_message(ask, clock, error):
     def slow(sql, timeout_ms):
@@ -176,4 +169,4 @@ def test_a_last_query_that_uses_up_the_time_gives_the_same_message(ask, clock, e
 
     ask.run_sql = slow
     timed_out(ask, "compute", "No time left")
-    assert len(ask.ai.sent) == 4
+    assert len(ask.ai.sent) == 3

@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app import answer, db
 from app.main import app, get_client, get_conn
-from tests.stand_in import StandInAI
+from tests.stand_in import StandInAI, post_picking
 
 NONE = {"team": None, "opponent": None, "competition": None, "limit": None}
 
@@ -13,14 +13,14 @@ QUESTIONS = {
     "Haaland goals last 5": {"query": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5, **NONE},
     "Colwill goals last game": {"query": "player_recent_form", "player": "Levi Colwill", "stat": "goals", "games": 1, **NONE},
     "Neto assists last game": {"query": "player_recent_form", "player": "Pedro Neto", "stat": "assists", "games": 1, **NONE},
-    "Haaland goals last 5".ljust(300): {"query": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5, **NONE},
+    "Erling Haaland goals last 5".ljust(300): {"query": "player_recent_form", "player": "Haaland", "stat": "goals", "games": 5, **NONE},
     "Foden last 3": {"query": "player_recent_form", "player": "Foden", "stat": "goals_and_assists", "games": 3, **NONE},
-    "Nobody recent form": {"query": "player_recent_form", "player": "Nobodyatall", "stat": "goals", "games": 5, **NONE},
+    "Nobodyatall recent form": {"query": "player_recent_form", "player": "Nobodyatall", "stat": "goals", "games": 5, **NONE},
     "Colwill season goals": {"query": "player_season_stat", "player": "Levi Colwill", "stat": "goals", "games": None, **NONE},
     "Neto season assists": {"query": "player_season_stat", "player": "Pedro Neto", "stat": "assists", "games": None, **NONE},
     "Haaland season goals": {"query": "player_season_stat", "player": "Haaland", "stat": "goals", "games": None, **NONE},
     "Haaland season no stat": {"query": "player_season_stat", "player": "Haaland", "stat": None, "games": None, **NONE},
-    "Nobody season goals": {"query": "player_season_stat", "player": "Nobodyatall", "stat": "goals", "games": None, **NONE},
+    "Nobodyatall season goals": {"query": "player_season_stat", "player": "Nobodyatall", "stat": "goals", "games": None, **NONE},
     "Top 2 scorers": {"opponent": None, "query": "top_players", "player": None, "stat": "goals", "games": None, "team": None, "competition": "eng.1", "limit": 2},
     "Top assist": {"opponent": None, "query": "top_players", "player": None, "stat": "assists", "games": None, "team": None, "competition": "eng.1", "limit": 1},
     "Top scorers nowhere": {"opponent": None, "query": "top_players", "player": None, "stat": "goals", "games": None, "team": None, "competition": None, "limit": 5},
@@ -30,9 +30,8 @@ QUESTIONS = {
     "Nobody FC form": {"opponent": None, "query": "team_recent_form", "team": "Nobody FC", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
     "Haaland v Foden": {"query": "player_comparison", "player": "Haaland", "stat": "goals_and_assists", "games": None, "team": None, "opponent": "Foden", "competition": None, "limit": None},
     "Haaland v Foden goals": {"query": "player_comparison", "player": "Haaland", "stat": "goals", "games": None, "team": None, "opponent": "Foden", "competition": None, "limit": None},
-    "Haaland v Foden xg": {"query": "player_comparison", "player": "Haaland", "stat": "xg", "games": None, "team": None, "opponent": "Foden", "competition": None, "limit": None},
     "Haaland v Haaland": {"query": "player_comparison", "player": "Haaland", "stat": "goals", "games": None, "team": None, "opponent": "Haaland", "competition": None, "limit": None},
-    "Haaland v nobody": {"query": "player_comparison", "player": "Haaland", "stat": "goals", "games": None, "team": None, "opponent": "Nobodyatall", "competition": None, "limit": None},
+    "Haaland v Nobodyatall": {"query": "player_comparison", "player": "Haaland", "stat": "goals", "games": None, "team": None, "opponent": "Nobodyatall", "competition": None, "limit": None},
     "Haaland v no one": {"query": "player_comparison", "player": "Haaland", "stat": "goals", "games": None, "team": None, "opponent": None, "competition": None, "limit": None},
     "Haaland as a team": {"query": "team_recent_form", "player": None, "stat": None, "games": 5, **{**NONE, "team": "Haaland"}},
     "Who is the most underrated player?": {"query": "none", "player": None, "stat": None, "games": None, **NONE,
@@ -44,7 +43,7 @@ QUESTIONS = {
 
 
 def without_id(body):
-    return {k: v for k, v in body.items() if k != "question_id"}
+    return {k: v for k, v in body.items() if k not in ("question_id", "names")}
 
 
 @pytest.fixture
@@ -55,7 +54,7 @@ def ask(conn):
     client = TestClient(app)
 
     def post(question, ip="203.0.113.7", **extra):
-        return without_id(client.post("/api/ask", json={"question": question, **extra}, headers={"x-forwarded-for": ip}).json())
+        return without_id(post_picking(client, {"question": question, **extra}, headers={"x-forwarded-for": ip}).json())
 
     yield post
     app.dependency_overrides.clear()
@@ -119,7 +118,7 @@ def test_each_answer_is_verified_and_says_how_the_question_was_read(ask):
 
 def test_a_player_never_fills_a_team_blank(ask):
     assert ask("Haaland as a team") == {
-        "message": 'No team called "Haaland" has played in the covered competitions over the last five seasons.'
+        "message": answer.COULDNT_VERIFY
     }
 
 
@@ -137,16 +136,9 @@ def test_a_factual_question_is_never_declined_as_an_opinion(ask):
 
 
 def test_player_not_found(ask):
-    assert ask("Nobody recent form") == {
-        "message": 'No player called "Nobodyatall" has played in the covered competitions over the last five seasons.'
+    assert ask("Nobodyatall recent form") == {
+        "message": answer.nobody("Nobodyatall")
     }
-
-
-def test_several_players_match(ask):
-    body = ask("James recent form")
-    assert body["message"] == 'More than one player matches "James". Pick the one you meant.'
-    assert body["candidates"][0]["slot"] == "player"
-    assert len(body["candidates"][0]["options"]) > 1
 
 
 def test_top_scorers(ask):
@@ -195,7 +187,7 @@ def test_team_with_fewer_matches_than_asked(ask):
 
 def test_team_not_found(ask):
     assert ask("Nobody FC form") == {
-        "message": 'No team called "Nobody FC" has played in the covered competitions over the last five seasons.'
+        "message": answer.nobody("Nobody FC")
     }
 
 
@@ -256,7 +248,7 @@ def test_question_over_300_characters_is_refused_without_counting(ask, conn):
 
 
 def test_question_of_exactly_300_characters_is_accepted(ask):
-    assert "headline" in ask("Haaland goals last 5".ljust(300))
+    assert "headline" in ask("Erling Haaland goals last 5".ljust(300), chosen={"Erling Haaland": "253989"})
 
 
 def test_season_stat_counts_a_penalty_and_lists_each_appearance(ask):
@@ -278,19 +270,19 @@ def test_season_stat_needs_goals_or_assists(ask):
 
 
 def test_season_stat_player_not_found(ask):
-    assert "No player called" in ask("Nobody season goals")["message"]
+    assert ask("Nobodyatall season goals")["message"] == answer.nobody("Nobodyatall")
 
 
 def test_examples_are_computed_without_the_ai_and_stored(conn, ask):
     db.mark_synced(conn, datetime(2026, 12, 12, 18, 30, tzinfo=timezone.utc))
     answer.compute_examples(conn)
     examples = TestClient(app).get("/api/examples").json()
-    assert examples[0]["question"] == "Haaland's goals in his last 5 games"
+    assert examples[0]["question"] == "Erling Haaland's goals in his last 5 games"
     assert examples[0]["answer"]["headline"] == "Erling Haaland (Manchester City): 4 goals in his last 5 games"
     assert examples[0]["answer"]["summary"] == "Most goals in a game: 1, against Chelsea (H) on 2026-12-12."
     assert examples[0]["answer"]["read_as"] == "Player recent form: Erling Haaland (Manchester City), goals, last 5 games"
     assert examples[0]["answer"]["data_as_of"] == "2026-12-12T18:30:00+00:00"
-    assert examples[0]["answer"]["request"]["player"] == "Haaland"
+    assert examples[0]["answer"]["request"]["player"] == "Erling Haaland"
     assert "Top 5 scorers in the Premier League" in [e["question"] for e in examples]
 
 
@@ -327,17 +319,13 @@ def test_comparison_on_one_stat_lists_only_that_stat(ask):
     assert all("goals" in r and "assists" not in r for r in body["proof"])
 
 
-def test_comparison_on_an_unsupported_stat_gives_a_message(ask):
-    assert "Comparisons work for" in ask("Haaland v Foden xg", request=QUESTIONS["Haaland v Foden xg"])["message"]
-
-
 def test_comparison_needs_two_different_players(ask):
     assert "two different players" in ask("Haaland v Haaland")["message"]
     assert "two players" in ask("Haaland v no one")["message"]
 
 
 def test_comparison_player_not_found(ask):
-    assert "No player called" in ask("Haaland v nobody")["message"]
+    assert ask("Haaland v Nobodyatall")["message"] == answer.nobody("Nobodyatall")
 
 
 def test_ai_client_goes_to_runware_with_the_runware_key(monkeypatch):
@@ -362,9 +350,9 @@ def test_every_ai_call_uses_the_runware_haiku_model_and_a_cached_prompt(conn):
     app.dependency_overrides[get_conn] = lambda: conn
     app.dependency_overrides[get_client] = lambda: RecordingAI(lambda question: QUESTIONS["Haaland goals last 5"])
     try:
-        TestClient(app).post("/api/ask", json={"question": "Haaland gaols last 5"}, headers={"x-forwarded-for": "203.0.113.9"})
+        post_picking(TestClient(app), {"question": "Haaland goals last 5"}, headers={"x-forwarded-for": "203.0.113.9"})
     finally:
         app.dependency_overrides.clear()
         conn.execute("rollback to savepoint models")
-    assert models == ["anthropic:claude@haiku-5.5", "anthropic:claude@haiku-5.5"]
-    assert [[b["cache_control"] for b in system] for system in systems] == [[{"type": "ephemeral"}]] * 2
+    assert models == ["anthropic:claude@haiku-5.5"]
+    assert [[b["cache_control"] for b in system] for system in systems] == [[{"type": "ephemeral"}]]

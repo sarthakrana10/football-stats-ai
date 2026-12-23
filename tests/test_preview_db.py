@@ -9,8 +9,9 @@ from fastapi.testclient import TestClient
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 
-from app import db, espn, preview_db
+from app import db, espn, names, preview_db
 from app.main import app, get_client, get_conn, get_connect
+from tests.stand_in import post_picking
 from test_question_log import PricedAI
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
@@ -71,8 +72,7 @@ def preview(schema):
 
 
 def test_preview_can_ask_and_its_question_is_marked(client, schema):
-    body = client.post("/api/ask", json={"question": "Haaland gaols last 5"},
-                       headers={"x-forwarded-for": "203.0.113.7"}).json()
+    body = post_picking(client, {"question": "Haaland goals last 5"}, headers={"x-forwarded-for": "203.0.113.7"}).json()
     assert body["headline"]
     with db.connect() as conn:
         row = conn.execute(f"select * from {schema}.questions where id = %s", (body["question_id"],)).fetchone()
@@ -80,8 +80,7 @@ def test_preview_can_ask_and_its_question_is_marked(client, schema):
 
 
 def test_preview_can_flag_its_answer(client):
-    body = client.post("/api/ask", json={"question": "Haaland gaols last 5"},
-                       headers={"x-forwarded-for": "203.0.113.8"}).json()
+    body = post_picking(client, {"question": "Haaland goals last 5"}, headers={"x-forwarded-for": "203.0.113.8"}).json()
     assert client.post("/api/feedback", json={"question_id": body["question_id"]}).status_code == 200
 
 
@@ -110,3 +109,22 @@ def test_preview_can_read_the_names_to_suggest(client):
 def test_preview_cannot_change_anything_else(preview, statement):
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         preview.execute(statement)
+
+
+def test_a_question_is_counted_and_lets_others_in_before_the_ai_is_called(schema, client):
+    """The names are read first, on the same connection. That must not leave the count waiting, and locked, until the AI replies."""
+    seen = []
+
+    class WatchingAI(PricedAI):
+        def create(self, **kwargs):
+            with db.connect() as other:
+                seen.append((other.execute("select pg_try_advisory_xact_lock(17) as free").fetchone()["free"], other.execute(f"select count(*) as n from {schema}.asks").fetchone()["n"]))
+            raise RuntimeError("AI is down")
+
+    app.dependency_overrides[get_client] = WatchingAI
+    names.index = None
+    with db.connect() as other:
+        before = other.execute(f"select count(*) as n from {schema}.asks").fetchone()["n"]
+    with pytest.raises(RuntimeError):
+        client.post("/api/ask", json={"question": "Most underrated player?"})
+    assert seen == [(True, before + 1)]

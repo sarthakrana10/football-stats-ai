@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app import answer, db, espn
 from app.main import app, get_client, get_conn
-from tests.stand_in import StandInAI
+from tests.stand_in import StandInAI, post_picking
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 CHAMPIONS = json.loads((FIXTURES / "champions" / "401915285.json").read_text())
@@ -49,7 +49,7 @@ def ask(conn, monkeypatch):
     def post(question, on=None):
         if on:
             today["value"] = on
-        return without_id(client.post("/api/ask", json={"question": question}).json())
+        return without_id(post_picking(client, {"question": question}).json())
 
     yield post
     app.dependency_overrides.clear()
@@ -185,7 +185,7 @@ def test_head_to_head_shootout_is_a_draw_with_the_shootout_noted(ask, conn):
 
 def test_head_to_head_with_no_meetings(ask):
     assert ask("City v Nobody") == {
-        "message": 'No team called "Nobody FC" has played in the covered competitions over the last five seasons.'
+        "message": answer.nobody("Nobody FC")
     }
 
 

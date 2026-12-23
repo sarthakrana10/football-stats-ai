@@ -9,27 +9,27 @@ def req(query, **fields):
     return {**BLANK, "query": query, **fields}
 
 
-GOALS = req("player_recent_form", player="Haaland", stat="goals", games=5)
-SEASON_GOALS = req("player_season_stat", player="Haaland", stat="goals")
+GOALS = req("player_recent_form", player="Erling Haaland", stat="goals", games=5)
+SEASON_GOALS = req("player_season_stat", player="Erling Haaland", stat="goals")
 
 CASES = [
-    ("Haaland's goals in his last 5 games", GOALS),
+    ("Erling Haaland's goals in his last 5 games", GOALS),
     ("How many goals did Levi Colwill score in his last game?", req("player_recent_form", player="Levi Colwill", stat="goals", games=1)),
     ("Pedro Neto's assists in his last game", req("player_recent_form", player="Pedro Neto", stat="assists", games=1)),
-    ("Foden's goals and assists in his last 3 games", req("player_recent_form", player="Foden", stat="goals_and_assists", games=3)),
-    ("Haaland's xG in his last 5 games", req("player_recent_form", player="Haaland", stat="xg", games=5)),
-    ("How many minutes has Haaland played in his last 5 games?", req("player_recent_form", player="Haaland", stat="minutes", games=5)),
-    ("Haaland's chances created in his last 5 games", req("player_recent_form", player="Haaland", stat="chances_created", games=5)),
-    ("Haaland's expected assists in his last 5 games", req("player_recent_form", player="Haaland", stat="xa", games=5)),
-    ("Enzo Fernandez goals in his last 3 games", req("player_recent_form", player="Enzo Fernandez", stat="goals", games=3)),
+    ("Phil Foden's goals and assists in his last 3 games", req("player_recent_form", player="Phil Foden", stat="goals_and_assists", games=3)),
+    ("Erling Haaland's xG in his last 5 games", req("player_recent_form", player="Erling Haaland", stat="xg", games=5)),
+    ("How many minutes has Erling Haaland played in his last 5 games?", req("player_recent_form", player="Erling Haaland", stat="minutes", games=5)),
+    ("Erling Haaland's chances created in his last 5 games", req("player_recent_form", player="Erling Haaland", stat="chances_created", games=5)),
+    ("Erling Haaland's expected assists in his last 5 games", req("player_recent_form", player="Erling Haaland", stat="xa", games=5)),
+    ("Enzo Fernández goals in his last 3 games", req("player_recent_form", player="Enzo Fernández", stat="goals", games=3)),
     ("Levi Colwill goals in his last 5 games", req("player_recent_form", player="Levi Colwill", stat="goals", games=5)),
-    ("James goals in his last 5 games", req("player_recent_form", player="James", stat="goals", games=5)),
+    ("Daniel James goals in his last 5 games", req("player_recent_form", player="Daniel James", stat="goals", games=5)),
     ("Nobodyatall goals in his last 5 games", req("player_recent_form", player="Nobodyatall", stat="goals", games=5)),
-    ("How many goals has Haaland scored this season?", SEASON_GOALS),
-    ("How many Champions League assists has Haaland got this season?", req("player_season_stat", player="Haaland", stat="assists", competition="uefa.champions")),
-    ("Haaland's xG this season", req("player_season_stat", player="Haaland", stat="xg")),
+    ("How many goals has Erling Haaland scored this season?", SEASON_GOALS),
+    ("How many Champions League assists has Erling Haaland got this season?", req("player_season_stat", player="Erling Haaland", stat="assists", competition="uefa.champions")),
+    ("Erling Haaland's xG this season", req("player_season_stat", player="Erling Haaland", stat="xg")),
     ("How many assists has Pedro Neto got this season?", req("player_season_stat", player="Pedro Neto", stat="assists")),
-    ("How many goals and assists has Haaland got this season?", req("player_season_stat", player="Haaland", stat="goals_and_assists")),
+    ("How many goals and assists has Erling Haaland got this season?", req("player_season_stat", player="Erling Haaland", stat="goals_and_assists")),
     ("How has Manchester City performed in their last 5 games?", req("team_recent_form", team="Manchester City", games=5)),
     ("How have Manchester City done in their last 2 matches?", req("team_recent_form", team="Manchester City", games=2)),
     ("How has Arsenal performed in their last 5 games?", req("team_recent_form", team="Arsenal", games=5)),
@@ -44,7 +44,7 @@ CASES = [
     ("Show me the table", req("competition_table")),
     ("Show the last 5 Manchester City vs Barcelona results", req("head_to_head", team="Manchester City", opponent="Barcelona", games=5)),
     ("Arsenal vs Leeds United head to head", req("head_to_head", team="Arsenal", opponent="Leeds United", games=5)),
-    ("Compare Haaland and Foden in goals and assists", req("player_comparison", player="Haaland", opponent="Foden", stat="goals_and_assists")),
+    ("Compare Erling Haaland and Phil Foden in goals and assists", req("player_comparison", player="Erling Haaland", opponent="Phil Foden", stat="goals_and_assists")),
     ("Who will win the league?", req("none")),
 ]
 

@@ -10,7 +10,7 @@ The site is for average fans who want one stat in 10 seconds. They can't use SQL
 - "See the numbers behind this" opens the full Proof, with links to the Source and the cutoff note.
 - When an Everyday word such as "best finisher" was read as a stat, "See the numbers behind this" says so in plain words ("Best finisher means goals per shot"). It is the one Assumption label visitors see, because it changes what was measured.
 - Coverage notes, the season, the Source and Data as of stay on the page.
-- "Not who you meant?" changes the player and "Wrong answer?" flags the Answer for the owner.
+- "Wrong answer?" flags the Answer for the owner. "Not who you meant?" was here too, until ADR 0009 made the visitor pick every player and team first.
 
 ## Considered Options
 

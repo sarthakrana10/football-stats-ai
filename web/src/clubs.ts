@@ -75,8 +75,11 @@ export function suggest(before: string, names: Name[]) {
     const found = names.filter(([, name, , nicknames]) => {
       const parts = fold(name).split(/[\s-]+/)
       return tail.every((word) => word.split('-').every((bit) => parts.some((part) => part.startsWith(bit)))) || nicknames?.some((nickname) => nickname.startsWith(tail.join(' ')))
-    }).slice(0, 5)
-    if (found.length) return { found, length: before.match(new RegExp(`(?:\\S+\\s+){${size - 1}}\\S+$`))![0].length }
+    })
+    // A club typed by its whole nickname comes first: "roma" is AS Roma before Romano.
+    const nicknamed = found.findIndex((entry) => entry[3]?.includes(tail.join(' ')))
+    if (nicknamed > 0) found.unshift(...found.splice(nicknamed, 1))
+    if (found.length) return { found: found.slice(0, 5), length: before.match(new RegExp(`(?:\\S+\\s+){${size - 1}}\\S+$`))![0].length }
   }
   return { found: [], length: 0 }
 }

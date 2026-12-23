@@ -9,9 +9,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import anthropic
 import psycopg
 
-from app import ai_db, answer, db
+from app import ai_db, answer, db, names
 from app.accuracy_set import questions
-from app.main import QUESTION_SECONDS, Ask, respond
+from app.main import QUESTION_SECONDS, Ask, respond_picking
 from app.rules import season_name
 
 PASSES = 3
@@ -76,16 +76,17 @@ class CappedAI:
 
 
 def expected(conn, case):
-    names = case["names"]
+    named = case["names"]
     if case["answer_type"] == "verified":
-        fields = {k: v.format(**names) if isinstance(v, str) else v for k, v in case["reference"].items()}
-        result = answer.build_answer(conn, answer.Request(**{**BLANKS, **fields}), question=case["question"])
-        return {"request": fields, "proof": result["proof"]} if "headline" in result else None
-    params = {"season": db.current_season(conn), "competition": names.get("competition")}
-    for slot, name in names.items():
+        fields = {k: v.format(**named) if isinstance(v, str) else v for k, v in case["reference"].items()}
+        request = answer.with_names(conn, answer.Request(**{**BLANKS, **fields}))
+        result = request and answer.build_answer(conn, request, case["question"])
+        return {"request": fields, "proof": result["proof"]} if result and "headline" in result else None
+    params = {"season": db.current_season(conn), "competition": named.get("competition")}
+    for slot, name in named.items():
         if slot == "competition":
             continue
-        found = answer.choose(conn, "team" if slot in ("team", "opponent") else "player", name, None, slot)[0]
+        found = names.of(conn, "teams" if slot in ("team", "opponent") else "players", name)
         if not found:
             return None
         params[slot] = found["name" if slot == "opponent" else "id"]
@@ -184,7 +185,7 @@ def ask_once(connect, run_sql, ai, case):
         want = expected(conn, case)
         state = {"step": None, "request": None, "sql": []}
         try:
-            given = respond(Ask(question=case["question"]), conn, ai, state, run_sql)
+            given = respond_picking(Ask(question=case["question"]), conn, ai, state, run_sql)
         except (Stopped, ConnectionError, psycopg.OperationalError):
             raise
         except Exception as e:

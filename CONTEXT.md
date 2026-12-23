@@ -129,15 +129,15 @@ A player with at least one Appearance in the current season.
 _Avoid_: Current player, playing
 
 **Candidates**:
-The players or teams whose names match what the user typed, drawn only from those with a match in the Covered seasons. For players, a Candidate whose name has the typed word whole ("Saka") comes before one that only contains it ("Wan-Bissaka"). The app answers for a Candidate at least twice as well known as the next, or for the only Active player, and names him in the Answer. Otherwise it shows the Candidates and lets the user pick. How well known a player is comes from his games, goals and assists in the Covered seasons, with the current season counted three times. For teams, only the Active rule applies. A Computed Answer makes the same choice for a player and offers the others too, but if there is no clear choice it covers all of them instead of asking.
+Up to five players or teams, from the Covered seasons, that a typed name could mean. They are shown with "Who did you mean?" when a question has a name that wasn't picked from the Suggestions. The user always picks, even for a famous name or a full name typed exactly, and the app never guesses. An exact full name comes first, then the club a Nickname means, then names that contain the typed words, then the closest spellings, with the best known first in each group. How well known a player is comes from his games, goals and assists in the Covered seasons, with the current season counted three times. "None of these" keeps the words as typed. A question held for a pick uses no AI, isn't in the Question log and doesn't count towards the Question limit, unless the name only came up after an AI call.
 _Avoid_: Matches, results
 
 **Nickname**:
-A short or everyday name that means one club, such as "Spurs", "PSG" or "Wolves". It goes straight to that club, without Candidates. A word several clubs share ("United", "City") is not a Nickname.
+A short or everyday name that means one club, such as "Spurs", "PSG" or "Wolves". That club is listed first in the Suggestions and the Candidates, and still has to be picked. A word several clubs share ("United", "City") is not a Nickname.
 _Avoid_: Alias, abbreviation
 
 **Suggestions**:
-The players and teams listed under the ask box while a visitor types, best known first. Picking one fixes who the question is about, so the app doesn't guess or ask.
+The players and teams listed under the ask box while a visitor types, best known first. A club typed by its Nickname comes first. Picking one fixes who the question is about, so the app doesn't ask. Editing the name drops the pick.
 _Avoid_: Autocomplete, Candidates (those come after the question is sent)
 
 **Goal**:
