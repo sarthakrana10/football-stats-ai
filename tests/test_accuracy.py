@@ -78,9 +78,9 @@ def schema():
 def ai(schema, monkeypatch):
     client = ScriptedAI()
 
-    def run_sql(sql):
+    def run_sql(sql, timeout_ms):
         with db.connect() as conn:
-            return ai_db.run(conn, sql, schema=schema)
+            return ai_db.run(conn, sql, schema=schema, timeout_ms=timeout_ms)
 
     monkeypatch.delenv("CI", raising=False)
     monkeypatch.setenv("PGOPTIONS", f"-c search_path={schema}")

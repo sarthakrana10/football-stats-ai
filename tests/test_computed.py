@@ -84,7 +84,7 @@ def ask(conn, schema, ai):
     with psycopg.connect(url, row_factory=dict_row) as ai_conn:
         app.dependency_overrides[get_conn] = lambda: conn
         app.dependency_overrides[get_client] = lambda: ai
-        app.dependency_overrides[get_run_sql] = lambda: lambda sql: ai_db.run(ai_conn, sql, schema=schema)
+        app.dependency_overrides[get_run_sql] = lambda: lambda sql, timeout_ms: ai_db.run(ai_conn, sql, schema=schema, timeout_ms=timeout_ms)
         client = TestClient(app)
 
         def post(question):
@@ -157,11 +157,6 @@ def test_sql_that_tries_to_write_changes_nothing_and_gives_couldnt_verify(ask, a
     ("Most La Liga goals", "no rows"),
     ("Most xG in 2019/20", "2022 to 2026"),
     ("Most xG, all null", "mostly null"),
-    ("Most goals, number typed", "number typed in"),
-    ("Most goals, missing column", "{1.assists}"),
-    ("Did Haaland score 20 goals this season?", "number typed in"),
-    ("Did Haaland score twenty goals this season?", "number typed in"),
-    ("Most goals in 2019/20", "number typed in"),
 ])
 def test_a_failed_check_is_retried_with_the_problem_stated(ask, ai, question, problem):
     body = ask(question)
@@ -170,6 +165,18 @@ def test_a_failed_check_is_retried_with_the_problem_stated(ask, ai, question, pr
     assert ai.efforts == ["low", "low", "low", "medium"]
     assert first == {"question": question, "current_season": 2026}
     assert problem in retry["problem"]
+
+
+@pytest.mark.parametrize("question", [
+    "Most goals, number typed", "Most goals, missing column", "Did Haaland score 20 goals this season?", "Did Haaland score twenty goals this season?",
+])
+def test_a_failed_headline_is_written_again_without_a_new_query(ask, ai, question):
+    ai.requests = lambda q, previous: {**NONE, "computed": QUESTIONS[q], "repair": "{1.player} has {1.goals}"}
+    assert ask(question)["headline"] == "Erling Haaland has 4"
+    assert ai.efforts == ["low"] * 4 and len(computes(ai)) == 1
+    ai.sent.clear()
+    ai.requests = lambda q, previous: {**NONE, "computed": QUESTIONS[q], "repair": QUESTIONS[q][0]["headline"]}
+    assert ask(question)["message"] == answer.COULDNT_VERIFY
 
 
 def test_a_second_failure_gives_couldnt_verify_without_a_third_try(ask, ai, conn):

@@ -29,11 +29,13 @@ CASES = [
     ("How many Champions League assists has Haaland got this season?", None, req("player_season_stat", player="Haaland", stat="assists", competition="uefa.champions")),
     ("Haaland's xG this season", None, req("player_season_stat", player="Haaland", stat="xg")),
     ("How many assists has Pedro Neto got this season?", None, req("player_season_stat", player="Pedro Neto", stat="assists")),
+    ("How many goals and assists has Haaland got this season?", None, req("player_season_stat", player="Haaland", stat="goals_and_assists")),
     ("How has Manchester City performed in their last 5 games?", None, req("team_recent_form", team="Manchester City", games=5)),
     ("How have Manchester City done in their last 2 matches?", None, req("team_recent_form", team="Manchester City", games=2)),
     ("How has Arsenal performed in their last 5 games?", None, req("team_recent_form", team="Arsenal", games=5)),
     ("What's Manchester City's win/loss record this season?", None, req("team_season_record", team="Manchester City")),
     ("How many clean sheets has Arsenal kept this season?", None, req("team_season_record", team="Arsenal")),
+    ("How many clean sheets have Manchester City kept in the Premier League?", None, req("team_season_record", team="Manchester City", competition="eng.1")),
     ("Top 5 scorers in the Premier League", None, req("top_players", stat="goals", competition="eng.1", limit=5)),
     ("Top 3 assist providers in the Premier League", None, req("top_players", stat="assists", competition="eng.1", limit=3)),
     ("Who has scored the most goals in La Liga?", None, req("top_players", stat="goals", competition="esp.1", limit=10)),
@@ -55,7 +57,7 @@ def interpret_case(conn, client, question, previous):
 
 
 def main():
-    client = answer.ai_client()
+    client = answer.ai_client().with_options(max_retries=2)
     misread = 0
     with db.connect() as conn:
         found = [(q, p, e, interpret_case(conn, client, q, p).model_dump()) for q, p, e in CASES]

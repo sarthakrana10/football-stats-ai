@@ -12,7 +12,7 @@ import psycopg
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from app import db, rules, sql_checks
-from app.card import STAT_WORDS, card, computed_card, names_list
+from app.card import STAT_WORDS, card, computed_card, names_list, the
 from app.rules import season_name, season_names
 
 MODEL = "anthropic:claude@haiku-5.5"
@@ -37,6 +37,7 @@ DETAILED_STATS = {
 }
 
 OPINION = "I can't answer that yet. Try one of these instead:"
+NO_PENALTIES = "I don't have penalty goals or misses, only total goals."
 UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in his last 5 games\"."
 
 
@@ -44,7 +45,7 @@ VERIFIED = {
     "player_recent_form": ("Player recent form", ("player", "stat", "games")),
     "player_season_stat": ("Player season stat", ("player", "stat", "competition")),
     "team_recent_form": ("Team recent form", ("team", "games")),
-    "team_season_record": ("Team season record", ("team",)),
+    "team_season_record": ("Team season record", ("team", "competition")),
     "top_players": ("Top players", ("stat", "competition", "limit")),
     "competition_table": ("Competition table", ("competition",)),
     "head_to_head": ("Head-to-head", ("team", "opponent", "games")),
@@ -88,9 +89,9 @@ player_recent_form: one player's goals, assists, or goals and assists over his l
 - games: N. If the question gives no number, use 5.
 - team, competition and limit: null.
 
-player_season_stat: one player's goals or assists this season, such as "How many goals has Haaland scored this season?".
+player_season_stat: one player's goals, assists, or goals and assists this season, such as "How many goals has Haaland scored this season?".
 - player: the player's name exactly as written in the question.
-- stat: "goals" or "assists". If the question names no stat, use "goals". For minutes played use "minutes", for xG or expected goals "xg", for xA or expected assists "xa", for chances created or key passes "chances_created", for shots "shots" and for shots on target "shots_on_target".
+- stat: "goals", "assists" or, if the question asks for both, "goals_and_assists". If the question names no stat, use "goals". For minutes played use "minutes", for xG or expected goals "xg", for xA or expected assists "xa", for chances created or key passes "chances_created", for shots "shots" and for shots on target "shots_on_target".
 - competition: one of the codes below, written as the code, if the question names one. Otherwise null.
 - team, games and limit: null.
 
@@ -101,7 +102,8 @@ team_recent_form: one team's results over its last N matches, such as "How has A
 
 team_season_record: one team's wins, draws, losses, goals and clean sheets this season, split by competition, such as "What's Barcelona's win/loss record this season?" or "How many clean sheets has Liverpool kept?".
 - team: the team's name exactly as written in the question.
-- player, stat, games, competition and limit: null.
+- competition: one of the codes below, written as the code, if the question names one. Otherwise null.
+- player, stat, games and limit: null.
 
 top_players: the players ranked by goals or assists in one competition this season, such as "Top 5 scorers in the Premier League".
 - stat: "goals" for scorers, "assists" for assist providers.
@@ -141,7 +143,7 @@ player_matches_ai: one row per player per match. Columns: player_id, player, tea
 player_seasons_ai: one row per player per competition per season. Columns: player_id, player, team_id, team, competition, season, apps, starts, detailed_apps, team_matches, {", ".join(db.MATCH_STATS)}, {", ".join(f"{c}_per90" for c in db.PER90)}, {", ".join(db.RATIOS)}, {", ".join(db.QUALIFIED)}.
 competition is one of {json.dumps(COMPETITIONS)} (code to name), written as the code. If the question names none, count every competition: player_seasons_ai has a row for each, so add them up with group by player_id, player, and show no competition column.
 
-season is the year a season starts: 2026 is 2026/27. The message's "current_season" is this season, so last season is one less. If the question names no season, use the current one, except for a question about matches against one opponent or one that says ever, history, career or all time, which covers every season. Write the season as a number, never look it up with max(season).
+season is the year a season starts: 2026 is 2026/27. The message's "current_season" is this season, so last season is one less, and the season before last or two seasons ago is two less. If the question names no season, use the current one, except for a question about matches against one opponent or one that says ever, history, career or all time, which covers every season. Write the season as a number, never look it up with max(season).
 
 Coverage: these columns have values only from the season given: {json.dumps(rules.COVERAGE)}. All other columns cover every season. If the question asks for one of them in an earlier season, answer with the same stat for its first season instead, and do not name the earlier season in the headline. Leave them out of a query about an earlier season that does not ask for them. They can also be null in a covered match; never count null as zero, and leave nulls out of a ranking, as they sort first.
 player_seasons_ai counts a player's whole season under his latest team, so for totals by team, or a team's top scorer, use player_matches_ai.
@@ -166,7 +168,7 @@ Rankings by a total such as most goals, questions about named players, team rank
 
 Keep ties: use fetch first n rows with ties, never limit, and order by the ranked number only. "Top n" returns n rows, and a question for each season returns one row per season. Never return the same player twice unless a column such as season or competition tells the rows apart: add his rows up with group by player_id, player.
 
-"headline" is one sentence that answers the question. Never type a number in it: quote every value from the rows as {{row.column}}, such as {{1.goals}} for the goals column of the first row. "per 90" is the one number you may write. Rows count from 1.
+"headline" is one sentence that answers the question. Never type a number in it: quote every value from the rows as {{1.column}}, where 1 is the row number, such as {{1.goals}} for the goals column of the first row. "per 90" is the one number you may write. Rows count from 1.
 
 If the message has "follow_up_of", the question may be a follow-up to that earlier question, such as "And assists?". "request" is that question's structured request, and "sql" is the query that answered it. Keep what the earlier question asked unless the question changes it. If the question stands on its own, ignore it.
 
@@ -174,11 +176,20 @@ If the message has a "problem", your query in "previous_sql" failed a check. Wri
 
 Only if the views cannot answer the question at all, because it needs a competition not listed above (such as the World Cup or a domestic cup) or a fact with no column and no way to work it out from the columns (such as goal minutes, penalties, positions, ages, managers, possession or saves), return "sql" and "headline" as empty strings. Never answer with a different stat or competition instead. Team results, points, streaks and records can be worked out from goals_for and goals_against, one row per match_id and team."""
 
+FIX = """You write the one-sentence headline that answers a football stats question from the rows a query returned, as JSON: "headline".
+
+The message is a JSON object with "question", "seasons" (the seasons the rows cover), "rows" (row 1 is the first) and sometimes "previous_question", which the question may follow up. Answer the question asked, in plain words for a football fan.
+Never type a number in it: quote every value from the rows as {1.column}, where 1 is the row number, such as {1.goals} for the goals column of the first row. Rows count from 1. Quote only rows and columns that exist.
+If the question claims a number ("did he score 20 goals?"), do not repeat it. Say yes or no, and quote the real number, such as "No, he scored {1.goals}".
+If several rows share the best value, name every one of them, such as {1.team}, {2.team} and {3.team}. If more than NAME_ALL_TIED share it, say it is tied.
+Name a season only as {1.season} if the rows have that column, or as it is written in "seasons".""".replace("NAME_ALL_TIED", str(sql_checks.NAME_ALL_TIED))
+
 COVERS = "the last 5 seasons of the Premier League, La Liga, Bundesliga, Serie A, Ligue 1 and Champions League"
 OUTSIDE_DATA = f"I can't answer that from my data. It only covers {COVERS}."
+OUT_OF_TIME = "I couldn't work that one out. Try asking it another way."
 COULDNT_VERIFY = f"I couldn't verify an answer to that. My data only covers {COVERS}. Try asking it another way."
 
-PROMPT_VERSION = hashlib.sha256((FIND + PICK + COMPUTE).encode()).hexdigest()[:12]
+PROMPT_VERSION = hashlib.sha256((FIND + PICK + COMPUTE + FIX).encode()).hexdigest()[:12]
 
 
 class Computed(BaseModel):
@@ -187,6 +198,12 @@ class Computed(BaseModel):
     headline: str
 
 
+class Headline(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    headline: str
+
+
+REPAIR_ROWS = 12
 PLACEHOLDER = re.compile(r"\{(\d+)\.(\w+)\}")
 REPEATABLE = re.compile(r"\b(?:top|last|first|at least|more than|minimum) \w+\b|\b\w+ or more\b|\bsince (?:\d+ )?[a-z]+ 20\d\d\b(?!/)|\b(?:20)?\d\d/\d\d\b|\b20\d\d\b|\b\d-\d\b", re.I)
 
@@ -206,8 +223,6 @@ def computed_answer(conn, question, client, run_sql, probe, follow_up=None, foun
         reply = ask_ai(client, COMPUTE, json.dumps(sent), Computed, effort)
         if not reply.sql.strip():
             return {"message": OUTSIDE_DATA}
-        if "{0." in reply.headline:
-            reply.headline = PLACEHOLDER.sub(lambda m: f"{{{int(m[1]) + 1}.{m[2]}}}", reply.headline)
         try:
             raw = run_sql(reply.sql)
         except psycopg.Error as e:
@@ -216,14 +231,22 @@ def computed_answer(conn, question, client, run_sql, probe, follow_up=None, foun
             rows = [{k: shown(v) for k, v in r.items()} for r in raw]
             seasons = seasons_in(reply, rows)
             every_season = not re.search(r"\bseason\b", reply.sql, re.I) and rules.asked_seasons(question, previous, current) == set() and re.search(r"\bopponent\s*=", reply.sql, re.I)
-            problem, note = check_computed(reply, rows, f"{question} {previous}", seasons, covered), None
+            problem, note = check_computed(reply, rows, seasons, covered), None
             if not problem:
-                problem, note = sql_checks.check_query(reply.sql, raw, reply.headline, seasons, question, previous, current, covered, probe, every_season)
+                problem, note = sql_checks.check_query(reply.sql, raw, seasons, question, previous, current, covered, probe, every_season)
             if not problem and word and not sql_checks.reads_stat(reply.sql, word[1]):
                 problem = f'"{word[0]}" means {word[1]}. Answer with {word[1]}.'
             if not problem:
                 rows = [{k: quoted(v) if k == "season" or v is None else COMPETITIONS.get(v, v) if k == "competition" else v for k, v in r.items()} for r in rows]
-                headline = PLACEHOLDER.sub(lambda m: str(rows[int(m[1]) - 1][m[2]]), reply.headline)
+                usable = {s for s in covered if s >= rules.first_season(reply.sql) or s in seasons}
+                wrong = lambda: headline_fault(reply, raw, rows, question, previous, seasons, usable, current)
+                season = one_season(reply.sql, seasons)
+                reply.headline = tidy_headline(reply.headline, season, current)
+                if wrong():
+                    reply.headline = tidy_headline(repaired_headline(client, question, previous, seasons, rows), season, current)
+                    if wrong():
+                        break
+                headline = filled(reply.headline, rows)
                 rows = [{k: v for k, v in r.items() if k != "player_id" or "player" not in r} for r in rows]
                 result = {"headline": headline, "proof": sql_checks.trimmed(rows) if note else rows, "answer_type": "computed", "read_as": sql_read_as(reply.sql), "sql": reply.sql}
                 result["card"] = computed_card(reply.headline, headline, rows)
@@ -272,8 +295,48 @@ def seasons_in(reply, rows):
     return {int(s) for s in found if s.isdigit()}
 
 
-def typed_numbers(headline, question, covered):
+def filled(headline, rows):
+    return PLACEHOLDER.sub(lambda m: str(rows[int(m[1]) - 1][m[2]]), headline)
+
+
+def one_season(sql, seasons):
+    """The season the rows cover, or None unless every season filter in the query names the same one."""
+    others = re.search(r"\bseason\s*(?:<|>|!|(?:not\s+)?(?:in|between)\b|=(?!\s*\d{4}\b(?!\s*[-+])))", sql, re.I)
+    return next(iter(seasons)) if len(seasons) == 1 and not others else None
+
+
+def tidy_headline(headline, season, current):
+    """Fixes what code can without the AI: badly written placeholders, and season words the rows contradict."""
+    if "{0." in headline:
+        headline = PLACEHOLDER.sub(lambda m: f"{{{int(m[1]) + 1}.{m[2]}}}", headline)
+    headline = re.sub(r"\{row\.(\w+)\}", r"{1.\1}", headline)
+    if season is None:
+        return headline
+
+    def named(m):
+        before, words, owner = m.groups()
+        if rules.meant_season(words, current) == season:
+            return m[0]
+        text = f"{before or ('' if owner else 'in ')}{season_name(season)}{owner or ''}"
+        return text[0].upper() + text[1:] if m.start() == 0 else text
+    return re.sub(rf"(\b(?:in|of|during|for|from|since) )?{rules.SEASON_WORDS.pattern}('s)?", named, headline, flags=re.I)
+
+
+def repaired_headline(client, question, previous, seasons, rows):
+    sent = {"question": question, **({"previous_question": previous} if previous else {}), "seasons": [season_name(s) for s in sorted(seasons)],
+            "rows": rows[:REPAIR_ROWS]}
+    try:
+        return ask_ai(client, FIX, json.dumps(sent, ensure_ascii=False), Headline, think=False).headline
+    except (anthropic.APIError, ValueError):
+        return ""
+
+
+def typed_numbers(headline, question, covered, seasons=()):
     text = re.sub(rf"\bper[- ]90\b|\b(?:top|big)[- ](?:5|five)\b|\bone of\b|{'|'.join(COMPETITIONS.values())}", "", PLACEHOLDER.sub("", headline), flags=re.I)
+    text = rules.SEASON_WORDS.sub("", text)
+    for season in seasons:
+        text = re.sub(rf"\b{season_name(season)}\b", "", text)
+    text, question = in_digits(text), in_digits(question)
     asked = numbers_in(" ".join(m[0] for m in THRESHOLD.finditer(question)))
     text = THRESHOLD.sub(lambda m: "" if numbers_in(m[0]) <= asked else m[0], text)
     for phrase in REPEATABLE.findall(question):
@@ -285,30 +348,36 @@ def typed_numbers(headline, question, covered):
     return numbers_in(text)
 
 
-def check_computed(reply, rows, question, seasons, covered):
+def check_computed(reply, rows, seasons, covered):
+    """What is wrong with the query. headline_fault holds the checks on the headline, which keep the rows."""
     if any(s not in covered for s in seasons):
         return f"The data covers the seasons {covered[0]} to {covered[-1]} only. Use a season in that range."
     first = rules.first_season(reply.sql)
     if seasons and max(seasons) < first:
         limited = ", ".join(rules.limited_stats(reply.sql))
         return f"These columns have no values before season {first}: {limited}. If the question asks for them, answer for season {first} instead. If not, leave them out."
-    usable = {s for s in covered if s >= first or s in seasons}
     if not rows:
         return "The query returned no rows. Check the names, competition codes and seasons it filters on, and return the rows the question asks for."
     empty = [c for c in rows[0] if sum(r[c] is None for r in rows) * 2 > len(rows)]
     if empty:
         return f"These columns are mostly null, as the stat was not recorded: {', '.join(empty)}. Answer from columns that have values, or leave out rows where they are null."
-    for words, season in (("last season", covered[-1] - 1), ("this season", covered[-1])):
-        if (season not in usable or seasons and season not in seasons) and re.search(rf"\b{words}\b", reply.headline, re.I):
-            return f"The headline says {words}, but the query reads season {', '.join(map(str, sorted(seasons))) or first}. Name no season, or quote it from the rows."
-    if re.search(r"\b(?:history|all[- ]time)\b", reply.headline, re.I):
-        return f"The data starts in season {covered[0]}, so the headline cannot speak of history or all time."
-    if typed_numbers(reply.headline, question, usable):
-        return "The headline has a number typed in. Write every number as a {row.column} placeholder."
-    missing = [m[0] for m in PLACEHOLDER.finditer(reply.headline) if not 0 < int(m[1]) <= len(rows) or m[2] not in rows[0]]
-    if missing:
-        return f"The headline quotes {', '.join(missing)}, which the rows do not have. Quote only rows and columns the query returns."
     return None
+
+
+def headline_fault(reply, raw, rows, question, previous, seasons, usable, current):
+    """Whether the headline is wrong for rows that are right."""
+    headline = reply.headline
+    named = {rules.meant_season(w, current) for w in rules.SEASON_WORDS.findall(headline)}
+    return (
+        not headline.strip()
+        or bool(named - usable or seasons and named - seasons)
+        or re.search(r"\b(?:history|all[- ]time)\b", headline, re.I)
+        or typed_numbers(headline, f"{question} {previous}", usable, seasons)
+        or any(not 0 < int(m[1]) <= len(rows) or m[2] not in rows[0] for m in PLACEHOLDER.finditer(headline))
+        or re.search(r"[{}]", filled(headline, rows))
+        or len(rows) > 1 and re.search(r"\bthe only\b", headline, re.I)
+        or sql_checks.leaves_out_a_tie(reply.sql, raw, headline, question)
+    )
 
 
 def sql_read_as(query):
@@ -347,7 +416,7 @@ def today():
 
 
 def ai_client():
-    return anthropic.Anthropic(auth_token=os.environ["RUNWARE_API_KEY"], base_url="https://api.runware.ai")
+    return anthropic.Anthropic(auth_token=os.environ["RUNWARE_API_KEY"], base_url="https://api.runware.ai", max_retries=0)
 
 
 def season_label(season, current):
@@ -356,8 +425,9 @@ def season_label(season, current):
     return f"{label} (finished)" if finished else label
 
 
-def ask_ai(client, system, content, schema, effort="low"):
+def ask_ai(client, system, content, schema, effort="low", think=True):
     response = client.messages.create(
+        **({} if think else {"thinking": {"type": "disabled"}}),
         model=MODEL,
         max_tokens=4000,
         system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
@@ -475,7 +545,7 @@ def verified_assumptions(request, question, season):
     word = rules.everyday_word(question)
     return [label for label in (
         "games" not in blanks and not rules.asked_seasons(question, "", 0) and f"Season: {season}",
-        ("competition" in blanks or request.query == "team_season_record") and not request.competition and "All competitions",
+        "competition" in blanks and not request.competition and "All competitions",
         "games" in blanks and request.games == 5 and "5" not in numbers and f"Last 5 {'matches' if request.query in TEAM_QUERIES else 'games'}",
         "limit" in blanks and request.limit == 10 and "10" not in numbers and "Top 10",
         "stat" in blanks and default_stat and f"Stat: {STAT_WORDS.get(request.stat, request.stat)}",
@@ -656,7 +726,7 @@ def season_detailed(name, rows, stat, where, current):
 
 
 def player_season_stat(conn, request, picks):
-    if request.stat not in ("goals", "assists", *DETAILED_STATS):
+    if request.stat not in ("goals", "assists", "goals_and_assists", *DETAILED_STATS):
         return {"message": "Season totals work for goals or assists, and for minutes, xG, xA, chances created and shots. Try \"How many goals has Haaland scored this season?\"."}
     player, alternatives, failure = choose(conn, "player", request.player, picks, "player")
     if failure:
@@ -669,26 +739,29 @@ def player_season_stat(conn, request, picks):
         return {"message": f"{player['name']} has no appearances{where} this season yet."}
     if request.stat in DETAILED_STATS:
         return with_candidates(season_detailed(player_label(player), rows, request.stat, where, current), alternatives)
-    key = {"goals": "totalGoals", "assists": "goalAssists"}[request.stat]
+    keys = {"goals": "totalGoals", "assists": "goalAssists"}
+    stats = ("goals", "assists") if request.stat == "goals_and_assists" else (request.stat,)
     totals = {}
     proof = []
     for r in rows:
-        count = int(r["stats"].get(key, 0))
+        counts = {s: int(r["stats"].get(keys[s], 0)) for s in stats}
         name = COMPETITIONS.get(r["competition"], r["competition"])
-        totals[name] = totals.get(name, 0) + count
+        so_far = totals.setdefault(name, dict.fromkeys(stats, 0))
+        for s in stats:
+            so_far[s] += counts[s]
         proof.append({
             "date": r["kickoff"].date().isoformat(),
             "competition": name,
             "opponent": r["opponent"] + (" (H)" if r["at_home"] else " (A)"),
             "score": f'{r["goals_for"]}-{r["goals_against"]}',
-            request.stat: count,
+            **counts,
             "url": f'https://www.espn.com/soccer/match/_/gameId/{r["match_id"]}',
         })
-    word = request.stat[:-1]
-    headline = f"{player_label(player)}: {plural(sum(totals.values()), word)} this season{where}"
+    worded = lambda counts: " and ".join(plural(counts[s], s[:-1]) for s in stats)
+    headline = f"{player_label(player)}: {worded({s: sum(t[s] for t in totals.values()) for s in stats})} this season{where}"
     if len(totals) > 1:
         split = [(c, totals[c]) for c in COMPETITIONS.values() if c in totals]
-        headline += " (" + ", ".join(f"{n} {c}" for c, n in split) + ")"
+        headline += " (" + ", ".join(f"{worded(t) if len(stats) > 1 else t[stats[0]]} {c}" for c, t in split) + ")"
     return with_candidates({"headline": headline, "proof": proof, "season": season_label(current, current)}, alternatives)
 
 
@@ -769,9 +842,11 @@ def team_season_record(conn, request, picks):
     team, alternatives, failure = choose(conn, "team", request.team, picks, "team")
     if failure:
         return failure
-    rows = db.team_season_record(conn, team["id"])
+    competition = request.competition if request.competition in COMPETITIONS else None
+    where = f" in {the(COMPETITIONS[competition])}" if competition else ""
+    rows = db.team_season_record(conn, team["id"], competition)
     if not rows:
-        return {"message": f"{team['name']} has no matches recorded this season yet."}
+        return {"message": f"{team['name']} has no matches{where or ' recorded'} this season yet."}
     keys = ("played", "won", "drawn", "lost", "goals_for", "goals_against", "clean_sheets")
     total = {k: sum(r[k] for r in rows) for k in keys}
     base = f'https://www.espn.com/soccer/team/results/_/id/{team["id"]}'
@@ -796,7 +871,7 @@ def team_season_record(conn, request, picks):
     headline = (
         f'{team["name"]}: {plural(total["won"], "win")}, {plural(total["drawn"], "draw")} and {total["lost"]} {losses}, '
         f'{plural(total["goals_for"], "goal")} for and {total["goals_against"]} against, '
-        f'{plural(total["clean_sheets"], "clean sheet")}'
+        f'{plural(total["clean_sheets"], "clean sheet")}{where}'
     )
     current = db.current_season(conn)
     return with_candidates({"headline": headline, "proof": proof, "season": season_label(current, current)}, alternatives)
@@ -966,9 +1041,10 @@ NUMBER = rf"(?:\d+|{'|'.join(NUMBER_WORDS)})"
 THRESHOLD = re.compile(rf"\b(?:at least|more than|fewer than|less than|exactly|over|under|minimum|min|all|the) {NUMBER}\b|\b{NUMBER}(?:\+| or (?:more|fewer|less)\b| (?:different|separate|seperate)\b)", re.I)
 
 
+def in_digits(text):
+    text = COMPOUND.sub(lambda m: str(int(NUMBER_WORDS[m[1].lower()]) + int(NUMBER_WORDS[m[2].lower()])), text)
+    return WORD.sub(lambda m: NUMBER_WORDS[m[1].lower()], text)
+
+
 def numbers_in(text):
-    found = set(re.findall(r"\d+(?:\.\d+)?", text))
-    for tens, unit in COMPOUND.findall(text):
-        found.add(str(int(NUMBER_WORDS[tens.lower()]) + int(NUMBER_WORDS[unit.lower()])))
-    found |= {NUMBER_WORDS[w.lower()] for w in WORD.findall(COMPOUND.sub(" ", text))}
-    return found
+    return set(re.findall(r"\d+(?:\.\d+)?", in_digits(text)))

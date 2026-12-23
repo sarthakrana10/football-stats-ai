@@ -37,7 +37,7 @@ _Avoid_: Last updated, freshness
 ### Questions
 
 **Verified query**:
-A hand-checked query with typed blanks (player, team, stat, competition, season, window, limit) that answers a whole family of questions however they are worded. Every blank is resolved before the query runs, a player blank only against players and a team blank only against teams. The library starts with the eight common kinds of question below and grows when a Computed Answer is checked and promoted. A factual question that no Verified query fits gets a Computed Answer; only a question that asks for an opinion rather than a number ("most underrated") is declined, with two rephrasings that can be measured.
+A hand-checked query with typed blanks (player, team, stat, competition, season, window, limit) that answers a whole family of questions however they are worded. Every blank is resolved before the query runs, a player blank only against players and a team blank only against teams. The library starts with the eight common kinds of question below and grows when a Computed Answer is checked and promoted. A factual question that no Verified query fits gets a Computed Answer; only a question that asks for an opinion rather than a number ("most underrated") is declined, with two rephrasings that can be measured, or one that needs a fact the data lacks, such as penalties.
 _Avoid_: Template, saved query, trusted asset, question type
 
 **Read as line**:
@@ -171,7 +171,7 @@ _Avoid_: H2H record, rivalry history
 ### Verified queries
 
 **Player season stat**:
-One player's Season total for one stat, for example "How many goals has Haaland scored this season?"
+One player's Season total for one stat, or for goals and assists as two separate counts, for example "How many goals has Haaland scored this season?"
 
 **Player recent form**:
 One player's stats over his last N Appearances, for example "Salah's goals in his last 9 games".
@@ -180,7 +180,7 @@ One player's stats over his last N Appearances, for example "Salah's goals in hi
 One team's Results over its last N matches in Tracked competitions.
 
 **Team season record**:
-One team's Results, goals or clean sheets over a season, split by Tracked competition.
+One team's Results, goals or clean sheets over a season, split by Tracked competition, or for one of them if the question names it.
 
 **Competition table**:
 A Tracked competition's standings exactly as the Source publishes them, including deductions and tie-breaks.

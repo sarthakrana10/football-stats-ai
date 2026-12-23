@@ -11,7 +11,7 @@ import psycopg
 
 from app import ai_db, answer, db
 from app.accuracy_set import questions
-from app.main import Ask, respond
+from app.main import QUESTION_SECONDS, Ask, respond
 from app.rules import season_name
 
 PASSES = 3
@@ -35,6 +35,9 @@ class CappedAI:
         self.lock = threading.Lock()
         self.spent = 0
         self.calls = 0
+
+    def left(self):
+        return QUESTION_SECONDS
 
     def cost(self, **tokens):
         return sum(n * self.prices[k] for k, n in tokens.items()) / 1e6

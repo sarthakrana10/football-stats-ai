@@ -62,6 +62,42 @@ def test_a_recent_form_card_shows_each_game_oldest_first(ask):
     ]
 
 
+def test_goals_and_assists_this_season_are_two_separate_counts(ask):
+    body = ask(q("player_season_stat", player="Ann Bee", stat="goals_and_assists"))
+    assert body["headline"] == "Ann Bee (PSV): 3 goals and 1 assist this season (2 goals and 1 assist Premier League, 1 goal and 0 assists La Liga)"
+    assert [(r["goals"], r["assists"]) for r in body["proof"]] == [(1, 0), (0, 0), (2, 1)]
+    card = body["card"]
+    assert (card["number"], card["unit"], card["say"]) == (4, "goals and assists", "Ann Bee has 3 goals and 1 assist this season.")
+    assert card["line"] == "In 3 games. 2 goals and 1 assist in the Premier League, 1 goal and no assists in La Liga."
+
+
+def test_a_club_record_for_one_competition_counts_only_that_one(ask):
+    body = ask(q("team_season_record", team="PSV", competition="esp.1"), "How many clean sheets have PSV kept in La Liga?")
+    assert body["headline"] == "PSV: 0 wins, 0 draws and 1 loss, 1 goal for and 2 against, 0 clean sheets in La Liga"
+    assert [r["competition"] for r in body["proof"]] == ["La Liga"]
+    assert "All competitions" not in body["assumptions"]
+    assert (body["card"]["number"], body["card"]["unit"], body["card"]["say"]) == (0, "clean sheets", "PSV have kept no clean sheets this season in La Liga.")
+    card = ask(q("team_season_record", team="PSV", competition="esp.1"))["card"]
+    assert (card["say"], card["line"]) == ("PSV have no wins, no draws and 1 loss this season in La Liga.", "1 goal for and 2 against, no clean sheets.")
+    assert ask(q("team_season_record", team="PSV", competition="ita.1"))["message"] == "PSV has no matches in Serie A this season yet."
+
+
+@pytest.mark.parametrize("question", [
+    "How many penalties has Haaland scored?", "Who has missed the most penalties?", "Penalties won by Saka", "pens taken by Kane this season", "Who scores the most penalty goals?",
+    "How many goals has Kane scored on penalties?", "Most goals by penalty this season", "Spot kicks taken by Palmer", "Which player has won the most penalties?",
+])
+def test_penalty_questions_are_declined_without_asking_the_ai(ask, question):
+    body = ask(q("player_season_stat", player="Ann Bee", stat="goals"), question)
+    assert body["message"] == "I don't have penalty goals or misses, only total goals."
+    assert ask.ai.sent == []
+
+
+@pytest.mark.parametrize("question", ["Which matches have PSV won on penalties?", "PSV penalty shootouts", "When did PSV last go to penalties?", "Which teams won after extra time and penalties?",
+    "Did PSV lose in penalties?", "Which finals needed penalties?", "Who scored penalties in the shoot out?", "PSV beat Ajax in extra time or penalties", "PSV goals from outside the penalty area"])
+def test_a_match_won_on_penalties_is_not_a_penalty_question(ask, question):
+    assert "headline" in ask(q("team_recent_form", team="PSV", games=5), question)
+
+
 def test_zero_and_one_read_naturally(ask):
     assert ask(q("player_recent_form", player="Cy Dee", stat="goals", games=1))["card"]["say"] == "Cy Dee has no goals in his last game."
 
@@ -126,13 +162,13 @@ def test_top_players_card_names_the_leader(ask):
 
 def test_a_computed_answer_gets_a_big_number_only_when_it_has_one(ask):
     computed = {**q("none"), "computed": [{"sql": "select player, goals from player_seasons_ai where season = 2026", "headline": "Ann Bee has {1.goals} goals against Ajax"}]}
-    card = ask(computed, "Ann Bee goals against Ajax this season", run_sql=lambda sql: [{"player": "Ann Bee", "goals": 3}])["card"]
+    card = ask(computed, "Ann Bee goals against Ajax this season", run_sql=lambda sql, timeout_ms: [{"player": "Ann Bee", "goals": 3}])["card"]
     assert (card["number"], card["unit"], card["say"]) == (3, "goals", "Ann Bee has 3 goals against Ajax.")
 
 
 def test_a_computed_answer_about_two_numbers_has_no_big_number(ask):
     computed = {**q("none"), "computed": [{"sql": "select player, goals, assists from player_seasons_ai where season = 2026", "headline": "Ann Bee has {1.goals} goals and {1.assists} assists"}]}
-    card = ask(computed, "Ann Bee goals and assists this season", run_sql=lambda sql: [{"player": "Ann Bee", "goals": 3, "assists": 2}])["card"]
+    card = ask(computed, "Ann Bee goals and assists this season", run_sql=lambda sql, timeout_ms: [{"player": "Ann Bee", "goals": 3, "assists": 2}])["card"]
     assert card == {"say": "Ann Bee has 3 goals and 2 assists."}
 
 
@@ -150,14 +186,14 @@ def test_a_computed_answer_about_two_numbers_has_no_big_number(ask):
 ])
 def test_a_big_number_needs_a_unit_that_says_what_it_counts(ask, headline, number, unit):
     computed = {**q("none"), "computed": [{"sql": "select player, goals as n from player_seasons_ai where season = 2026", "headline": headline}]}
-    card = ask(computed, "Ann Bee against Ajax this season", run_sql=lambda sql: [{"player": "Ann Bee", "n": 3}])["card"]
+    card = ask(computed, "Ann Bee against Ajax this season", run_sql=lambda sql, timeout_ms: [{"player": "Ann Bee", "n": 3}])["card"]
     assert (card.get("number"), card.get("unit")) == (number, unit)
 
 
 def test_a_computed_answer_with_a_missing_value_has_no_big_number(ask):
     rows = [{"player": "Ann Bee", "xg": 3.2}, {"player": "Cy Dee", "xg": None}]
     computed = {**q("none"), "computed": [{"sql": "select player, xg from player_seasons_ai where season = 2026", "headline": "Ann Bee has {1.xg} xG and Cy Dee has {2.xg} xG"}]}
-    assert ask(computed, "Ann Bee and Cy Dee xG this season", run_sql=lambda sql: rows)["card"] == {"say": "Ann Bee has 3.2 xG and Cy Dee has unavailable xG."}
+    assert ask(computed, "Ann Bee and Cy Dee xG this season", run_sql=lambda sql, timeout_ms: rows)["card"] == {"say": "Ann Bee has 3.2 xG and Cy Dee has unavailable xG."}
 
 
 def test_stored_examples_have_cards(ask, conn):
@@ -211,7 +247,7 @@ def test_a_player_picked_from_candidates_beats_one_picked_while_typing(ask, rios
 
 def test_a_computed_answer_is_told_only_about_the_picked_player(ask, rios):
     computed = {**rio(query="none"), "computed": [{"sql": "select player, goals from player_seasons_ai where season = 2026", "headline": "{1.player} has {1.goals} goals"}]}
-    ask(computed, "Rio away goals", chosen={"Rio": "x4"}, run_sql=lambda sql: [{"player": "Rio Ray", "goals": 1}])
+    ask(computed, "Rio away goals", chosen={"Rio": "x4"}, run_sql=lambda sql, timeout_ms: [{"player": "Rio Ray", "goals": 1}])
     assert sent_players(ask, answer.COMPUTE) == {"Rio": ["Rio Ray (Ajax)"]}
 
 

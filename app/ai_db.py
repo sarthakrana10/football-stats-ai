@@ -1,4 +1,6 @@
+import math
 import os
+import time
 
 import psycopg
 from psycopg import sql
@@ -23,13 +25,15 @@ def run(conn, query, schema="public", timeout_ms=TIMEOUT_MS, row_limit=ROW_LIMIT
         return conn.execute(wrapped, (row_limit,)).fetchall()
 
 
-def query(text):
+def query(text, timeout_ms=TIMEOUT_MS):
+    started = time.monotonic()
     try:
-        conn = psycopg.connect(os.environ["AI_DATABASE_URL"], prepare_threshold=None, row_factory=dict_row)
+        conn = psycopg.connect(os.environ["AI_DATABASE_URL"], prepare_threshold=None, row_factory=dict_row, connect_timeout=math.ceil(timeout_ms / 1000))
     except psycopg.Error:
         raise ConnectionError("Could not connect to the AI database") from None
     with conn:
-        return run(conn, text)
+        connecting = round(1000 * (time.monotonic() - started))
+        return run(conn, text, timeout_ms=max(timeout_ms - connecting, 1))
 
 
 def create_role(conn, password):

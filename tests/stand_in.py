@@ -45,4 +45,6 @@ class StandInAI:
         if system == answer.COMPUTE:
             tries = request.get("computed") or [{"sql": "select 1 where false", "headline": "Nothing"}]
             return reply(json.dumps(tries[min(len([s for s, _ in self.sent if s == answer.COMPUTE]), len(tries)) - 1]))
-        return reply(json.dumps({k: v for k, v in request.items() if k != "computed"}))
+        if system == answer.FIX:
+            return reply(json.dumps({"headline": request.get("repair", "")}))
+        return reply(json.dumps({k: v for k, v in request.items() if k not in ("computed", "repair")}))

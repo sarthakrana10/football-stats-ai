@@ -2,27 +2,34 @@ import hashlib
 import json
 import math
 import os
+import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
+import anthropic
 import psycopg
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from app import ai_db, db
+from app import ai_db, db, rules
 from app.db import DETAILED_FROM_SEASON
 from app.sync import COMPETITIONS
 from app.answer import (
-    COMPUTE, FIND, MODEL, PROMPT_VERSION, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, another_way,
+    COMPUTE, FIND, FIX, MODEL, NO_PENALTIES, OUT_OF_TIME, PROMPT_VERSION, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, another_way,
     build_answer, chosen_picks, computed_answer, interpret,
 )
 
 MAX_QUESTION = 300
 MAX_PREVIOUS_SQL = 2000
+QUESTION_SECONDS = 20
+CALL_SECONDS = 15
+SQL_SECONDS = 10
+RETRY_WAIT = 0.5
 SYNC_MAX_AGE = timedelta(hours=3)
 DATABASE_LIMIT_BYTES = 500 * 1024 * 1024
 
@@ -61,17 +68,54 @@ def get_run_sql():
     return ai_db.query
 
 
+def clock():
+    return time.monotonic()
+
+
+def arrived():
+    return clock()
+
+
+class OutOfTime(Exception):
+    pass
+
+
 class RecordingAI:
-    def __init__(self, client):
+    def __init__(self, client, arrived_at=None, conn=None):
         self.client = client
+        self.conn = conn
+        self.deadline = (clock() if arrived_at is None else arrived_at) + QUESTION_SECONDS
         self.messages = self
         self.calls = []
         self.step = None
 
+    def left(self):
+        seconds = self.deadline - clock()
+        if seconds <= 0:
+            raise OutOfTime("No time left")
+        return seconds
+
+    def call(self, **kwargs):
+        seconds = min(CALL_SECONDS, self.left())
+        # The library's timeout restarts with every byte it gets, so the wait is limited here too.
+        pool = ThreadPoolExecutor(1)
+        try:
+            return pool.submit(self.client.messages.create, timeout=seconds, **kwargs).result(seconds)
+        except (TimeoutError, anthropic.APITimeoutError):
+            raise OutOfTime(f"The AI call took over {seconds:.1f} seconds") from None
+        finally:
+            pool.shutdown(wait=False)
+
     def create(self, **kwargs):
-        self.step = {FIND: "find", COMPUTE: "compute"}.get(kwargs["system"][0]["text"], "pick")
+        self.step = {FIND: "find", COMPUTE: "compute", FIX: "repair"}.get(kwargs["system"][0]["text"], "pick")
         started = datetime.now(timezone.utc)
-        response = self.client.messages.create(**kwargs)
+        try:
+            response = self.call(**kwargs)
+        except anthropic.APIError as e:
+            if isinstance(e, anthropic.APIStatusError) and e.status_code < 500 and e.status_code not in (408, 409, 429):
+                raise
+            time.sleep(RETRY_WAIT)
+            response = self.call(**kwargs)
         usage = response.usage
         tokens = {
             "input": usage.input_tokens,
@@ -88,6 +132,8 @@ class RecordingAI:
             "cost_usd": round(sum(v * USD_PER_MILLION_TOKENS[k] for k, v in tokens.items()) / 1e6, 6),
             "ms": ms_since(started),
         })
+        if self.conn:
+            limit_statements(self.conn, max(self.deadline - clock(), 0.001))
         return response
 
 
@@ -184,7 +230,7 @@ def names(response: Response, conn=Depends(get_conn)):
 
 
 @app.post("/api/ask")
-def ask(body: Ask, http: Request, conn=Depends(get_conn), client=Depends(get_client), run_sql=Depends(get_run_sql)):
+def ask(body: Ask, http: Request, arrived_at=Depends(arrived), conn=Depends(get_conn), client=Depends(get_client), run_sql=Depends(get_run_sql)):
     if len(body.question) > MAX_QUESTION:
         return {"message": f"That question is too long. Please keep it to {MAX_QUESTION} characters or fewer."}
     with conn.transaction():
@@ -192,16 +238,21 @@ def ask(body: Ask, http: Request, conn=Depends(get_conn), client=Depends(get_cli
     if limited:
         return {"message": limit_message(*limited)}
     started = datetime.now(timezone.utc)
-    ai = RecordingAI(client)
+    ai = RecordingAI(client, arrived_at, conn)
     state = {"step": None, "request": None, "sql": []}
     try:
         with conn.transaction():
             answer = respond(body, conn, ai, state, run_sql)
+    except (OutOfTime, psycopg.errors.QueryCanceled) as e:
+        answer = {"message": OUT_OF_TIME, **({"answer_type": "computed"} if state["step"] == "compute" else {})}
+        step = "answer" if state["step"] == "answer" else ai.step
+        answer["question_id"] = log_question(conn, body, ai, started, "couldn't verify", step, state["request"], answer, error=repr(e), sql=state["sql"])
+        return answer
     except Exception as e:
         log_question(conn, body, ai, started, "errored", state["step"] or ai.step, state["request"], error=repr(e), sql=state["sql"])
         raise
     status = answer_status(state["request"], answer)
-    step = "compute" if status == "couldn't verify" else None
+    step = ai.step if status == "couldn't verify" else None
     answer["question_id"] = log_question(conn, body, ai, started, status, step, state["request"], answer, sql=state["sql"])
     return answer
 
@@ -347,10 +398,25 @@ def clear_flag(question_id: int, conn=Depends(get_conn)):
 app.include_router(admin_api)
 
 
+def limit_statements(conn, seconds):
+    conn.execute("select set_config('statement_timeout', %s, true)", (str(math.ceil(1000 * seconds)),))
+
+
 def respond(body, conn, ai, state, run_sql):
+    def timed(sql):
+        try:
+            return run_sql(sql, math.ceil(1000 * min(SQL_SECONDS, ai.left())))
+        except (psycopg.errors.QueryCanceled, ConnectionError):
+            ai.left()
+            raise
+
+    limit_statements(conn, ai.left())
     previous = body.previous
     if previous and len(previous.model_dump_json()) > MAX_QUESTION:
         previous = None
+    if rules.asks_penalties(body.question):
+        state["request"] = AnswerRequest(query="none", **dict.fromkeys(("player", "team", "opponent", "stat", "games", "competition", "limit")))
+        return {"message": NO_PENALTIES}
     request = state["request"] = body.request or interpret(conn, body.question, ai, previous, body.chosen)
     state["step"] = "answer"
     if not body.request and another_way(conn, request, body.question):
@@ -364,7 +430,7 @@ def respond(body, conn, ai, state, run_sql):
             follow_up["question"] = body.previous_question
             if body.previous_sql and len(body.previous_sql) <= MAX_PREVIOUS_SQL:
                 follow_up["sql"] = body.previous_sql
-        answer = computed_answer(conn, body.question, ai, lambda sql: state["sql"].append(sql) or run_sql(sql), run_sql, follow_up, request._found)
+        answer = computed_answer(conn, body.question, ai, lambda sql: state["sql"].append(sql) or timed(sql), timed, follow_up, request._found)
     else:
         picks = {**chosen_picks(conn, request, body.chosen), **(body.picks or {})}
         answer = build_answer(conn, request, picks, body.question)

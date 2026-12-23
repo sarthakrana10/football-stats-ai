@@ -37,7 +37,7 @@ def split_note(text):
         return text, ""
     if m[1].startswith("only"):
         return text[:m.start()], f"Only {m[1][5:]}."
-    parts = ", ".join(re.sub(r"^(\S+) (.+)$", lambda p: f"{'not available' if p[1] == 'n/a' else p[1]} in {the(p[2])}", part) for part in m[1].split(", "))
+    parts = ", ".join(re.sub(r"^(\d+ goals? and \d+ assists?|\S+) (.+)$", lambda p: f"{'not available' if p[1] == 'n/a' else re.sub(r'\b0 (?=[a-z])', 'no ', p[1])} in {the(p[2])}", part) for part in m[1].split(", "))
     return text[:m.start()], parts[0].upper() + parts[1:] + "."
 
 
@@ -96,12 +96,14 @@ def team_form_card(request, result, question):
 def team_season_card(request, result, question):
     name, rest = result["headline"].split(": ", 1)
     record, goals, sheets = rest.rsplit(", ", 2)
+    sheets, within, where = sheets.partition(" in ")
+    season = f"this season{within}{where}"
     made = {"tab": f"{name}, season", "chips": ["And in their last 5 games?"]}
     if re.search(r"clean[- ]sheet", question, re.I):
         number, unit = sheets.split(" ", 1)
-        return {**made, "number": int(number), "unit": unit, "say": natural(f"{name} have kept {sheets} this season"), "line": natural(f"{record[0].upper()}{record[1:]}")}
+        return {**made, "number": int(number), "unit": unit, "say": natural(f"{name} have kept {sheets} {season}"), "line": natural(f"{record[0].upper()}{record[1:]}")}
     won = result["proof"][-1]["won"]
-    return {**made, "number": won, "unit": "win" if won == 1 else "wins", "say": natural(f"{name} have {record} this season"), "line": natural(f"{goals}, {sheets}")}
+    return {**made, "number": won, "unit": "win" if won == 1 else "wins", "say": natural(f"{name} have {record} {season}"), "line": natural(f"{goals}, {sheets}")}
 
 
 def names_list(names):
