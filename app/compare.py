@@ -202,7 +202,7 @@ def right_rows(cases, tries=3):
     def rows(sql):
         for left in reversed(range(tries)):
             try:
-                return ai_db.query(sql)
+                return ai_db.query(sql, timeout_ms=60_000)  # a slow right answer is still right
             except (ConnectionError, psycopg.OperationalError):
                 if not left:
                     raise
