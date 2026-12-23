@@ -56,18 +56,24 @@ VERIFIED = {
     "biggest_results": ("Biggest results", ("team", "stat", "competition", "limit", "season", "venue")),
     "team_streak": ("Team streak", ("team", "stat", "competition", "season")),
     "team_comparison": ("Team comparison", ("team", "opponent", "competition", "season", "venue")),
+    "player_by_season": ("Player season by season", ("player", "stat", "competition", "season")),
+    "rate_ranking": ("Rate ranking", ("stat", "competition", "limit", "season")),
+    "big_games": ("Big games", ("player", "stat", "at_least", "competition", "season")),
+    "favourite_opponents": ("Favourite opponents", ("player", "stat", "competition", "season")),
 }
 PLAYER_STATS = ("goals", "assists", "goals_and_assists", *DETAILED_STATS)
 TEAM_STATS = tuple(db.TEAM_COUNTS)
 STATS = {
     "player_recent_form": PLAYER_STATS, "player_season_stat": PLAYER_STATS, "top_players": ("goals", "assists"), "player_comparison": ("goals", "assists", "goals_and_assists"),
     "team_ranking": TEAM_STATS, "team_by_season": TEAM_STATS, "biggest_results": ("wins", "losses", "goals"), "team_streak": ("wins", "unbeaten", "losses", "clean_sheets"),
+    "player_by_season": PLAYER_STATS, "rate_ranking": (*(f"{c}_per90" for c in db.PER90), *db.RATIOS), "big_games": PLAYER_STATS, "favourite_opponents": PLAYER_STATS,
 }
 # The blanks a search can't do without. If one is empty, the question gets a Computed Answer.
 NEEDED = {
     "team_ranking": ("stat",), "team_by_season": ("team",), "biggest_results": ("stat",), "team_streak": ("team", "stat"), "team_comparison": ("team", "opponent"),
+    "player_by_season": ("player",), "rate_ranking": ("stat", "competition"), "big_games": ("player", "at_least"), "favourite_opponents": ("player",),
 }
-BY_SEASON = ("team_by_season",)
+BY_SEASON = ("team_by_season", "player_by_season")
 NAMES = ("player", "team", "opponent", "against")
 
 
@@ -85,6 +91,7 @@ class Request(BaseModel):
     season: Literal["this", "last", "before last", "every"] | int | None = None
     venue: Literal["home", "away"] | None = None
     against: str | None = None
+    at_least: int | None = None
     rephrasings: list[str] | None = Field(None, exclude=True)
     _named: dict = PrivateAttr(default_factory=dict)
     _seasons: list | None = PrivateAttr(None)
@@ -124,7 +131,7 @@ player_recent_form: one player's goals, assists, or goals and assists over his l
 - games: N. If the question gives no number, use 5.
 - competition, venue and against.
 
-player_season_stat: one player's goals, assists, or goals and assists in a season or in every season, such as "How many goals has Haaland scored this season?", "Salah's away goals last season" or "How many goals does Haaland have against Chelsea?".
+player_season_stat: one player's goals, assists, or goals and assists in a season, or added up over every season, such as "How many goals has Haaland scored this season?", "Salah's away goals last season" or "How many goals does Haaland have against Chelsea?".
 - player: the player's name exactly as written in the question.
 - stat: "goals", "assists" or, if the question asks for both, "goals_and_assists". If the question names no stat, use "goals". For minutes played use "minutes", for xG or expected goals "xg", for xA or expected assists "xa", for chances created or key passes "chances_created", for shots "shots" and for shots on target "shots_on_target".
 - competition, season, venue and against.
@@ -186,7 +193,29 @@ team_comparison: two teams' seasons side by side, such as "Compare Arsenal and C
 - opponent: the second team's name exactly as written in the question.
 - competition, season and venue.
 
-If no Verified query fits, the question asks for something a query's blanks can't express (such as "against top 6 teams", "since January", "since 2023/24", "from 2023 to 2025", "last 3 seasons", this season compared with last, next season, a month, a date, "in games he started", a player's stats for one club, or a season on a query that takes none), its stat is not one a query lists word for word (big chances, cards, tackles and fouls are not listed, and big chances are not chances), it counts games rather than a stat ("In how many games has he scored?"), or the question names more than two players, the query is "none" with every blank null. "rephrasings" is null too: a question match records could answer, such as "Haaland's goals in games he started" or "Which team has the most points away from home?", is never an opinion, even when no Verified query fits it.
+player_by_season: one player's stat with a number for each season, such as "Salah's goals each season" or "Is Saka getting more assists every year?".
+- player: the player's name exactly as written in the question.
+- stat: as for player_season_stat. If the question names no stat, use "goals_and_assists".
+- season: "every".
+- competition.
+
+rate_ranking: the players ranked by a rate in one competition, best first, such as "Best goals per 90 in Serie A" or "Best finisher in the Premier League". If the question names no competition, one team or a minimum of its own, the query is "none".
+- stat: the rate, such as "goals_per90" for goals per 90 or per 90 minutes.
+- limit: how many players. If the question gives no number, use 10.
+- competition and season.
+
+big_games: how many games one player had with at least N of a stat, such as "How many hat-tricks has Kane scored?" or "In how many games has Salah scored?". For games in a row, or with exactly N or fewer than N, the query is "none".
+- player: the player's name exactly as written in the question.
+- stat: as for player_season_stat.
+- at_least: N. A hat-trick is 3 goals, a brace is 2, and a game he scored in is 1.
+- competition and season.
+
+favourite_opponents: the teams one player has the most of a stat against, such as "Who does Haaland score against most?".
+- player: the player's name exactly as written in the question.
+- stat: as for player_season_stat.
+- competition and season.
+
+If no Verified query fits, the question asks for something a query's blanks can't express (such as "against top 6 teams", "since January", "since 2023/24", "from 2023 to 2025", "last 3 seasons", this season compared with last, next season, a month, a date, "in games he started", a player's stats for one club, or a season on a query that takes none), its stat is not one a query lists word for word (big chances, cards, tackles and fouls are not listed, and big chances are not chances), or the question names more than two players, the query is "none" with every blank null. "rephrasings" is null too: a question match records could answer, such as "Haaland's goals in games he started" or "Which team has the most points away from home?", is never an opinion, even when no Verified query fits it.
 
 These everyday words mean a stat, so a question that uses one is never an opinion: {json.dumps(rules.GLOSSARY)}. If no Verified query has that stat, the query is "none" and "rephrasings" is null.
 
@@ -595,7 +624,7 @@ def player_label(player):
     return f'{player["name"]} ({player["club"]})'
 
 
-DEFAULT_STAT = {"player_recent_form": "goals_and_assists", "player_comparison": "goals_and_assists", "team_by_season": "wins"}
+DEFAULT_STAT = {"player_recent_form": "goals_and_assists", "player_comparison": "goals_and_assists", "team_by_season": "wins", "player_by_season": "goals_and_assists", "big_games": "goals", "favourite_opponents": "goals"}
 DEFAULT_LIMIT = {"biggest_results": 5}
 TEAM_QUERIES = ("team_recent_form", "team_season_record", "head_to_head")
 
@@ -611,11 +640,15 @@ LEAST = r"\b(?:fewest|(?<!at )least|lowest|smallest|narrowest|shortest)\b"
 FROM_THE_OTHER_END = {
     "team_ranking": rf"{LEAST}|\b(?:worst|weakest|bottom)\b", "biggest_results": LEAST,
     "team_streak": rf"{LEAST}|\b(?:current(?! season)|currently|right now|now|at the moment|still|ongoing)\b",
+    "rate_ranking": rf"{LEAST}|\b(?:worst|weakest|bottom)\b|\b(?:at least|min|minimum|more than|over|under) \w+",
+    "big_games": r"\b(?:exactly|fewer|less|without|fail(?:ed|s)?|never|only (?:one|two|\d)|no (?:goals|assists)|in a row|consecutive|straight)\b|n[’']t\b",
+    "favourite_opponents": rf"{LEAST}|\b(?:worst|never)\b|n[’']t\b",
 }
+HAT_TRICK = re.compile(r"\bhat[- ]?tricks?\b", re.I)
 
 
 def from_the_other_end(request, question):
-    """Whether the question wants the fewest of something the search ranks by the most, or the run a team is on now and not its longest."""
+    """Whether the question wants the opposite of what the search finds: the fewest and not the most, or the run a team is on now and not its longest."""
     pattern = r"\b(?:most|highest|worst|weakest|leakiest)\b" if (request.query, request.stat) == ("team_ranking", "goals_conceded") else FROM_THE_OTHER_END.get(request.query)
     # A match belongs to both teams, so it is home or away only for one of them.
     both_teams = request.query == "biggest_results" and request.stat == "goals" and request.venue and not request.team
@@ -634,10 +667,14 @@ def another_way(conn, request, question):
     if request.query == "none":
         return False
     blanks = VERIFIED[request.query][1]
+    if HAT_TRICK.search(question) and (request.query, request.at_least) != ("big_games", 3):
+        return True
+    if request.query == "rate_ranking" and request.season == "every":
+        return True
     if request.query in NEEDED and (request.games or not all(getattr(request, blank) for blank in NEEDED[request.query]) or from_the_other_end(request, question)):
         return True
     # A condition the query has no blank for would be dropped without a word.
-    if any(getattr(request, blank) not in (None, "this") for blank in (*NAMES, "season", "venue") if blank not in blanks):
+    if any(getattr(request, blank) not in (None, "this") for blank in (*NAMES, "season", "venue", "at_least") if blank not in blanks):
         return True
     if rules.part_of_seasons(question) or AGAINST_A_GROUP.search(question) or request.against and all(map(names.is_ordinary, names.word_list(request.against))):
         return True
@@ -708,7 +745,7 @@ def fill_seasons(request, question, current):
     elif request.query in BY_SEASON:
         season = "every"
     elif season is None:
-        season = "every" if request.against else current
+        season = "every" if request.against or request.query == "favourite_opponents" else current
     if season is not None:
         request._seasons = list(covered) if season == "every" else [min(max(season, covered[0]), current)]
     seasons = set(request._seasons or covered)
@@ -757,6 +794,8 @@ def read_as(request):
             parts.append(" to ".join(season_name(s) for s in dict.fromkeys((value[0], value[-1]))))
         elif blank == "venue":
             parts.append(f"{value} only")
+        elif blank == "at_least":
+            parts.append(f"{value} or more in a game")
         else:
             parts.append(f"top {value}")
     return f"{label}: {', '.join(parts)}"
@@ -802,6 +841,12 @@ def summary_text(request, rows):
         return f"From {rows[-1]['date']} to {first['date']}."
     if request.query == "team_comparison":
         return " ".join(f"{name} won {r['won']} of {r['played']}." for name, r in {r["team"]: r for r in rows}.items())
+    if request.query == "rate_ranking":
+        return f"{names_list([r['player'] for r in rows if r['rank'] == 1])}: {first[rules.stat_name(request.stat)]} {rules.stat_name(request.stat)}."
+    if request.query == "big_games":
+        return f"Latest: against {first['opponent']} on {first['date']}."
+    if request.query == "favourite_opponents":
+        return f"{first['games']} {'game' if first['games'] == 1 else 'games'} against {first['opponent']}."
     totals = {r["player"]: r for r in rows}
     if len(totals) != 2:
         return None
@@ -1302,8 +1347,115 @@ def competition_table(conn, request):
     }
 
 
+def game_value(r, stat):
+    """A player's stat in one game, or None if the data doesn't have it."""
+    return detailed_value(r, DETAILED_STATS[stat][0]) if stat in DETAILED_STATS else sum(counts([r], stat.split("_and_")).values())
+
+
+def stat_columns(rows, stat):
+    """A player's stat added up over the games that have it, with goals and assists as two counts."""
+    if stat not in DETAILED_STATS:
+        return counts(rows, stat.split("_and_"))
+    known = [v for r in rows if (v := game_value(r, stat)) is not None]
+    return {rules.stat_name(stat): number(sum(known)) if known else "n/a", "games counted": len(known)}
+
+
+def unavailable(request, player):
+    return {"message": f"{whose(player['name'])} {rules.stat_name(request.stat)} {"isn't" if request.stat in ("xg", "xa") else "aren't"} available{request._scope}."}
+
+
+def player_by_season(conn, request):
+    player, current = request._named["player"], db.current_season(conn)
+    rows = db.appearances(conn, player["id"], request.only())
+    if not rows:
+        return nothing(request, current, f"{player['name']} has no appearances")
+    if all(game_value(r, request.stat) is None for r in rows):
+        return unavailable(request, player)
+    played = {season: {"games": len(found), **stat_columns(found, request.stat)} for season, found in split(request, rows)[1].items()}
+    columns = next(iter(played.values()))
+    proof = season_lines(request, played, columns, lambda season: f'https://www.espn.com/soccer/player/_/id/{player["id"]}')
+
+    def text(r):
+        if r["games"] == "n/a":
+            return f"{r['season']} n/a"
+        partly = f" from {r['games counted']} of {r['games']} games" if 0 < r.get("games counted", 0) < r["games"] else ""
+        return f"{r['season']} " + " and ".join(str(r[c]) for c in columns if not c.startswith("games")) + partly
+
+    word = rules.stat_name(request.stat)
+    return {"headline": f"{player_label(player)}: {word}{request._scope}: " + ", ".join(map(text, proof)), "proof": proof, "season": season_range(request._seasons, current)}
+
+
+def rate_ranking(conn, request):
+    word, season = rules.stat_name(request.stat), request._seasons[0]
+    if season < rules.COVERAGE[request.stat]:
+        return {"message": rules.stats_note([request.stat], rules.COVERAGE[request.stat])}
+    current = db.current_season(conn)
+    top, bottom, (counted, per_match) = db.rate_parts(request.stat)
+    rows = db.rate_ranking(conn, request.stat, request.limit, request.competition, season)
+    if not rows:
+        return nothing(request, current, f"No player has played enough to be ranked by {word}")
+    proof = [{
+        "rank": r["pos"], "player": r["player"], "club": r["team"], rules.stat_name(top).replace("+", "and"): number(r["top"]), rules.stat_name(bottom): number(r["bottom"]),
+        word: number(r["rate"]), "url": f'https://www.espn.com/soccer/player/_/id/{r["player_id"]}',
+    } for r in rows]
+    leaders = names_list([r["player"] for r in proof if r["rank"] == 1])
+    return {
+        "headline": f"Best {word}{request._scope}: {leaders} with {proof[0][word]}", "proof": proof, "season": season_range(request._seasons, current),
+        "cutoff_note": f"Only players with at least {per_match} {rules.stat_name(counted)} for each match their club has played in the competition.",
+        "names": {r["player"]: r["player_id"] for r in rows[:1]},
+    }
+
+
+def big_games(conn, request):
+    player, current, stat, least = request._named["player"], db.current_season(conn), request.stat, request.at_least
+    rows = db.appearances(conn, player["id"], request.only())
+    if not rows:
+        return nothing(request, current, f"{player['name']} has no appearances")
+    known = [r for r in rows if game_value(r, stat) is not None]
+    if not known:
+        return unavailable(request, player)
+    big = [r for r in known if game_value(r, stat) >= least]
+    what = plural(len(big), "hat-trick") if (stat, least) == ("goals", 3) else f"{plural(len(big), 'game')} with {least} or more {rules.stat_name(stat)}"
+    out_of = f"from {len(known)} of {len(rows)} games" if len(known) < len(rows) else f"in {plural(len(rows), 'game')}"
+    proof = (season_detailed if stat in DETAILED_STATS else season_counts)(request, player["name"], big)[1]
+    if len(request._seasons) > 1:
+        proof = [{"season": season_name(r["season"]), **p} for r, p in zip(big, proof)]
+    return {"headline": f"{player_label(player)}: {what} {out_of}{request._scope}", "proof": proof, "season": season_range(request._seasons, current)}
+
+
+OPPONENTS = 10
+
+
+def favourite_opponents(conn, request):
+    player, current, stat = request._named["player"], db.current_season(conn), request.stat
+    rows = db.appearances(conn, player["id"], request.only())
+    if not rows:
+        return nothing(request, current, f"{player['name']} has no appearances")
+    known = [r for r in rows if game_value(r, stat) is not None]
+    if not known:
+        return unavailable(request, player)
+    faced = {}
+    for r in known:
+        faced.setdefault(r["opponent_id"], []).append(r)
+    totals = {team: total for team, games in faced.items() if (total := sum(game_value(r, stat) for r in games))}
+    if not totals:
+        return nothing(request, current, f"{player['name']} has no {rules.stat_name(stat)}")
+    ranks = {team: 1 + sum(other > total for other in totals.values()) for team, total in totals.items()}
+    proof = [{
+        "rank": ranks[team], "opponent": faced[team][0]["opponent"], "games": len(faced[team]),
+        **{k: v for k, v in stat_columns(faced[team], stat).items() if k != "games counted"}, "url": results_url(team, current),
+    } for team in sorted(totals, key=lambda team: (ranks[team], faced[team][0]["opponent"])) if ranks[team] <= OPPONENTS]
+    first = names_list([r["opponent"] for r in proof if r["rank"] == 1])
+    partly = f" from {len(known)} of {len(rows)} games" if len(known) < len(rows) else ""
+    return {
+        "headline": f"{player_label(player)}: most {rules.stat_name(stat)}{request._scope}: {number(max(totals.values()))} against {first}{partly}",
+        "proof": proof, "season": season_range(request._seasons, current),
+    }
+
+
 SEARCHES = {
     "team_ranking": team_ranking, "team_by_season": team_by_season, "biggest_results": biggest_results, "team_streak": team_streak, "team_comparison": team_comparison,
+    "player_by_season": player_by_season, "rate_ranking": rate_ranking, "big_games": big_games, "favourite_opponents": favourite_opponents,
 }
 
 

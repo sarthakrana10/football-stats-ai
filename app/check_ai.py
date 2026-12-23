@@ -2,7 +2,7 @@ import sys
 
 from app import answer, db
 
-BLANK = {"player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None, "season": None, "venue": None, "against": None}
+BLANK = {"player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None, "season": None, "venue": None, "against": None, "at_least": None}
 
 
 def req(query, **fields):
@@ -58,6 +58,11 @@ CASES = [
     ("Manchester City's longest unbeaten run this season", req("team_streak", team="Manchester City", stat="unbeaten", season="this")),
     ("Compare Manchester City and Arsenal this season", req("team_comparison", team="Manchester City", opponent="Arsenal", season="this")),
     ("Manchester City vs Arsenal", req("head_to_head", team="Manchester City", opponent="Arsenal", games=5)),
+    ("Erling Haaland's goals each season", req("player_by_season", player="Erling Haaland", stat="goals", season="every")),
+    ("Best goals per 90 in the Premier League", req("rate_ranking", stat="goals_per90", competition="eng.1", limit=10)),
+    ("How many hat-tricks has Erling Haaland scored this season?", req("big_games", player="Erling Haaland", stat="goals", at_least=3, season="this")),
+    ("In how many games has Erling Haaland scored this season?", req("big_games", player="Erling Haaland", stat="goals", at_least=1, season="this")),
+    ("Who does Erling Haaland score against most?", req("favourite_opponents", player="Erling Haaland", stat="goals")),
     ("Who will win the league?", req("none")),
 ]
 

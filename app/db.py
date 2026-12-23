@@ -476,7 +476,7 @@ def appearances(conn, player_id, only, n=None):
     return conn.execute(
         f"""select m.id as match_id, m.competition, m.season, m.kickoff,
                   (m.home_team_id = a.team_id) as at_home,
-                  opp.name as opponent,
+                  opp.id as opponent_id, opp.name as opponent,
                   case when m.home_team_id = a.team_id then m.home_score else m.away_score end as goals_for,
                   case when m.home_team_id = a.team_id then m.away_score else m.home_score end as goals_against,
                   a.stats, d.stats as detailed
@@ -507,6 +507,28 @@ def top_players(conn, stat_key, n, team_id, only):
            where pos <= %(n)s and total > 0
            order by total desc, name""",
         {"key": stat_key, "team": team_id, "n": n, **only},
+    ).fetchall()
+
+
+def rate_parts(stat):
+    """What a rate divides, what it divides by, and what a Qualified player needs: a stat and how much of it for each match."""
+    top, bottom = RATIOS[stat][:2] if stat in RATIOS else (PER90[stat.removesuffix("_per90")], "minutes")
+    return top, bottom, next((need for need in QUALIFIED.values() if need[0] == bottom), QUALIFIED["qualified_minutes"])
+
+
+def rate_ranking(conn, stat, n, competition, season):
+    """The Qualified players with the best rate."""
+    top, bottom, need = rate_parts(stat)
+    flag = next(flag for flag, needs in QUALIFIED.items() if needs == need)
+    return conn.execute(
+        f"""select * from (
+               select player_id, player, team, ({top})::float as top, {bottom}::float as bottom, {stat}::float as rate, rank() over (order by {stat} desc)::int as pos
+               from player_seasons_ai
+               where competition = %s and season = %s and {flag} and {stat} is not null
+           ) ranked
+           where pos <= %s
+           order by pos, player""",
+        (competition, season, n),
     ).fetchall()
 
 

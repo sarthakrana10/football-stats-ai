@@ -2,7 +2,7 @@
 import pytest
 
 from app import db
-from tests.test_blanks import AJAX, PSV, UTD, ask, computed, play, q  # noqa: F401
+from tests.test_blanks import AJAX, PSV, UTD, ask, computed, play, q  # noqa: F401, F811
 
 RANKING = q("team_ranking", stat="goals", competition="esp.1", limit=10)
 BIGGEST = q("biggest_results", team="PSV", stat="wins", limit=5)

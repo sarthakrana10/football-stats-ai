@@ -51,6 +51,14 @@ def card(request, result, question=""):
     return CARDS[request.query](request, result, question)
 
 
+def player_strip(proof, stat):
+    column = {"xg": "expected goals", "xa": "expected assists"}.get(stat, STAT_WORDS.get(stat, stat))
+    values = [r["goals"] + r["assists"] if stat == "goals_and_assists" else r[column] for r in proof]
+    return [
+        {"value": "–" if v == "n/a" else v, "name": r["opponent"][:-4], "note": r["score"] + (", not available" if v == "n/a" else ""), "hit": v not in (0, "n/a")} for v, r in zip(values, proof)
+    ][::-1]
+
+
 def player_card(request, result, question):
     name, rest = re.match(r"(.*?) \([^()]*\): (.*)", result["headline"]).groups()
     rest, note = split_note(re.sub(r"^1 (shot|minute|chance)s\b", r"1 \1", rest))
@@ -75,11 +83,7 @@ def player_card(request, result, question):
         number, made["unit"] = re.match(r"([\d.]+) (.+?) (?:from|in|this|at|away|against)\b", rest).groups()
         made["number"] = float(number) if "." in number else int(number)
     if recent and len(proof) <= STRIP_GAMES:
-        column = {"xg": "expected goals", "xa": "expected assists"}.get(stat, STAT_WORDS.get(stat, stat))
-        values = [sum(r[s] for s in stats) if len(stats) == 2 else r[column] for r in proof]
-        made["strip"] = [
-            {"value": "–" if v == "n/a" else v, "name": r["opponent"][:-4], "note": r["score"] + (", not available" if v == "n/a" else ""), "hit": v not in (0, "n/a")} for v, r in zip(values, proof)
-        ][::-1]
+        made["strip"] = player_strip(proof, stat)
     return made
 
 
@@ -208,16 +212,62 @@ def team_ranking_card(request, result, question):
 
 def by_season_card(request, result, question):
     rows, word = result["proof"], stat_name(request.stat)
-    name = request._named["team"]["name"]
-    values = [r[word] for r in rows]
-    best = max(v for v in values if v != "n/a")
-    top = names_list([r["season"] for r, v in zip(rows, values) if v == best])
+    player, name = request.query == "player_by_season", request._named["player" if request.query == "player_by_season" else "team"]["name"]
+    value = lambda r: r[word] if word in r else "n/a" if r["goals"] == "n/a" else r["goals"] + r["assists"]
+    best = max(v for v in map(value, rows) if v != "n/a")
+    top = names_list([r["season"] for r in rows if value(r) == best])
     where = request._scope.replace(" in the last five seasons", "")
+
+    def note(r):
+        if value(r) == "n/a":
+            return "not available"
+        counted = r.get("games counted", r["games"])
+        return count(r["games"], "game") if counted == r["games"] else f"{counted} of {r['games']} games"
+
     return {
-        "tab": f"{name}, by season",
-        "say": f"{whose(name)} most {word} in a season{where}: {best}, in {top}." if best else f"{name} have no {word}{request._scope}.",
-        "strip": [{"value": "–" if v == "n/a" else v, "name": r["season"], "note": "not available" if v == "n/a" else count(r["games"], "game"), "hit": v == best > 0} for r, v in zip(rows, values)],
-        "chips": ["And clean sheets?" if request.stat != "clean_sheets" else "And goals?", f"{name} last 5 games"],
+        "tab": f"{surname(name) if player else name}, by season",
+        "say": f"{whose(name)} most {word} in a season{where}: {best}, in {top}." if best else f"{name} {'has' if player else 'have'} no {word}{request._scope}.",
+        "strip": [{"value": "–" if value(r) == "n/a" else value(r), "name": r["season"], "note": note(r), "hit": value(r) == best > 0} for r in rows],
+        "chips": [("And assists?" if request.stat == "goals" else "And goals?") if player else "And clean sheets?" if request.stat != "clean_sheets" else "And goals?", f"{name} last 5 games"],
+    }
+
+
+def rate_card(request, result, question):
+    rows, word = result["proof"], stat_name(request.stat)
+    percent, unit = "%" if word.endswith(" %") else "", word.removesuffix(" %")
+    leaders, best = [r["player"] for r in rows if r["rank"] == 1], rows[0][word]
+    who = names_list(leaders) if len(leaders) < 4 else f"{len(leaders)} players"
+    return {
+        "tab": f"Best {unit}", "number": best, "unit": f"{percent} {unit}".strip(),
+        "say": f"{who} {'has' if len(leaders) == 1 else 'have'} the best {unit}{request._scope}, with {best}{percent}.",
+        "line": result["cutoff_note"],
+        "bars": [{"name": r["player"], "value": r[word]} for r in rows],
+        "chips": [f"{leaders[0]} last 5 games"],
+    }
+
+
+def big_games_card(request, result, question):
+    name, rest = re.match(r"(.*?) \([^()]*\): (.*)", result["headline"]).groups()
+    n, unit = rest.split(" ")[:2]
+    made = {
+        "tab": f"{surname(name)} {'hat-tricks' if unit.startswith('hat') else 'big games'}", "number": int(n), "unit": unit,
+        "say": natural(f"{name} has {rest}"), "chips": [f"{name} goals this season", f"{name} last 5 games"],
+    }
+    if len(result["proof"]) <= STRIP_GAMES:
+        made["strip"] = player_strip(result["proof"], request.stat)
+    return made
+
+
+def opponents_card(request, result, question):
+    rows, name, word = result["proof"], request._named["player"]["name"], stat_name(request.stat)
+    value = lambda r: r[word] if word in r else r["goals"] + r["assists"]
+    first, best = [r["opponent"] for r in rows if r["rank"] == 1], value(rows[0])
+    who = names_list(first) if len(first) < 4 else f"{len(first)} clubs"
+    return {
+        "tab": f"{surname(name)}, favourite opponents", "number": best, "unit": word[:-1] if best == 1 and word in ("goals", "assists", "shots", "minutes") else word,
+        "say": f"{name} has the most {word} against {who}{request._scope}, with {best}{' each' if len(first) > 1 else ''}.",
+        "bars": [{"name": r["opponent"], "value": value(r)} for r in rows],
+        "chips": [f"{name} goals against {first[0]}", f"{name} last 5 games"],
     }
 
 
@@ -270,6 +320,7 @@ CARDS = {
     "team_season_record": team_season_card, "top_players": top_card, "competition_table": table_card,
     "head_to_head": meetings_card, "player_comparison": comparison_card, "team_ranking": team_ranking_card, "team_by_season": by_season_card,
     "biggest_results": biggest_card, "team_streak": streak_card, "team_comparison": team_comparison_card,
+    "player_by_season": by_season_card, "rate_ranking": rate_card, "big_games": big_games_card, "favourite_opponents": opponents_card,
 }
 
 

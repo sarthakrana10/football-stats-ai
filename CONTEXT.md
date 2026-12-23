@@ -215,3 +215,16 @@ _Avoid_: Form (that is Team recent form)
 
 **Team comparison**:
 Two teams' records for the same season side by side. Their matches against each other are the Head-to-head, which is also what an unclear "Arsenal vs Chelsea" means.
+
+**Player season by season**:
+One stat of one player with a row for each Covered season. A season without an Appearance is n/a, and so are Detailed stats before 2026/27.
+
+**Rate ranking**:
+The Qualified players of one Tracked competition ranked by a Per 90, a ratio such as goals per shot, or a percentage, for one season. The Answer states the cutoff. Without a competition, the question gets a Computed Answer.
+
+**Big games**:
+The number of games in which one player had at least so many of a stat. A hat-trick is three or more goals in a game.
+_Avoid_: Hauls, multi-goal games
+
+**Favourite opponents**:
+The teams one player has the most of a stat against, whichever team he played for. Every Covered season counts unless the question names one. Teams tied at the cut-off are all included.
