@@ -239,3 +239,31 @@ def test_a_total_for_every_season_is_judged_season_by_season():
     given = {"answer_type": "verified", "headline": "x", "request": req("player_season_stat", player="A", stat="goals", season="every"), "proof": proof}
     assert accuracy.is_correct({"rows": [{"season": 2025, "goals": 3}, {"season": 2026, "goals": 4}]}, given)
     assert not accuracy.is_correct({"rows": [{"season": 2025, "goals": 4}, {"season": 2026, "goals": 3}]}, given)
+
+
+@pytest.mark.parametrize("request_, proof, right, wrong", [
+    (req("player_by_season", player="A", stat="goals"), [{"season": "2024/25", "games": "n/a", "goals": "n/a"}, {"season": "2025/26", "games": 9, "goals": 3}], {"season": 2025, "goals": 3}, {"season": 2025, "goals": 9}),
+    (req("big_games", player="A", stat="goals", at_least=1), [{"goals": 2}, {"goals": 1}], {"games_scored_in": 2}, {"games_scored_in": 3}),
+    (req("big_games", player="A", stat="goals", at_least=2), [], {"games_with_two": 0}, {"games_with_two": 1}),
+])
+def test_the_new_searches_are_judged_by_their_own_numbers(request_, proof, right, wrong):
+    given = {"answer_type": "verified", "headline": "x", "request": request_, "proof": proof}
+    assert accuracy.is_correct({"rows": [right]}, given)
+    assert not accuracy.is_correct({"rows": [wrong]}, given)
+
+
+def test_a_rate_ranking_is_judged_by_the_player_and_the_rate():
+    given = {"answer_type": "verified", "headline": "Best goals per 90: A with 0.8", "request": req("rate_ranking", stat="goals_per90", competition="eng.1"),
+             "proof": [{"rank": 1, "player": "A", "goals": 4, "minutes": 450, "goals per 90": 0.8}, {"rank": 2, "player": "B", "goals": 3, "minutes": 450, "goals per 90": 0.6}]}
+    assert accuracy.is_correct({"rows": [{"player": "A", "goals_per90": 0.8}], "ranked": True}, given)
+    assert not accuracy.is_correct({"rows": [{"player": "A", "goals_per90": 4}], "ranked": True}, given)
+
+
+def test_an_answer_that_followed_a_first_choice_is_marked(ai, capsys):
+    accuracy.main(["--spend", "1", "--sample", "2"])
+    out = capsys.readouterr().out
+    assert "2 of 2 answers followed a first choice, 0 of them wrong" in out
+    ai.picks[SEASON] = {**GOOD_PICK, "stat": "assists"}
+    accuracy.main(["--spend", "1", "--sample", "2"])
+    out = capsys.readouterr().out
+    assert "picked:   Erling Haaland = Erling Haaland (the first choice)" in out and "1 of them wrong" in out

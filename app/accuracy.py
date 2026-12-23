@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import anthropic
 import psycopg
 
-from app import ai_db, answer, db, names
+from app import ai_db, answer, db, names, rules
 from app.accuracy_set import questions
 from app.main import QUESTION_SECONDS, Ask, respond_picking
 from app.rules import season_name
@@ -110,6 +110,12 @@ def totals(request, proof):
         return [{k.replace(" ", "_"): v for k, v in rows[-1].items() if k not in ("competition", "season")}]
     if query == "top_players":
         return [{"player": r["player"], "total": r["total"]} for r in rows]
+    if query in answer.BY_SEASON:
+        return [r for r in rows if r["games"] != "n/a"]
+    if query == "big_games":
+        return [{"games": len(rows)}]
+    if query == "rate_ranking":
+        return [{"player": r["player"], request["stat"]: r[rules.stat_name(request["stat"])]} for r in rows]
     return rows
 
 
@@ -193,13 +199,14 @@ def ask_once(connect, run_sql, ai, case):
             raise
         except Exception as e:
             given = {"message": repr(e)}
+        done = {"case": case, "given": given, "picked": state.get("picked", [])}
         if "headline" not in given:
-            return {"case": case, "verdict": "neither", "given": given, "want": want}
+            return {**done, "verdict": "neither", "want": want}
         for attempt in range(2):
             if want and is_correct(want, given):
-                return {"case": case, "verdict": "correct", "given": given, "want": want}
+                return {**done, "verdict": "correct", "want": want}
             want = expected(conn, case)
-        return {"case": case, "verdict": "wrong" if want else "neither", "given": given, "want": want}
+        return {**done, "verdict": "wrong" if want else "neither", "want": want}
 
 
 def ask(connect, run_sql, ai, case):
@@ -256,9 +263,12 @@ def report(results):
         print(f"\n{r['verdict'].upper()} ({r['case']['answer_type']}): {r['case']['question']}")
         print(f"  got:      {r['given'].get('headline') or r['given'].get('message')}")
         print(f"  expected: {[{k: str(v) for k, v in row.items()} for row in want[:5]] if want else 'no longer in the data'}")
+        if r["picked"]:
+            print(f"  picked:   {'; '.join(r['picked'])} (the first choice)")
         if r["given"].get("sql"):
             print(f"  sql:      {r['given']['sql']}")
-    print()
+    held = [r for r in results if r["picked"]]
+    print(f"\n{len(held)} of {len(results)} answers followed a first choice, {sum(r['verdict'] == 'wrong' for r in held)} of them wrong")
     for answer_type in BAR:
         if s := summarise(results, answer_type):
             print(f"{answer_type}: {s['correct_pct']}% correct, {s['wrong_pct']}% wrong, {s['questions']} questions, bar {'met' if s['bar_met'] else 'missed'}")

@@ -6,7 +6,7 @@ import anthropic
 import httpx
 import pytest
 
-from app import compare
+from app import check_names, compare
 from app.compare import figures
 from tests.test_accuracy import schema  # noqa: F401
 
@@ -44,6 +44,43 @@ def test_a_trial_with_the_stand_in_ai_compares_two_versions(run):
     assert all(re.fullmatch(r"\$0\.000\d\d", cost) for cost in table["AI cost per question"][:2])
     assert [len(details["answers"][v]) for v in ("before", "after")] == [9, 9]
     assert not any(c["question"] in out for c in CASES)
+    assert table["Held for a pick"] == ["0", "0"]
+
+
+def test_questions_held_for_a_pick_are_counted_and_marked(run, tmp_path):
+    case = {"id": "u4", "group": "plain", "question": "How many goals does halland have?", "previous": [], "sql": SQL, "accept": ""}
+    (tmp_path / "unseen.json").write_text(json.dumps([*CASES, case]))
+    code, out, details = run("--trial", "--spend", "1", "--passes", "1")
+    assert code == 0, out
+    table = {line[:24].strip(): line[24:].split() for line in out.splitlines()}
+    assert table["Held for a pick"][1] == "1" and table["Wrong after a first pick"][1] == "0"
+    assert {r["id"]: r["picked_first"] for r in details["answers"]["after"]} == {"u1": [], "u2": [], "u3": [], "u4": ["halland = Erling Haaland"]}
+
+
+def test_a_name_picked_first_stays_picked_in_a_conversation(schema, monkeypatch):  # noqa: F811
+    asked = []
+
+    def respond(body, conn, ai, state, run_sql):
+        asked.append(body)
+        if "halland" in body.question:
+            return {"message": "Who?", "candidates": [{"written": "halland", "at": [[0, 7]], "options": [{"id": "253989", "name": "Erling Haaland"}]}]}
+        return {"headline": "5 goals", "request": {"query": "none"}, "names": {"Erling Haaland": "253989"}}
+
+    monkeypatch.setenv("PGOPTIONS", f"-c search_path={schema}")
+    monkeypatch.setattr(compare.page, "respond", respond)
+    given = compare.ask_case(compare.StandInAI(), {"id": "u5", "previous": ["halland goals"], "question": "And assists?"})
+    assert given["picked_first"] == ["halland = Erling Haaland"]
+    assert asked[1].chosen == {"Erling Haaland": "253989"}
+    assert (asked[2].earlier[0].question, asked[2].known) == ("Erling Haaland goals", {"Erling Haaland": "253989"})
+
+
+def test_misspelled_names_are_scored_without_showing_them(schema, tmp_path, monkeypatch, capsys):  # noqa: F811
+    monkeypatch.setenv("PGOPTIONS", f"-c search_path={schema}")
+    sql = "select sum(goals) from player_matches_ai where player = 'Erling Haaland' and competition = 'eng.1'"
+    path = tmp_path / "names.json"
+    path.write_text(json.dumps([{"id": "m1", "question": "halland goals", "sql": sql}, {"id": "m2", "question": "Top scorers", "sql": sql}]))
+    check_names.main(path)
+    assert capsys.readouterr().out == "The right name was offered for 1 of 2 misspelled names, and came first for 1.\n"
 
 
 def test_the_run_stops_at_the_cap_and_prints_no_comparison(run):
@@ -75,8 +112,8 @@ def test_a_dropped_call_still_counts_towards_the_cap(tmp_path, monkeypatch):
     assert (len(calls), float(ledger.read_text()) > 0.004) == (2, True)
 
 
-def answered(verdict, seconds=1.0, cost=0.001):
-    return {"verdict": verdict, "seconds": seconds, "cost": cost}
+def answered(verdict, seconds=1.0, cost=0.001, picked=()):
+    return {"verdict": verdict, "seconds": seconds, "cost": cost, "picked_first": picked}
 
 
 def test_the_numbers_count_wrong_and_not_answered_separately():
@@ -85,6 +122,11 @@ def test_the_numbers_count_wrong_and_not_answered_separately():
     assert [s[k] for k in ("correct", "partly", "wrong", "not answered")] == [60, 10, 20, 10]
     assert (s["typical"], s["slow"], s["slowest"]) == (5.5, 9, 10)
     assert s["cost"] == pytest.approx(0.001)
+
+
+def test_wrong_answers_after_a_first_pick_are_counted_on_their_own():
+    s = figures([answered("wrong", picked=["x = X"]), answered("wrong"), answered("correct", picked=["x = X"])])
+    assert (s["held"], s["wrong_after_pick"]) == (2, 1)
 
 
 @pytest.mark.parametrize("given, sql, mark", [
