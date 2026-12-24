@@ -14,6 +14,7 @@ LABELS = {"player_id", "player", "team_id", "team", "match_id", "competition", "
 PLAYER, SCOPING, GAMES = {"player", "player_id"}, {"competition", "season", "team_id", "team"}, {"apps", "detailed_apps", "team_matches", "starts"}
 MATCHES, SEASONS = "player_matches_ai", "player_seasons_ai"
 FLAG_FOR = {**{stat: flag for flag, (stat, _) in db.QUALIFIED.items()}, "passes": "qualified_minutes"}
+MATCH, TEAM_GOALS = {"match_id", "match_date"}, {"goals_for", "goals_against"}
 RATES = {**{f"{c}_per90": ("qualified_minutes", {*expr.split(" + "), "minutes"}) for c, expr in db.PER90.items()},
          **{c: (FLAG_FOR[bottom], {top, bottom}) for c, (top, bottom, _) in db.RATIOS.items()}}
 SCHEMA = {view: dict.fromkeys(columns, "text") for view, columns in {
@@ -87,7 +88,7 @@ class Query:
     def level(self, scope):
         if group := scope.expression.args.get("group"):
             names = set().union(*(columns_in(self.expand(g, scope)) for g in group.expressions))
-            return "match" if names & {"match_id", "match_date"} else "player" if names & PLAYER else "other"
+            return "match" if names & MATCH else "player" if names & PLAYER else "other"
         if any(a.find_ancestor(exp.Window, exp.Select) is scope.expression for e in scope.expression.selects for a in e.find_all(exp.AggFunc)):
             return "other"
         return self.rows_level(scope)
@@ -142,10 +143,83 @@ class Query:
         return {e.transform(lambda n: exp.column(n.name) if isinstance(n, exp.Column) else n).sql("postgres") if columns_in(e) <= SCOPING and not e.find(exp.Select) else None
                 for e in found if columns_in(e) & SCOPING}
 
-    def limit(self):
-        limit = self.outer.expression.args.get("limit")
+    def limit(self, scope=None):
+        limit = (scope or self.outer).expression.args.get("limit")
         count = limit and limit.args.get("count", limit.args.get("expression"))
         return int(count.this) if isinstance(count, exp.Literal) else None
+
+    def labels(self, expressions, scope):
+        return set().union(*(columns_in(self.expand(e, scope)) for e in expressions))
+
+    def several_players(self, scope):
+        """The sources of a scope that are not limited to one player."""
+        loose = {a for a, (_, s) in scope.selected_sources.items() if not isinstance(s, Scope) or self.limit(s) != 1 and self.several_players(s)}
+        joins = [c for j in scope.expression.args.get("joins") or [] if (on := j.args.get("on")) for c in (on.flatten() if isinstance(on, exp.And) else [on])]
+        tests = [c.unnest() for c in (*self.conditions(scope), *joins)]
+        for _ in list(loose):
+            for test in tests:
+                if isinstance(test, (exp.EQ, exp.Like, exp.ILike)):
+                    sides = [(test.this, test.expression), (test.expression, test.this)]
+                elif isinstance(test, exp.In) and test.args.get("query"):
+                    members = next(s for s in self.scopes if s.expression is test.args["query"].unnest())
+                    sides = [] if self.limit(members) != 1 and self.several_players(members) else [(test.this, None)]
+                else:
+                    sides = [(test.this, None)] if isinstance(test, exp.In) and len(test.expressions) == 1 else []
+                for side, other in sides:
+                    tables = {c.table for c in side.find_all(exp.Column)}
+                    others = {c.table for c in other.find_all(exp.Column)} if other and not other.find(exp.Select) else set()
+                    if len(tables) == 1 and not side.find(exp.Select) and self.labels([side], scope) <= PLAYER and not others & loose:
+                        loose -= tables
+        return loose
+
+    def repeats_matches(self, scope):
+        """Whether a scope reads a row for each of several players in a match."""
+        return any(isinstance(s, Scope) and self.gives_player_rows(s) or isinstance(s, exp.Table) and s.name == MATCHES
+                   for s in (scope.selected_sources[a][1] for a in self.several_players(scope)))
+
+    def gives_player_rows(self, scope):
+        select, group, distinct = scope.expression, scope.expression.args.get("group"), scope.expression.args.get("distinct")
+        if not self.repeats_matches(scope) or not group and self.totals(scope):
+            return False
+        if any(self.labels(w.args.get("partition_by") or [], scope) & MATCH and not self.labels(w.args.get("partition_by"), scope) & PLAYER
+               for w in scope.find_all(exp.Window) if isinstance(w.this, exp.RowNumber)):
+            return False
+        on = distinct and distinct.args.get("on")
+        keys = group.expressions if group else on.expressions if on else [e.unalias() for e in select.selects] if distinct else None
+        return keys is None or bool((by := self.labels(keys, scope)) & MATCH and by & PLAYER)
+
+    def totals(self, scope):
+        return [a for e in scope.expression.selects for a in e.find_all(exp.AggFunc) if a.find_ancestor(exp.Window, exp.Select) is scope.expression]
+
+    def counts_matches_twice(self):
+        """Whether a count of rows, or a sum or average of team goals, takes a match once for each player in it."""
+        for scope in self.scopes:
+            if not self.repeats_matches(scope):
+                continue
+            group = scope.expression.args.get("group")
+            for total in scope.find_all(exp.Count, exp.Sum, exp.Avg):
+                holder = total.parent if isinstance(total.parent, exp.Filter) else total
+                window = holder.parent if isinstance(holder.parent, exp.Window) and holder.arg_key == "this" else None
+                if window and (group or self.totals(scope)):
+                    continue
+                by = self.labels((window.args.get("partition_by") or []) if window else group.expressions if group else [], scope)
+                distinct = isinstance(total.this, exp.Distinct)
+                if by & PLAYER or distinct and isinstance(total, exp.Count):
+                    continue
+                if isinstance(total, exp.Count):
+                    wrong = not by & MATCH
+                else:
+                    value = self.expand(total.this, scope).copy()
+                    for branch in value.find_all(exp.If):
+                        branch.set("this", exp.true())
+                    added = columns_in(value)
+                    if by & MATCH:
+                        wrong = isinstance(total, exp.Sum) and not distinct and added & TEAM_GOALS
+                    else:
+                        wrong = added & TEAM_GOALS or added <= LABELS - {"started"}
+                if wrong:
+                    return True
+        return False
 
     def with_ties(self):
         select, order, limit = self.outer.expression, self.outer.expression.args.get("order"), self.limit()
@@ -218,6 +292,14 @@ def team_problem(query):
     return None
 
 
+def match_problem(query):
+    if query.counts_matches_twice():
+        return (f"{MATCHES} has a row for every player in a match, so this counts each match many times. Count matches with count(distinct match_id), players with "
+                "count(distinct player_id), and single-match performances such as hat-tricks with count(distinct (match_id, player_id)). To add up or average team goals, "
+                "first take one row per match and team: select distinct match_id, team, goals_for, goals_against in a subquery.")
+    return None
+
+
 def ranked_column(query, names):
     key = query.lead(query.outer.expression.args.get("order"), query.outer)
     return key, next((name for name, e in zip(names, query.shown) if key and e == key[1]), "rank" if "rank" in names else None)
@@ -277,7 +359,7 @@ def check_query(sql, raw, seasons, question, current, covered, probe, every_seas
             problems.append("The question names no competition, so add up every competition with group by player_id, player, and leave out the competition column.")
         if not rankings:
             problems.append(team_problem(query))
-        problems += [*rate_problems(query, rankings, names, question), *row_problems(query, raw, names, question)]
+        problems += [match_problem(query), *rate_problems(query, rankings, names, question), *row_problems(query, raw, names, question)]
         note = None if any(problems) else cutoff_note(query, rankings, probe)
         tied = query.with_ties()
     except SqlglotError:

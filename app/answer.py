@@ -92,6 +92,7 @@ season is the year a season starts: 2026 is 2026/27. The message's "current_seas
 
 Coverage: these columns have values only from the season given: {json.dumps(rules.COVERAGE)}. All other columns cover every season. If the question asks for one of them in an earlier season, answer with the same stat for its first season instead, and do not name the earlier season in the headline. Leave them out of a query about an earlier season that does not ask for them. They can also be null in a covered match; never count null as zero, and leave nulls out of a ranking, as they sort first.
 player_seasons_ai counts a player's whole season under his latest team, so for totals by team, or a team's top scorer, use player_matches_ai.
+player_matches_ai repeats a match for every player in it, also when at_home or team is filtered. Unless the query is about one player, never count its rows: count matches with count(distinct match_id), players with count(distinct player_id), and single-match performances such as hat-tricks with count(distinct (match_id, player_id)). To add up or average goals_for or goals_against, first take one row per match and team in a subquery: select distinct match_id, team, goals_for, goals_against.
 
 Per 90 is a stat divided by minutes played, times 90, over matches with known minutes only.
 Qualified: {", ".join(f"{flag} is true for {rate}+ {stat} per match the player's team has played in that competition" for flag, (stat, rate) in db.QUALIFIED.items())}.

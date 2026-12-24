@@ -1,5 +1,5 @@
 ---
-status: superseded in part by ADR-0006 (visitors no longer see the Computed label or the query) and narrowed by ADR-0007 (one extra AI call when only the headline fails)
+status: superseded in part by ADR-0006 (visitors no longer see the Computed label or the query) and narrowed by ADR-0007 (one extra AI call when only the headline fails) and ADR-0011 (code checks that the Answer did what was asked, not what the question means)
 ---
 
 # Verified queries first, AI-written SQL as a labelled fallback

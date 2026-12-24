@@ -242,3 +242,70 @@ def test_the_sql_writer_gets_the_players_the_question_names(ask, ai):
     ai.requests = lambda question: {**NONE, "player": "Haaland", "computed": [GOOD]}
     ask("Haaland's goals in away games")
     assert computes(ai)[0]["found"] == {"players": {"Erling Haaland": ["Erling Haaland (Manchester City)"]}}
+
+
+# Counting matches. The fixture matches have a full squad on each side, so a match has many rows.
+
+ROWS = "select count(*) as n from player_matches_ai where season = 2026"
+MATCHES_PLAYED = "select count(distinct match_id) as n from player_matches_ai where season = 2026"
+TEAM_ROWS = "(select distinct match_id, team, goals_for, goals_against from player_matches_ai where season = 2026) m"
+
+
+def counted(ask, ai, *queries, question="How many matches were there this season?"):
+    ai.sent.clear()
+    ai.requests = lambda _: {**NONE, "computed": [{"sql": sql, "headline": "It is {1.n}"} for sql in queries]}
+    return ask(question)
+
+
+@pytest.mark.parametrize("sql", [
+    ROWS,
+    ROWS + " and at_home",
+    ROWS + " and team = 'Manchester City'",
+    ROWS.replace("count(*)", "count(match_id)"),
+    ROWS.replace("count(*)", "count(*) filter (where goals_for > 1)"),
+    ROWS.replace("count(*)", "sum(case when goals_for > goals_against then 1 else 0 end)"),
+    ROWS.replace("count(*)", "sum(goals_for)") + " and at_home",
+    ROWS.replace("count(*)", "round(avg(goals_for + goals_against), 2)"),
+    "select team, count(*) as n from player_matches_ai where season = 2026 group by team order by n desc fetch first 1 rows with ties",
+    "select count(*) as n from (select match_id, goals_for from player_matches_ai where season = 2026 and at_home) m",
+    "select count(*) as n from (select distinct match_id, player_id from player_matches_ai where season = 2026) m",
+    "select count(*) as n from player_matches_ai where season = 2026 and player in ('Erling Haaland', 'Phil Foden')",
+    "select count(*) as n from player_matches_ai m join (select match_id from player_matches_ai where player = 'Erling Haaland') h on h.match_id = m.match_id where m.season = 2026",
+])
+def test_a_query_that_counts_a_match_for_each_player_is_never_the_answer(ask, ai, conn, sql):
+    matches = conn.execute("select count(*) as n from matches where season = 2026").fetchone()["n"]
+    assert counted(ask, ai, sql, MATCHES_PLAYED)["headline"] == f"It is {matches}"
+    problem = computes(ai)[1]["problem"]
+    assert "count(distinct match_id)" in problem and "count(distinct player_id)" in problem
+    assert counted(ask, ai, sql, sql)["message"] == answer.COULDNT_VERIFY
+
+
+@pytest.mark.parametrize("sql", [
+    MATCHES_PLAYED,
+    f"select sum(goals_for) as n from {TEAM_ROWS}",
+    f"select round(avg(goals_for), 2) as n from {TEAM_ROWS}",
+    "select count(*) as n from (select match_id, max(goals_for + goals_against) as goals from player_matches_ai where season = 2026 group by match_id) m where goals > 1",
+    "select count(*) as n from (select match_id, row_number() over (partition by match_id order by player_id) as r from player_matches_ai where season = 2026) m where r = 1",
+    "select count(*) as n from (select distinct on (match_id) match_id, player from player_matches_ai where season = 2026) m",
+    MATCHES_PLAYED.replace("match_id", "player_id"),
+    MATCHES_PLAYED.replace("match_id", "(match_id, player_id)") + " and goals >= 1",
+    "select count(*) as n from (select player_id from player_matches_ai where season = 2026 group by player_id having sum(goals) >= 1) p",
+    "select match_id, team, count(*) as n from player_matches_ai where season = 2026 group by match_id, team",
+    "select sum(case when goals_for > goals_against then goals else 0 end) as n from player_matches_ai where season = 2026",
+    ROWS + " and player = 'Erling Haaland'",
+    ROWS + " and player ilike '%haaland%'",
+    ROWS.replace("count(*)", "sum(goals_for)") + " and player = 'Erling Haaland'",
+    ROWS + " and player_id in (select player_id from player_seasons_ai where player = 'Erling Haaland')",
+    "with h as (select * from player_matches_ai where player = 'Erling Haaland') select count(*) as n from h where season = 2026",
+    "with h as (select distinct player_id from player_seasons_ai where player = 'Erling Haaland') select count(*) as n from player_matches_ai m join h on h.player_id = m.player_id where m.season = 2026",
+    "select count(*) as n from player_matches_ai a join player_matches_ai b on b.match_id = a.match_id and b.player = 'Phil Foden' where a.player = 'Erling Haaland' and a.season = 2026",
+    "select player, count(*) as n from player_matches_ai where season = 2026 group by player_id, player order by n desc fetch first 1 rows with ties",
+])
+def test_a_query_that_counts_each_match_or_player_once_is_answered_first_time(ask, ai, sql):
+    named = " and ".join(name for name in ("Erling Haaland", "Phil Foden") if name.split()[1].lower() in sql.lower())
+    assert counted(ask, ai, sql, question=f"{named} matches this season")["headline"].startswith("It is ")
+    assert len(computes(ai)) == 1
+
+
+def test_the_sql_writer_is_told_to_count_each_match_once():
+    assert "count(distinct match_id)" in answer.COMPUTE and "one row per match and team" in answer.COMPUTE
