@@ -54,6 +54,11 @@ def test_premier_league_table_keeps_espns_order_and_numbers(conn, ask):
     assert body["season"] == "2026/27"
     assert body["source"] == "ESPN"
     assert "deductions" not in first
+    assert body["summary"] == "Arsenal top the table on 34 points."
+    card = body["card"]
+    assert (card["tab"], card["number"], card["say"]) == ("Premier League table", 34, "Arsenal are top of the Premier League, 6 points clear.")
+    assert card["bars"][1] == {"name": "Manchester City", "value": 28}
+    assert card["chips"] == ["Arsenal last 5 games", "Top scorers in the Premier League"]
 
 
 def test_table_is_not_computed_from_matches(conn, ask):
@@ -75,6 +80,17 @@ def test_deductions_and_published_order_are_kept(conn, ask):
     assert all("deductions" in r for r in body["proof"])
 
 
+def test_a_points_deduction_for_the_leader_leaves_the_top_two_level(conn, ask):
+    raw = espn_table("eng.1")
+    stats = {s["name"]: s for s in raw["children"][0]["standings"]["entries"][0]["stats"]}
+    stats["deductions"]["displayValue"], stats["points"]["displayValue"] = "-6", "28"
+    store(conn, "eng.1", raw)
+    body = ask("Premier League table")
+    assert (body["proof"][0]["points"], body["proof"][0]["deductions"]) == ("28", "-6")
+    assert body["summary"] == "Arsenal top the table on 28 points."
+    assert (body["card"]["number"], body["card"]["say"]) == (28, "Arsenal are top of the Premier League, level on points with Manchester City.")
+
+
 def test_champions_league_shows_its_published_standings(conn, ask):
     raw = espn_table("uefa.champions")
     store(conn, "uefa.champions", raw)
@@ -94,10 +110,14 @@ def test_several_groups_are_labelled(conn, ask):
     second["standings"]["entries"] = second["standings"]["entries"][:2]
     raw["children"].append(second)
     store(conn, "uefa.champions", raw)
-    proof = ask("Champions League table")["proof"]
+    body = ask("Champions League table")
+    proof = body["proof"]
     assert len(proof) == 38
     assert [proof[0]["group"], proof[-1]["group"]] == ["overall", "Knockout"]
     assert list(proof[0])[:3] == ["rank", "team", "group"]
+    assert body["summary"] == "Real Madrid top overall on 18 points."
+    # Nobody leads a table in groups, so its Card has no number.
+    assert body["card"] == {"tab": "Champions League table", "say": "Here's the Champions League table.", "chips": ["Real Madrid last 5 games", "Top scorers in the Champions League"]}
 
 
 def test_competition_without_a_stored_table_says_so(ask):

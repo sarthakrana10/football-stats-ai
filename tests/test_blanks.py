@@ -274,6 +274,14 @@ def test_a_clubs_scorers_count_only_goals_for_that_club(ask):
     psv = ask({**TOP, "team": "PSV", "competition": "esp.1"}, "PSV top scorer in La Liga")
     assert (psv["headline"], psv["proof"][0]["total"]) == ("PSV, most goals this season in La Liga: top 1", 2)
     assert psv["read_as"] == "Top players: goals, PSV, La Liga, top 5, 2026/27"
+    assert psv["card"]["chips"] == ["And assists?", "Ann Bee last 5 games", "PSV last 5 games"]
+
+
+def test_top_players_without_a_stat_asks_for_one_unless_the_question_names_another(ask):
+    assert ask({**TOP, "stat": None}, "Who leads the Premier League?")["message"] == 'Top players works for goals or assists. Try "Top 5 scorers in the Premier League".'
+    assert not computed(ask)
+    ask({**TOP, "stat": None}, "Most shots in the Premier League")
+    assert computed(ask)
 
 
 def test_top_players_without_a_competition_counts_them_all(ask):

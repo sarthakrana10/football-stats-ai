@@ -348,6 +348,29 @@ def test_a_rate_ranking_is_judged_by_the_player_and_the_rate():
     assert not accuracy.is_correct({"rows": [{"player": "A", "goals_per90": 4}], "ranked": True}, given)
 
 
+def test_top_players_are_scored_as_a_ranking_of_the_length_asked_for():
+    request_ = req("top_players", stat="goals", limit=1)
+    row = lambda rank, player, total: {"rank": rank, "player": player, "total": total, "url": "x"}
+    want = {"request": request_, "proof": [row(1, "Haaland", 7)]}
+    verified = {"answer_type": "verified", "headline": "x", "request": request_, "proof": [row(1, "Haaland", 7)]}
+    assert accuracy.is_correct(want, verified)
+    assert accuracy.is_correct(want, {**verified, "proof": [row(1, "Haaland", 7), row(2, "Isak", 6)]})
+    assert not accuracy.is_correct(want, {**verified, "proof": [row(1, "Isak", 7)]})
+    assert accuracy.is_correct(want, computed([{"player": "Haaland", "goals": 7}, {"player": "Isak", "goals": 6}]))
+    assert not accuracy.is_correct(want, computed([{"player": "Haaland", "goals": 7}, {"player": "Isak", "goals": 6}], "Isak leads with 6"))
+
+
+@pytest.mark.parametrize("request_, proof", [
+    (req("competition_table", competition="eng.1"), [{"rank": 1, "team": "A", "points": "34"}, {"rank": 2, "team": "B", "points": "28"}]),
+    (req("rate_ranking", stat="goals_per90", competition="eng.1"), [{"rank": 1, "player": "A", "goals": 4, "goals per 90": 0.8}, {"rank": 2, "player": "B", "goals": 3, "goals per 90": 0.6}]),
+])
+def test_a_table_and_a_rate_ranking_are_not_cut_to_length(request_, proof):
+    want = {"request": request_, "proof": proof[:1]}
+    given = {"answer_type": "verified", "headline": "x", "request": request_, "proof": proof}
+    assert not accuracy.is_correct(want, given)
+    assert accuracy.is_correct({**want, "proof": proof}, given)
+
+
 def test_an_answer_that_followed_a_first_choice_is_marked(ai, capsys):
     accuracy.main(["--spend", "1", "--sample", "2"])
     out = capsys.readouterr().out

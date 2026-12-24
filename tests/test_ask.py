@@ -156,6 +156,9 @@ def test_players_tied_at_the_cut_off_are_all_included(ask):
         (1, "Jérémy Doku", 2), (1, "Pedro Neto", 2),
     ]
     assert body["headline"] == "Premier League, most assists this season: top 1 (2 players, as ties at the cut-off are included)"
+    assert body["summary"] == "Jérémy Doku and Pedro Neto lead with 2."
+    assert body["card"]["say"] == "Jérémy Doku and Pedro Neto lead the Premier League with 2 assists this season."
+    assert body["card"]["chips"] == ["And goals?", "Jérémy Doku last 5 games", "Premier League table"]
 
 
 def test_top_players_with_no_competition_counts_them_all(ask):

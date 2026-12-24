@@ -71,6 +71,16 @@ def test_a_player_tied_at_the_cut_off_is_included(ask, rates, conn):  # noqa: F8
     db.refresh_ai_views(conn)
     body = ask({**RATE, "stat": "assists_per90", "limit": 1}, "Best assists per 90 in La Liga")
     assert [(r["rank"], r["player"], r["assists per 90"]) for r in body["proof"]] == [(1, "Ann Bee", 2), (1, "Cy Dee", 2)]
+    assert body["headline"] == "Best assists per 90 this season in La Liga: Ann Bee and Cy Dee with 2"
+    assert body["summary"] == "Ann Bee and Cy Dee: 2 assists per 90."
+    assert body["card"]["say"] == "Ann Bee and Cy Dee have the best assists per 90 this season in La Liga, with 2."
+
+
+def test_a_button_about_the_best_player_carries_his_id(ask, rates, conn):  # noqa: F811
+    conn.execute("update players set name = 'Ann Bee' where id = 'x2'")
+    db.refresh_ai_views(conn)
+    body = ask(RATE, "Best goals per 90 in La Liga")
+    assert body["card"]["chips"] == ["Ann Bee last 5 games"] and body["names"]["Ann Bee"] == "x1"
 
 
 def test_an_everyday_word_is_a_rate(ask, rates):  # noqa: F811
