@@ -177,7 +177,7 @@ def test_a_season_outside_the_data_gets_a_coverage_note(ask):
 def test_detailed_stats_before_they_start_are_not_available(ask):
     body = ask({**GOALS, "stat": "xg", "season": "last"}, "Ann Bee xG last season")
     assert body["headline"] == "Ann Bee (PSV): xG is n/a in 2025/26"
-    assert {r["expected goals"] for r in body["proof"]} == {"n/a"}
+    assert {r["xG"] for r in body["proof"]} == {"n/a"}
     assert body["card"]["say"] == "Ann Bee's xG isn't available in 2025/26."
     assert body["coverage_note"] == "The data has xG from 2026/27 on, so this has none for earlier seasons."
 
@@ -283,13 +283,6 @@ def test_a_clubs_scorers_count_only_goals_for_that_club(ask):
     assert (psv["headline"], psv["proof"][0]["total"]) == ("PSV, most goals this season in La Liga: top 1", 2)
     assert psv["read_as"] == "Top players: goals, PSV, La Liga, top 5, 2026/27"
     assert psv["card"]["chips"] == ["And assists?", "Ann Bee last 5 games", "PSV last 5 games"]
-
-
-def test_top_players_without_a_stat_asks_for_one_unless_the_question_names_another(ask):
-    assert ask({**TOP, "stat": None}, "Who leads the Premier League?")["message"] == 'Top players works for goals or assists. Try "Top 5 scorers in the Premier League".'
-    assert not computed(ask)
-    ask({**TOP, "stat": None}, "Most shots in the Premier League")
-    assert computed(ask)
 
 
 def test_top_players_without_a_competition_counts_them_all(ask):

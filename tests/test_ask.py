@@ -19,7 +19,6 @@ QUESTIONS = {
     "Colwill season goals": {"query": "player_season_stat", "player": "Levi Colwill", "stat": "goals", "games": None, **NONE},
     "Neto season assists": {"query": "player_season_stat", "player": "Pedro Neto", "stat": "assists", "games": None, **NONE},
     "Haaland season goals": {"query": "player_season_stat", "player": "Haaland", "stat": "goals", "games": None, **NONE},
-    "Haaland season no stat": {"query": "player_season_stat", "player": "Haaland", "stat": None, "games": None, **NONE},
     "Nobodyatall season goals": {"query": "player_season_stat", "player": "Nobodyatall", "stat": "goals", "games": None, **NONE},
     "Top 2 scorers": {"opponent": None, "query": "top_players", "player": None, "stat": "goals", "games": None, "team": None, "competition": "eng.1", "limit": 2},
     "Top assist": {"opponent": None, "query": "top_players", "player": None, "stat": "assists", "games": None, "team": None, "competition": "eng.1", "limit": 1},
@@ -266,10 +265,6 @@ def test_season_stat_counts_a_penalty_and_lists_each_appearance(ask):
 def test_season_stat_does_not_credit_an_own_goal(ask):
     assert ask("Colwill season goals")["headline"] == "Levi Colwill (Chelsea): 1 goal this season"
     assert ask("Neto season assists")["headline"] == "Pedro Neto (Chelsea): 2 assists this season"
-
-
-def test_season_stat_needs_goals_or_assists(ask):
-    assert "goals or assists" in ask("Haaland season no stat")["message"]
 
 
 def test_season_stat_player_not_found(ask):

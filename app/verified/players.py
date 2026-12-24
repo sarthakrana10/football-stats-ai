@@ -5,7 +5,7 @@ from app import db
 from app.card import STRIP_GAMES, by_season_card, count, names_list, natural, surname, the, whose
 from app.rules import COVERAGE, season_name, stat_name, stats_note
 from app.verified.shared import (
-    AGAINST, AVERAGES, COMPETITIONS, STAT_KEYS, UNSUPPORTED, WORST, Definition, every_row, match_url, names_or_count, nothing, number, only_found, player_label, player_url, plural, results_url,
+    AGAINST, AVERAGES, COMPETITIONS, STAT_KEYS, WORST, Definition, every_row, match_url, names_or_count, nothing, number, only_found, player_label, player_url, plural, results_url,
     season_lines, split, wants_else,
 )
 
@@ -33,11 +33,6 @@ def add_up(stat, *parts):
     return {s: number(sum(map(sum, values))) if any(values) or s in STAT_KEYS else None for s, values in known.items()}
 
 
-def player_column(stat):
-    """What the Proof calls a stat."""
-    return {"xg": "expected goals", "xa": "expected assists"}.get(stat, stat_name(stat))
-
-
 def games_proof(request, rows, stat):
     """One row for each game, with its season when every season counts."""
     def shown(value):
@@ -49,13 +44,13 @@ def games_proof(request, rows, stat):
         "competition": COMPETITIONS.get(r["competition"], r["competition"]),
         "opponent": r["opponent"] + (" (H)" if r["at_home"] else " (A)"),
         "score": f'{r["goals_for"]}-{r["goals_against"]}',
-        **{player_column(s): shown(game_value(r, s)) for s in each_stat(stat)},
+        **{stat_name(s): shown(game_value(r, s)) for s in each_stat(stat)},
         "url": match_url(r),
     } for r in rows]
 
 
 def player_strip(proof, stat):
-    values = [r["goals"] + r["assists"] if stat == "goals_and_assists" else r[player_column(stat)] for r in proof]
+    values = [r["goals"] + r["assists"] if stat == "goals_and_assists" else r[stat_name(stat)] for r in proof]
     return [
         {"value": "–" if v == "n/a" else v, "name": r["opponent"][:-4], "note": r["score"] + (", not available" if v == "n/a" else ""), "hit": v not in (0, "n/a")} for v, r in zip(values, proof)
     ][::-1]
@@ -98,7 +93,7 @@ def player_headline(request, facts, games):
 
 
 def player_summary(request, found):
-    column = player_column(each_stat(request.stat)[0])
+    column = stat_name(each_stat(request.stat)[0])
     known = [r for r in found["proof"] if r[column] != "n/a"]
     if not known:
         return None
@@ -128,7 +123,7 @@ def player_card(request, facts, games, line, last=""):
 
 
 def score_total(stat, rows):
-    return [{column.replace(" ", "_"): sum(r[column] for r in rows if r[column] != "n/a") for column in map(player_column, each_stat(stat))}]
+    return [{s: sum(r[stat_name(s)] for r in rows if r[stat_name(s)] != "n/a") for s in each_stat(stat)}]
 
 
 def find_recent(conn, request):
@@ -165,7 +160,7 @@ PLAYER_RECENT_FORM = Definition(
     defaults={"stat": "goals_and_assists"},
     every_season=False,
     needed=("player",),
-    without=UNSUPPORTED,
+    without=None,
     prompt="""one player's goals, assists, or goals and assists over his last N games, such as "Salah's goals in his last 5 away games".
 - player: the player's name exactly as written in the question.
 - stat: "goals", "assists" or "goals_and_assists". If the question names no stat, use "goals_and_assists". For minutes played use "minutes", for xG or expected goals "xg", for xA or expected assists "xa", for chances created or key passes "chances_created", for shots "shots" and for shots on target "shots_on_target".
@@ -183,8 +178,6 @@ PLAYER_RECENT_FORM = Definition(
 
 
 def find_season(conn, request):
-    if not request.stat:
-        return {"message": "Season totals work for goals or assists, and for minutes, xG, xA, chances created and shots. Try \"How many goals has Haaland scored this season?\"."}
     player = request._named["player"]
     rows = db.appearances(conn, player["id"], request.only())
     if not rows:
@@ -232,8 +225,8 @@ PLAYER_SEASON_STAT = Definition(
     stats=PLAYER_STATS,
     defaults={},
     every_season=False,
-    needed=("player",),
-    without=UNSUPPORTED,
+    needed=("player", "stat"),
+    without=None,
     prompt="""one player's goals, assists, or goals and assists in a season, or added up over every season, such as "How many goals has Haaland scored this season?", "Salah's away goals last season" or "How many goals does Haaland have against Chelsea?".
 - player: the player's name exactly as written in the question.
 - stat: "goals", "assists" or, if the question asks for both, "goals_and_assists". If the question names no stat, use "goals". For minutes played use "minutes", for xG or expected goals "xg", for xA or expected assists "xa", for chances created or key passes "chances_created", for shots "shots" and for shots on target "shots_on_target".

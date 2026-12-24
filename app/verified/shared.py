@@ -15,7 +15,6 @@ COMPETITIONS = {
     "uefa.champions": "Champions League",
 }
 STAT_KEYS = {"goals": "totalGoals", "assists": "goalAssists"}
-UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in his last 5 games\"."
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -33,7 +32,7 @@ class Definition:
     defaults: dict  # Its own "stat", "limit" or "season" for an empty blank, where that isn't the usual one.
     every_season: bool  # Whether it always covers every season, whatever the question names.
     needed: tuple[str, ...]  # The blanks it can't do without.
-    without: str | None  # What to ask if one of those is empty, or None for a Computed Answer.
+    without: str | None  # What to ask for if one of those is empty. None if the AI should try, with a Computed Answer.
     prompt: str  # Its paragraph in the prompt, after its name.
     rules_out: Callable  # (request, question): whether the question wants something else than what it finds.
     find: Callable  # (conn, request)

@@ -36,6 +36,19 @@ test('a Computed Answer with several rows starts with the numbers open and shows
   await expect(page.locator('main')).not.toContainText(/computed|select 1/i)
 })
 
+test('xG and xA keep their names in the headings of both kinds of Answer, and other headings start with a capital', async ({ page }) => {
+  const proofs = [
+    { ...goals, proof: [{ date: '2026-12-01', 'shots on target': 2, xG: 0.5, xA: 0.1 }] },
+    { ...computed, proof: [{ player: 'Ann Bee', xg: 3.2, xa_per90: 0.2, total_xg: 4, expected_assists: 1, xg_per90: 0.4 }] },
+  ]
+  await open(page, () => proofs.shift())
+  const headings = page.locator('th')
+  await ask(page, 'ann xg')
+  await expect(headings).toHaveText(['Date', 'Shots on target', 'xG', 'xA'])
+  await ask(page, 'who leads')
+  await expect(headings).toHaveText(['Player', 'xG', 'xA per90', 'Total xG', 'xA', 'xG per90'])
+})
+
 test('the page takes the colour of the player named, not of one whose name is part of his', async ({ page }) => {
   await open(page, () => ({ ...computed, headline: 'Rodrigo Bentancur has 3 goals away', proof: [{ goals: 3 }] }))
   await ask(page, 'bentancur away')

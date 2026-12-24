@@ -55,7 +55,7 @@ TOP_PLAYERS = Definition(
     defaults={},
     every_season=False,
     needed=("stat",),
-    without='Top players works for goals or assists. Try "Top 5 scorers in the Premier League".',
+    without=None,
     prompt="""the players ranked by goals or assists, in one competition or in all of them, for every team or for one team, such as "Top 5 scorers in the Premier League" or "Arsenal's top scorer".
 - stat: "goals" for scorers, "assists" for assist providers.
 - team: the team's name exactly as written in the question, if it asks about one team's players. Otherwise null.

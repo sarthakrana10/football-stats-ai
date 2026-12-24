@@ -55,12 +55,6 @@ def lacks_a_blank(request):
     return not all(getattr(request, blank) for blank in DEFINITIONS[request.query].needed)
 
 
-def asks_for_a_stat(request):
-    """Whether the stat is missing and the Verified query would ask for it."""
-    definition = DEFINITIONS[request.query]
-    return bool(definition.without and "stat" in definition.needed and not request.stat)
-
-
 def fits(request, question):
     """Whether the Verified query can answer the question, or ask for what is missing. If not, it gets a Computed Answer."""
     definition = DEFINITIONS[request.query]
