@@ -3,7 +3,11 @@ from app.verified import teams
 from app.verified.shared import Definition  # noqa: F401
 
 DEFINITIONS = {
+    "team_ranking": teams.TEAM_RANKING,
+    "team_by_season": teams.TEAM_BY_SEASON,
+    "biggest_results": teams.BIGGEST_RESULTS,
     "team_streak": teams.TEAM_STREAK,
+    "team_comparison": teams.TEAM_COMPARISON,
 }
 
 # The AI is sent them in this order. Once all 17 are in DEFINITIONS, its own order will do.

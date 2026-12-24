@@ -118,7 +118,7 @@ def totals(request, proof):
         return [{k.replace(" ", "_"): v for k, v in rows[-1].items() if k not in ("competition", "season")}]
     if query == "top_players":
         return [{"player": r["player"], "total": r["total"]} for r in rows]
-    if query in answer.BY_SEASON:
+    if query == "player_by_season":
         return [r for r in rows if r["games"] != "n/a"]
     if query == "big_games":
         return [{"games": len(rows)}]

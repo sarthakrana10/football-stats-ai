@@ -300,6 +300,7 @@ def test_a_total_for_every_season_is_judged_season_by_season():
 
 @pytest.mark.parametrize("request_, proof, right, wrong", [
     (req("player_by_season", player="A", stat="goals"), [{"season": "2024/25", "games": "n/a", "goals": "n/a"}, {"season": "2025/26", "games": 9, "goals": 3}], {"season": 2025, "goals": 3}, {"season": 2025, "goals": 9}),
+    (req("team_by_season", team="A", stat="wins"), [{"season": "2024/25", "games": "n/a", "wins": "n/a"}, {"season": "2025/26", "games": 9, "wins": 3}], {"season": 2025, "wins": 3}, {"season": 2025, "wins": 9}),
     (req("big_games", player="A", stat="goals", at_least=1), [{"goals": 2}, {"goals": 1}], {"games_scored_in": 2}, {"games_scored_in": 3}),
     (req("big_games", player="A", stat="goals", at_least=2), [], {"games_with_two": 0}, {"games_with_two": 1}),
 ])
@@ -307,6 +308,21 @@ def test_the_new_searches_are_judged_by_their_own_numbers(request_, proof, right
     given = {"answer_type": "verified", "headline": "x", "request": request_, "proof": proof}
     assert accuracy.is_correct({"rows": [right]}, given)
     assert not accuracy.is_correct({"rows": [wrong]}, given)
+
+
+@pytest.mark.parametrize("request_, proof", [
+    (req("team_ranking", stat="wins"), [{"rank": 1, "team": "A", "played": 9, "wins": 7}, {"rank": 2, "team": "B", "played": 9, "wins": 6}]),
+    (req("biggest_results", stat="goals"), [{"rank": 1, "home": "A", "score": "5-4", "away": "B", "goals": 9}, {"rank": 2, "home": "C", "score": "4-4", "away": "D", "goals": 8}]),
+    (req("team_comparison", team="A", opponent="B"), [{"team": "A", "competition": "Serie A", "won": 7}, {"team": "B", "competition": "Serie A", "won": 6}]),
+])
+def test_the_team_searches_are_scored_by_every_row(request_, proof):
+    linked = [{**r, "url": "x"} for r in proof]
+    verified = {"answer_type": "verified", "headline": "x", "request": request_, "proof": linked}
+    for want in ({"rows": proof}, {"request": request_, "proof": linked}):
+        for given in (verified, computed(proof)):
+            assert accuracy.is_correct(want, given)
+            assert not accuracy.is_correct(want, {**given, "proof": linked[:1]})
+            assert not accuracy.is_correct(want, {**given, "proof": [linked[0], {**linked[1], [*proof[1]][-1]: 1}]})
 
 
 @pytest.mark.parametrize("column, right, others", [("away_wins", 6, (10, 3, 1, 20, 4, 5)), ("away_goals", 20, (4, 6, 10))])

@@ -3,6 +3,8 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from app.rules import season_name
+
 COMPETITIONS = {
     "eng.1": "Premier League",
     "esp.1": "La Liga",
@@ -25,6 +27,7 @@ class Definition:
     blanks: tuple[str, ...]
     stats: tuple[str, ...]  # Empty if it takes no stat.
     defaults: dict  # Its own "stat" or "limit" for an empty blank, where that isn't the usual one.
+    every_season: bool  # Whether it always covers every season, whatever the question names.
     needed: tuple[str, ...]  # The blanks it can't do without.
     without: str | None  # What to ask if one of those is empty, or None for a Computed Answer.
     prompt: str  # Its paragraph in the prompt, after its name.
@@ -79,3 +82,22 @@ def team_match(r):
         "result": result,
         "url": match_url(r),
     }
+
+
+def split(request, rows):
+    """The rows by competition, or by season when every season counts, with the name of that column."""
+    if len(request._seasons) > 1:
+        column, order, name = "season", map(season_name, request._seasons), lambda r: season_name(r["season"])
+    else:
+        column, order, name = "competition", COMPETITIONS.values(), lambda r: COMPETITIONS[r["competition"]]
+    groups = {part: [r for r in rows if name(r) == part] for part in order}
+    return column, {part: found for part, found in groups.items() if found}
+
+
+def results_url(team_id, current, season=None, competition=None):
+    return f"https://www.espn.com/soccer/team/results/_/id/{team_id}" + (f"/league/{competition}" if competition else "") + (f"/season/{season}" if season not in (None, current) else "")
+
+
+def season_lines(request, played, columns, url):
+    """One row for each Covered season, with n/a for a season that isn't in the data."""
+    return [{"season": season_name(season), **(played.get(season_name(season)) or dict.fromkeys(columns, "n/a")), "url": url(season)} for season in request._seasons]
