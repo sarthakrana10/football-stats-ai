@@ -117,7 +117,7 @@ def test_several_groups_are_labelled(conn, ask):
     assert list(proof[0])[:3] == ["rank", "team", "group"]
     assert body["summary"] == "Real Madrid top overall on 18 points."
     # Nobody leads a table in groups, so its Card has no number.
-    assert body["card"] == {"tab": "Champions League table", "say": "Here's the Champions League table.", "chips": ["Real Madrid last 5 games", "Top scorers in the Champions League"]}
+    assert body["card"] == {"tab": "Champions League table", "say": "Here's the Champions League table.", "line": "In 2026/27.", "chips": ["Real Madrid last 5 games", "Top scorers in the Champions League"]}
 
 
 def test_competition_without_a_stored_table_says_so(ask):

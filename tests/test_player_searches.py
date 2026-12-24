@@ -176,7 +176,7 @@ def test_the_opponents_a_player_scores_against_most(ask):  # noqa: F811
     assert body["summary"] == "3 games against Manchester United."
     assert (body["card"]["number"], body["card"]["unit"]) == (6, "goals")
     assert body["card"]["bars"] == [{"name": "Manchester United", "value": 6}, {"name": "Ajax", "value": 5}]
-    assert body["card"]["chips"] == ["Ann Bee goals against Manchester United", "Ann Bee last 5 games"]
+    assert body["card"]["chips"] == ["What about this season?", "Ann Bee last 5 games"]
 
 
 def test_goals_and_assists_against_a_club_are_added_up(ask):  # noqa: F811

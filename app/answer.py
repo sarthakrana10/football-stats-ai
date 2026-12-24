@@ -13,7 +13,7 @@ import psycopg
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from app import db, names, rules, sql_checks
-from app.card import computed_card, the
+from app.card import ALL_FIVE, THIS_SEASON, computed_card, seasons_line, the, with_switch
 from app.rules import season_name, season_names
 from app.verified import library
 from app.verified.shared import ACROSS_LEAGUES, COMPETITION_BLANK, COMPETITIONS, LEAGUES, number, player_label, plural
@@ -165,6 +165,8 @@ class Headline(BaseModel):
 
 
 REPAIR_ROWS = 12
+# What makes the Covered seasons sound like a whole career.
+CAREER = re.compile(r"^in (?:his|her|their) career,? |\s+(?:in|of|during|throughout|over|across) (?:his|her|their|the|a) (?:\w+ )?career\b|\bcareer[- ](?=\w)|\s+ever\b(?![- ]since)", re.I)
 PLACEHOLDER = re.compile(r"\{(\d+)\.(\w+)\}")
 REPEATABLE = re.compile(r"\b(?:top|last|first|at least|more than|minimum) \w+\b|\b\w+ or more\b|\bsince (?:\d+ )?[a-z]+ 20\d\d\b(?!/)|\b(?:20)?\d\d/\d\d\b|\b20\d\d\b|\b\d-\d\b", re.I)
 
@@ -259,13 +261,16 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
                 rows = [{k: v for k, v in r.items() if k != "player_id" or "player" not in r} for r in rows]
                 result = {"headline": headline, "proof": sql_checks.trimmed(rows) if note else rows, "answer_type": "computed", "read_as": sql_read_as(reply.sql), "sql": reply.sql}
                 result["card"] = computed_card(reply.headline, headline, rows)
+                first = max(covered[0], sql_checks.first_season(reply.sql))
+                counted = {s for s in sql_checks.seasons_read(reply.sql, covered) or seasons if s >= first}
+                if counted and (line := seasons_line(headline, counted, covered)):
+                    result["card"]["line"] = line
                 if note:
                     result["cutoff_note"] = note
                 every_season = meant == set(covered) and not rules.asked_seasons(question, current) and sql_checks.seasons_read(reply.sql, covered)
                 result["assumptions"] = computed_assumptions(reply.sql, question, () if every_season else seasons, current, note)
                 coverage = rules.coverage_note(reply.sql, question, seasons, covered)
                 if every_season:
-                    first = max(covered[0], sql_checks.first_season(reply.sql))
                     result["assumptions"].insert(0, f"Seasons: {season_name(first)} to {season_name(current)}" if first < current else f"Season: {season_name(current)}")
                     if first > covered[0]:
                         coverage = rules.stats_note(rules.limited_stats(reply.sql), first, {first})
@@ -321,6 +326,8 @@ def tidy_headline(headline, season, current):
     if "{0." in headline:
         headline = PLACEHOLDER.sub(lambda m: f"{{{int(m[1]) + 1}.{m[2]}}}", headline)
     headline = re.sub(r"\{row\.(\w+)\}", r"{1.\1}", headline)
+    headline = CAREER.sub("", headline)
+    headline = headline[:1].upper() + headline[1:]
     if season is None:
         return headline
 
@@ -382,7 +389,7 @@ def headline_fault(reply, raw, rows, question, seasons, usable, current):
     return (
         not headline.strip()
         or bool(named - usable or seasons and named - seasons)
-        or re.search(r"\b(?:history|all[- ]time)\b", headline, re.I)
+        or re.search(r"\b(?:history|career|all[- ]time)\b", headline, re.I)
         or typed_numbers(headline, question, usable, seasons)
         or any(not 0 < int(m[1]) <= len(rows) or m[2] not in rows[0] for m in PLACEHOLDER.finditer(headline))
         or re.search(r"[{}]", filled(headline, rows))
@@ -661,9 +668,18 @@ def build_answer(conn, request, question=""):
         result["assumptions"] = verified_assumptions(request, question, result.get("season"))
         result["summary"] = checked_summary(result.pop("summary"), result["proof"], [row["name"] for row in request._named.values()])
         result["card"] = result.pop("card")  # Moved to the end, as the keys of every Answer come in the same order.
+        if switch := other_seasons(request, question, current):
+            result["card"]["chips"] = with_switch(result["card"]["chips"], switch)
         if note:
             result["coverage_note"] = " ".join(n for n in (result.get("coverage_note"), note) if n)
     return result
+
+
+def other_seasons(request, question, current):
+    """The button that asks for the other choice of seasons, or None if the fan named one or there is no other."""
+    if not request._seasons or library.DEFINITIONS[request.query].every_season or rules.COVERAGE.get(request.stat, 0) >= current or rules.says_when(question, current):
+        return None
+    return ALL_FIVE if request._seasons == [current] else THIS_SEASON if len(request._seasons) > 1 else None
 
 
 def fill_seasons(conn, request, question, current):
@@ -677,7 +693,7 @@ def fill_seasons(conn, request, question, current):
             season = "every"  # He has left the club, so this season would be nothing.
     if {"games", "season"} <= set(library.blanks(request.query)):
         # 5 is only the default, and a named season has all its meetings.
-        if season is not None and request.games == 5 and "5" not in numbers_in(question):
+        if season is not None and request.games == 5 and "5" not in numbers_in(re.sub(r"\b(?:five|5) seasons\b", "", question, flags=re.I)):
             request.games = None
     elif library.DEFINITIONS[request.query].every_season:
         season = "every"

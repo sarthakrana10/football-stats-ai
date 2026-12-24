@@ -95,6 +95,21 @@ test('follow-ups open a tab with up to three earlier questions; a question from 
   expect(sent[5]).not.toHaveProperty('earlier')
 })
 
+test('the season button asks the same question for all five seasons, with the picked player kept', async ({ page }) => {
+  const all = 'What about all five seasons?'
+  const five = { ...goals, rewritten: 'Ann Bee goals in all five seasons', card: { say: 'Ann Bee has 11 goals in the last five seasons.', chips: ['And assists?'] } }
+  const sent = await open(page, (body) => (body.question === all ? five : { ...goals, names: { Arsenal: 't1' }, card: { ...goals.card, chips: [all, 'And in his last 5 games?'] } }))
+  await page.getByRole('combobox').fill('goals by ann')
+  await page.getByRole('option').first().click()
+  await page.getByRole('button', { name: 'Ask', exact: true }).click()
+  await expect(page.locator('.dock .chips button').first()).toHaveText(all)
+  await page.getByRole('button', { name: all }).click()
+  await expect(sentence(page)).toHaveText('Ann Bee has 11 goals in the last five seasons.')
+  await expect(page.getByText('Answering: Ann Bee goals in all five seasons')).toBeVisible()
+  await expect(page.locator('.dock .chips button')).toHaveText(['And assists?'])
+  expect(sent[1]).toMatchObject({ question: all, earlier: [{ question: 'goals by Ann Bee' }], follow_up_of: 7, known: { 'Ann Bee': 'x1', Arsenal: 't1' } })
+})
+
 test('a suggested rephrasing is asked as a new question', async ({ page }) => {
   const sent = await open(page, (body) => (body.question === 'who is underrated' ? { message: 'That is an opinion.', rephrasings: ['Most goals per shot', 'Most goals per 90'] } : goals))
   await ask(page, 'ann goals')

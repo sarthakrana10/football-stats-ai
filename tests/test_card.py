@@ -210,7 +210,7 @@ def test_a_computed_answer_gets_a_big_number_only_when_it_has_one(ask):
 def test_a_computed_answer_about_two_numbers_has_no_big_number(ask):
     computed = {**q("none"), "computed": [{"sql": "select player, goals, assists from player_seasons_ai where season = 2026", "headline": "Ann Bee has {1.goals} goals and {1.assists} assists"}]}
     card = ask(computed, "Ann Bee goals and assists this season", run_sql=lambda sql, timeout_ms: [{"player": "Ann Bee", "goals": 3, "assists": 2}])["card"]
-    assert card == {"say": "Ann Bee has 3 goals and 2 assists."}
+    assert card == {"say": "Ann Bee has 3 goals and 2 assists.", "line": "In 2026/27."}
 
 
 @pytest.mark.parametrize("headline, number, unit", [
@@ -234,7 +234,7 @@ def test_a_big_number_needs_a_unit_that_says_what_it_counts(ask, headline, numbe
 def test_a_computed_answer_with_a_missing_value_has_no_big_number(ask):
     rows = [{"player": "Ann Bee", "xg": 3.2}, {"player": "Cy Dee", "xg": None}]
     computed = {**q("none"), "computed": [{"sql": "select player, xg from player_seasons_ai where season = 2026", "headline": "Ann Bee has {1.xg} xG and Cy Dee has {2.xg} xG"}]}
-    assert ask(computed, "Ann Bee and Cy Dee xG this season", run_sql=lambda sql, timeout_ms: rows)["card"] == {"say": "Ann Bee has 3.2 xG and Cy Dee has unavailable xG."}
+    assert ask(computed, "Ann Bee and Cy Dee xG this season", run_sql=lambda sql, timeout_ms: rows)["card"] == {"say": "Ann Bee has 3.2 xG and Cy Dee has unavailable xG.", "line": "In 2026/27."}
 
 
 def test_stored_examples_have_cards(ask, conn):

@@ -1,7 +1,7 @@
 """The Verified queries about a whole competition: its players and its table."""
 from app import db
 from app.card import count, names_list, the
-from app.rules import COVERAGE, stat_name, stats_note
+from app.rules import COVERAGE, season_name, stat_name, stats_note
 from app.verified.shared import ACROSS_LEAGUES, AGAINST, COMPETITIONS, STAT_KEYS, WORST, Definition, every_row, names_or_count, nothing, number, player_url, wants_else
 
 
@@ -118,7 +118,7 @@ def table_summary(request, found):
 def table_card(request, found, question):
     name, rows = found["facts"]["competition"], found["proof"]
     competition, first = the(name), rows[0]["team"]
-    made = {"tab": f"{name} table", "chips": [f"{first} last 5 games", f"Top scorers in {competition}"]}
+    made = {"tab": f"{name} table", "line": f"In {season_name(found['seasons'][0])}.", "chips": [f"{first} last 5 games", f"Top scorers in {competition}"]}
     points = [str(r["points"]) for r in rows]
     if len(rows) < 2 or "group" in rows[0] or not all(p.isdigit() for p in points):
         return {**made, "say": f"Here's {competition} table."}

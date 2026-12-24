@@ -189,6 +189,11 @@ def names_one_season(question):
     return bool(re.search(r"\b20\d\d\b|\bprevious season\b|\b(?:last|previous) (?:year|term|campaign)\b", question, re.I))
 
 
+def says_when(question, current):
+    """Whether a question says in any way which seasons, months or dates it is about."""
+    return bool(asked_seasons(question, current) != set() or part_of_seasons(question) or names_one_season(question) or HELD_SEASON.search(question))
+
+
 def coverage_note(sql, question, seasons, covered):
     asked = asked_seasons(question, covered[-1]) or set()
     years = {int(y) for y in re.findall(r"(?<![/-])\b20\d\d\b", question)} | bare_years(question) | season_text(question)[1] | asked
