@@ -47,6 +47,7 @@ CASES = [
     ("Compare Erling Haaland and Phil Foden in goals and assists", req("player_comparison", player="Erling Haaland", opponent="Phil Foden", stat="goals_and_assists")),
     ("Erling Haaland's away goals this season", req("player_season_stat", player="Erling Haaland", stat="goals", season="this", venue="away")),
     ("How many goals does Erling Haaland have against Chelsea?", req("player_season_stat", player="Erling Haaland", stat="goals", against="Chelsea")),
+    ("How many goals has Erling Haaland scored for Manchester City this season?", req("player_season_stat", player="Erling Haaland", team="Manchester City", stat="goals", season="this")),
     ("Manchester City's record last season", req("team_season_record", team="Manchester City", season="last")),
     ("Manchester City's top scorer", req("top_players", team="Manchester City", stat="goals", limit=10)),
     ("Manchester City's last 5 Champions League games", req("team_recent_form", team="Manchester City", games=5, competition="uefa.champions")),

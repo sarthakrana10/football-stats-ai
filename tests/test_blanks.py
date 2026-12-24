@@ -305,12 +305,62 @@ def test_the_competition_blank_on_recent_games_and_meetings(ask):
     ({**GOALS, "against": "top 6"}, "Ann Bee goals against the top 6"),
     (GOALS, "Ann Bee goals against the top six"),
     ({**RECORD, "against": "Ajax"}, "PSV record against Ajax"),
-    ({**GOALS, "team": "Ajax"}, "Ann Bee goals for Ajax"),
+    (q("player_recent_form", player="Ann Bee", stat="goals", games=5, team="Ajax"), "Ann Bee goals in the last 5 games for Ajax"),
+    ({**PAIR, "team": "Ajax"}, "Compare Ann Bee and Cy Dee goals for Ajax"),
     ({**GOALS, "opponent": "Ajax"}, "Ann Bee goals against Ajax"),
 ])
 def test_a_condition_with_no_blank_gets_a_computed_answer(ask, request_, question):
     ask(request_, question)
     assert computed(ask)
+
+
+# One club for a player's total
+
+EVER_FOR_AJAX = {**GOALS, "team": "Ajax", "season": "every"}
+
+
+def test_a_players_total_for_one_club_leaves_out_his_others_and_names_it(ask):
+    body = ask(EVER_FOR_AJAX, "Ann Bee goals for Ajax in the last five seasons")
+    assert body["headline"] == "Ann Bee (PSV): 4 goals for Ajax in the last five seasons"
+    assert body["summary"] == "Most goals in a game for Ajax: 4, against Manchester United (H) on 2024-11-01."
+    assert body["card"]["say"] == "Ann Bee has 4 goals for Ajax in the last five seasons."
+    assert (body["card"]["number"], body["card"]["line"]) == (4, "In 1 game.")
+    assert body["read_as"] == "Player season stat: Ann Bee (PSV), for Ajax, goals, all competitions, 2022/23 to 2026/27"
+    assert len(body["proof"]) == 1 and not computed(ask)
+    assert "11 goals in the last five seasons" in ask({**EVER_FOR_AJAX, "team": None}, "Ann Bee goals in the last five seasons")["headline"]
+
+
+@pytest.mark.parametrize("blanks, question, total", [
+    ({"team": "PSV", "season": "last"}, "Ann Bee goals for PSV last season", "3 goals for PSV in 2025/26"),
+    ({"team": "PSV", "competition": "eng.1"}, "Ann Bee Premier League goals for PSV this season", "2 goals for PSV this season in the Premier League"),
+    ({"team": "PSV", "venue": "away"}, "Ann Bee away goals for PSV this season", "1 goal for PSV away from home this season"),
+    ({"team": "PSV", "against": "Manchester United"}, "Ann Bee goals for PSV against Manchester United", "2 goals for PSV against Manchester United in the last five seasons"),
+    ({"team": "Ajax", "against": "Manchester United"}, "Ann Bee goals for Ajax against Manchester United", "4 goals for Ajax against Manchester United in the last five seasons"),
+])
+def test_one_club_works_with_every_other_condition(ask, blanks, question, total):
+    assert f"Ann Bee (PSV): {total}" in ask({**GOALS, **blanks}, question)["headline"]
+    assert not computed(ask)
+
+
+def test_no_goals_for_a_club_is_not_the_same_as_no_games_for_it(ask):
+    none = ask({**GOALS, "team": "PSV", "stat": "assists", "season": "last"}, "Ann Bee assists for PSV last season")
+    assert none["headline"].startswith("Ann Bee (PSV): 0 assists for PSV in 2025/26") and none["summary"] == "No assists in these games for PSV."
+    never = ask({**EVER_FOR_AJAX, "team": "Manchester United"}, "Ann Bee goals for Manchester United in the last five seasons")
+    assert never["message"] == "Ann Bee has no appearances for Manchester United in the last five seasons." and "headline" not in never
+
+
+def test_a_club_with_a_number_in_its_name_keeps_its_summary(ask, conn):
+    schalke = ("804", "Schalke 04")
+    play(conn, 94, 2022, 3, schalke, UTD, (2, 0), [("x1", "Ann Bee", schalke, 2, 0), ("x9", "Rob Oak", schalke, 0, 0)], "ger.1")
+    body = ask({**EVER_FOR_AJAX, "team": "Schalke 04"}, "Ann Bee goals for Schalke 04 in the last five seasons")
+    assert body["summary"] == "Most goals in a game for Schalke 04: 2, against Manchester United (H) on 2022-11-03."
+
+
+def test_the_club_he_played_for_is_picked_among_teams_only(ask):
+    app.dependency_overrides[get_client] = lambda: StandInAI(lambda *_: EVER_FOR_AJAX)
+    body = TestClient(app).post("/api/ask", json={"question": "Ann Bee goals for Ajax in the last five seasons", "chosen": {"Ann Bee": "x1"}}).json()
+    assert [o["name"] for c in body["candidates"] for o in c["options"]] == ["Ajax"]
+    assert "headline" not in ask({**EVER_FOR_AJAX, "team": "Cy Dee"}, "Ann Bee goals for Cy Dee in the last five seasons")
 
 
 # League

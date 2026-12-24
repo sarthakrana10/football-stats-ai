@@ -51,6 +51,7 @@ EXPECTED = {
     "Compare Erling Haaland and Phil Foden in goals and assists": "Erling Haaland (Manchester City): 5 goals and 0 assists; Phil Foden (Manchester City): 0 goals and 0 assists this season",
     "Erling Haaland's away goals this season": "Erling Haaland (Manchester City): 3 goals away from home this season (2 Premier League, 1 Champions League)",
     "How many goals does Erling Haaland have against Chelsea?": "Erling Haaland (Manchester City): 1 goal against Chelsea in the last five seasons",
+    "How many goals has Erling Haaland scored for Manchester City this season?": "Erling Haaland (Manchester City): 5 goals for Manchester City this season (4 Premier League, 1 Champions League)",
     "Manchester City's record last season": "Manchester City has no matches in 2025/26.",
     "Manchester City's top scorer": "Manchester City, most goals this season: top 4",
     "Manchester City's last 5 Champions League games": "Manchester City: 0 wins, 0 draws and 1 loss in their last 1 match in the Champions League (only 1 in the last five seasons)",

@@ -80,7 +80,7 @@ The Verified queries are listed with the blanks each one takes. Every other blan
 
 {library.prompt()}
 
-If no Verified query fits, the question asks for something a query's blanks can't express (such as "against top 6 teams", "since January", "since 2023/24", "from 2023 to 2025", "last 3 seasons", this season compared with last, next season, a month, a date, "in games he started", a player's stats for one club, or a season on a query that takes none), its stat is not one a query lists word for word (big chances, cards, tackles and fouls are not listed, and big chances are not chances), or the question names more than two players, the query is "none" with every blank null. "rephrasings" is null too: a question match records could answer, such as "Haaland's goals in games he started" or "Which team has the most points away from home?", is never an opinion, even when no Verified query fits it.
+If no Verified query fits, the question asks for something a query's blanks can't express (such as "against top 6 teams", "since January", "since 2023/24", "from 2023 to 2025", "last 3 seasons", this season compared with last, next season, a month, a date, "in games he started", a player's stats for one club on any query but player_season_stat, or a season on a query that takes none), its stat is not one a query lists word for word (big chances, cards, tackles and fouls are not listed, and big chances are not chances), or the question names more than two players, the query is "none" with every blank null. "rephrasings" is null too: a question match records could answer, such as "Haaland's goals in games he started" or "Which team has the most points away from home?", is never an opinion, even when no Verified query fits it.
 
 These everyday words mean a stat, so a question that uses one is never an opinion: {json.dumps(rules.GLOSSARY)}. If no Verified query has that stat, the query is "none" and "rephrasings" is null.
 
@@ -564,7 +564,7 @@ def build_answer(conn, request, question=""):
         result["answer_type"] = "verified"
         result["read_as"] = read_as(request)
         result["assumptions"] = verified_assumptions(request, question, result.get("season"))
-        result["summary"] = checked_summary(result.pop("summary"), result["proof"])
+        result["summary"] = checked_summary(result.pop("summary"), result["proof"], [row["name"] for row in request._named.values()])
         result["card"] = result.pop("card")  # Moved to the end, as the keys of every Answer come in the same order.
         if note:
             result["coverage_note"] = " ".join(n for n in (result.get("coverage_note"), note) if n)
@@ -603,6 +603,7 @@ def scope(request, current):
     seasons = request._seasons
     place = {"home": "at home", "away": "away from home"}.get(request.venue)
     parts = (
+        request.team and library.takes_a_player(request.query) and f"for {request._named['team']['name']}",
         place,
         request.against and f"against {request._named['against']['name']}",
         seasons and ("in the last five seasons" if len(seasons) > 1 else "this season" if seasons == [current] else f"in {season_name(seasons[0])}"),
@@ -621,7 +622,7 @@ def read_as(request):
         if blank in NAMES:
             chosen = request._named[blank]
             name = player_label(chosen) if kind_of(request, blank) == "players" else chosen["name"]
-            parts.append(f"against {name}" if blank == "against" else name)
+            parts.append(f"against {name}" if blank == "against" else f"for {name}" if blank == "team" and library.takes_a_player(request.query) else name)
         elif blank == "stat":
             parts.append(rules.stat_name(value))
         elif blank == "competition":
@@ -639,10 +640,10 @@ def read_as(request):
     return f"{library.DEFINITIONS[request.query].label}: {', '.join(parts)}"
 
 
-def checked_summary(text, proof):
-    """The Summary, unless it has a number that isn't in the Proof."""
+def checked_summary(text, proof, named):
+    """The Summary, unless it has a number that isn't in the Proof or in a name, such as Schalke 04."""
     rows = [{k: v for k, v in r.items() if k != "url"} for r in proof]
-    return text if text and numbers_in(text) <= numbers_in(json.dumps(rows, ensure_ascii=False)) else None
+    return text if text and numbers_in(text) <= numbers_in(json.dumps([rows, named], ensure_ascii=False)) else None
 
 
 def season_range(seasons, current):
