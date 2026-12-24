@@ -137,7 +137,7 @@ def read_only():
 
 def ask_turn(client, question, context):
     ai = RecordingAI(client)
-    state = {"step": None, "request": None, "sql": []}
+    state = {"step": None, "request": None, "sql": [], "rejected": []}
     started = time.monotonic()
     try:
         with read_only() as conn:

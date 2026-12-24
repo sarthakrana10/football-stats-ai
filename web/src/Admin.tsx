@@ -28,6 +28,7 @@ type Detail = Question & {
     error: string | null
     answer: Record<string, unknown> | null
     sql?: string
+    rejected?: { check: string; reason: string; query: string }[]
   } | null
 }
 
@@ -197,6 +198,8 @@ export default function Admin() {
           {detail.trace?.request ? jsonBlock(detail.trace.request) : <p>None</p>}
           <h3>SQL</h3>
           {detail.trace?.sql ? <pre className="table-scroll">{detail.trace.sql}</pre> : <p>None</p>}
+          <h3>Rejected queries</h3>
+          {detail.trace?.rejected?.length ? jsonBlock(detail.trace.rejected) : <p>None</p>}
           <h3>AI calls</h3>
           <div className="table-scroll" role="region" aria-label="AI calls" tabIndex={0}>
             <table>

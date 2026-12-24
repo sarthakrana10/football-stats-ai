@@ -13,7 +13,7 @@ import psycopg
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from app import db, names, rules, sql_checks
-from app.card import computed_card, the
+from app.card import ALL_FIVE, THIS_SEASON, computed_card, seasons_line, the, with_switch
 from app.rules import season_name, season_names
 from app.verified import library
 from app.verified.shared import ACROSS_LEAGUES, COMPETITION_BLANK, COMPETITIONS, LEAGUES, number, player_label, plural
@@ -121,7 +121,7 @@ Rankings by a total such as most goals, questions about named players, team rank
 
 Keep ties: use fetch first n rows with ties, never limit, and order by the ranked number only. "Top n" returns n rows, and a question for each season returns one row per season. Never return the same player twice unless a column such as season or competition tells the rows apart: add his rows up with group by player_id, player.
 
-"seasons" is which seasons the fan meant, and the query covers those: a list of the years they start, such as [2024, 2025], if the question names them, also as "last season"; "every" for every season, as explained above; or null if the question doesn't say. Null is not a guess at this season.
+"seasons" is which seasons the fan meant, and the query covers those: a list of the years they start, such as [2024, 2025], if the question names them, also as "last season", even ones the data doesn't have; "every" for every season, as explained above; or null if the question doesn't say. Null is not a guess at this season.
 
 "headline" is one sentence that answers the question. Never type a number in it: quote every value from the rows as {{1.column}}, where 1 is the row number, such as {{1.goals}} for the goals column of the first row. "per 90" is the one number you may write. Rows count from 1.
 
@@ -165,6 +165,8 @@ class Headline(BaseModel):
 
 
 REPAIR_ROWS = 12
+# What makes the Covered seasons sound like a whole career.
+CAREER = re.compile(r"^in (?:his|her|their) career,? |\s+(?:in|of|during|throughout|over|across) (?:his|her|their|the|a) (?:\w+ )?career\b|\bcareer[- ](?=\w)|\s+ever\b(?![- ]since)", re.I)
 PLACEHOLDER = re.compile(r"\{(\d+)\.(\w+)\}")
 REPEATABLE = re.compile(r"\b(?:top|last|first|at least|more than|minimum) \w+\b|\b\w+ or more\b|\bsince (?:\d+ )?[a-z]+ 20\d\d\b(?!/)|\b(?:20)?\d\d/\d\d\b|\b20\d\d\b|\b\d-\d\b", re.I)
 
@@ -173,7 +175,10 @@ def seasons_meant(conn, question, reply, named, current, covered):
     """The seasons a Computed Answer has to cover, and whether the fan or the AI said so. None for those code can't check: a range, a month or a date."""
     asked = rules.asked_seasons(question, current)
     if asked:
-        return asked, True
+        return asked & set(covered) or None, True
+    # "Since 2019/20" is every season there is.
+    if rules.since_before_the_data(question, covered):
+        return set(covered), True
     if rules.part_of_seasons(question):
         return None, False
     if isinstance(reply.seasons, list) and reply.seasons:
@@ -183,6 +188,14 @@ def seasons_meant(conn, question, reply, named, current, covered):
     if reply.seasons == "every" or re.search(r"\bopponent\s*=", reply.sql, re.I) or has_left(conn, named, current, reply.sql):
         return set(covered), True
     return None if asked is None else {current}, False
+
+
+def not_held(conn, question, read=(), bare=False):
+    """The reply to a question about seasons the app doesn't have, or None if it has at least one of them."""
+    current = db.current_season(conn)
+    covered = range(current - 4, current + 1)
+    seasons = rules.seasons_not_held(question, covered, read, bare)
+    return {"message": f"I don't have {season_names(seasons)}. My data covers {season_name(covered[0])} to {season_name(current)}.", "no_data": True} if seasons else None
 
 
 def absent(conn, players, teams, current):
@@ -199,7 +212,8 @@ def has_left(conn, named, current, sql):
     return any(last and (team not in there_now or sql_checks.counts_games_for(sql, {player, players[player]}, {team, teams[team]})) for (player, team), last in gone.items())
 
 
-def computed_answer(conn, question, client, run_sql, probe, read):
+def computed_answer(conn, question, client, run_sql, probe, read, rejected):
+    """Answers with a query the AI writes. "rejected" gets each query a check turned down, with the check and its reason."""
     current = db.current_season(conn)
     context = {"current_season": current, **as_found(conn, read)}
     context["found"] = {k: v for k, v in context["found"].items() if v}
@@ -210,50 +224,62 @@ def computed_answer(conn, question, client, run_sql, probe, read):
     word = rules.everyday_word(question)
     for effort in ("low", "medium"):
         reply = ask_ai(client, COMPUTE, json.dumps(sent), Computed, effort)
+        if missing := not_held(conn, question, reply.seasons if isinstance(reply.seasons, list) else (), bare=bool(reply.sql.strip())):
+            return missing
         if not reply.sql.strip():
             return {"message": OUTSIDE_DATA}
+        reject = lambda check, reason: rejected.append({"check": check, "reason": reason, "query": reply.sql})
         try:
             raw = run_sql(reply.sql)
         except psycopg.Error as e:
-            problem = f"The query failed: {str(e).splitlines()[0]}. Write one SELECT that reads only player_matches_ai and player_seasons_ai."
+            check, problem = "query runs", f"The query failed: {str(e).splitlines()[0]}. Write one SELECT that reads only player_matches_ai and player_seasons_ai."
         else:
             rows = [{k: shown(v) for k, v in r.items()} for r in raw]
             seasons = seasons_in(reply, rows)
             meant, named = seasons_meant(conn, question, reply, read.named, current, covered)
-            problem, note = check_computed(reply, rows, seasons, covered), None
+            problem, note, check = check_computed(reply, rows, seasons, covered), None, "rows"
             if not problem:
-                problem, note = sql_checks.check_query(reply.sql, raw, question, probe)
-            # A query for the wrong seasons often finds nothing, so both are told.
-            problem = " ".join(filter(None, (sql_checks.season_problem(reply.sql, seasons, question, meant, named, current, covered), problem)))
+                (problem, note), check = sql_checks.check_query(reply.sql, raw, question, probe), "query"
+            # A query for the wrong seasons or names often finds nothing, so all are told.
+            told = [("season", sql_checks.season_problem(reply.sql, seasons, question, meant, named, current, covered)),
+                    ("everything used", " ".join(sql_checks.unused(reply.sql, raw, read, question))), (check, problem)]
+            check, problem = (" and ".join(c for c, p in told if p), " ".join(p for _, p in told if p))
             if not problem and word and not sql_checks.reads_stat(reply.sql, word[1]):
-                problem = f'"{word[0]}" means {word[1]}. Answer with {word[1]}.'
+                check, problem = "everyday word", f'"{word[0]}" means {word[1]}. Answer with {word[1]}.'
             if not problem:
                 rows = [{k: quoted(v) if k == "season" or v is None else COMPETITIONS.get(v, v) if k == "competition" else v for k, v in r.items()} for r in rows]
-                usable = {s for s in covered if s >= rules.first_season(reply.sql) or s in seasons}
+                usable = {s for s in covered if s >= rules.first_covered(reply.sql) or s in seasons}
                 wrong = lambda: headline_fault(reply, raw, rows, question, seasons, usable, current)
                 season = one_season(reply.sql, seasons)
                 reply.headline = tidy_headline(reply.headline, season, current)
                 if wrong():
                     reply.headline = tidy_headline(repaired_headline(client, question, seasons, rows), season, current)
                     if wrong():
+                        reject("headline", f"Wrong for the rows: {reply.headline}")
                         break
                 headline = filled(reply.headline, rows)
                 rows = [{k: v for k, v in r.items() if k != "player_id" or "player" not in r} for r in rows]
                 result = {"headline": headline, "proof": sql_checks.trimmed(rows) if note else rows, "answer_type": "computed", "read_as": sql_read_as(reply.sql), "sql": reply.sql}
                 result["card"] = computed_card(reply.headline, headline, rows)
+                first = max(covered[0], sql_checks.first_season(reply.sql))
+                seen = sql_checks.seasons_read(reply.sql, covered)
+                taken = seen and sql_checks.seasons_by_date(reply.sql, probe)
+                counted = {s for s in (seen if taken is None else taken) or seasons if s >= first}
+                if counted and (line := seasons_line(headline, counted, covered)):
+                    result["card"]["line"] = line
                 if note:
                     result["cutoff_note"] = note
-                every_season = meant == set(covered) and not rules.asked_seasons(question, current) and sql_checks.seasons_read(reply.sql, covered)
+                every_season = meant == set(covered) and not rules.asked_seasons(question, current) and seen
                 result["assumptions"] = computed_assumptions(reply.sql, question, () if every_season else seasons, current, note)
                 coverage = rules.coverage_note(reply.sql, question, seasons, covered)
                 if every_season:
-                    first = max(covered[0], sql_checks.first_season(reply.sql))
                     result["assumptions"].insert(0, f"Seasons: {season_name(first)} to {season_name(current)}" if first < current else f"Season: {season_name(current)}")
                     if first > covered[0]:
                         coverage = rules.stats_note(rules.limited_stats(reply.sql), first, {first})
                 if coverage:
                     result["coverage_note"] = coverage
                 return result
+        reject(check, problem)
         sent = {"question": question, **context, "previous_sql": reply.sql, "problem": problem}
     return {"message": COULDNT_VERIFY, "answer_type": "computed"}
 
@@ -302,6 +328,8 @@ def tidy_headline(headline, season, current):
     if "{0." in headline:
         headline = PLACEHOLDER.sub(lambda m: f"{{{int(m[1]) + 1}.{m[2]}}}", headline)
     headline = re.sub(r"\{row\.(\w+)\}", r"{1.\1}", headline)
+    headline = CAREER.sub("", headline)
+    headline = headline[:1].upper() + headline[1:]
     if season is None:
         return headline
 
@@ -344,7 +372,7 @@ def check_computed(reply, rows, seasons, covered):
     """What is wrong with the query. headline_fault holds the checks on the headline, which keep the rows."""
     if any(s not in covered for s in seasons):
         return f"The data covers the seasons {covered[0]} to {covered[-1]} only. Use a season in that range."
-    first = rules.first_season(reply.sql)
+    first = rules.first_covered(reply.sql)
     if seasons and max(seasons) < first:
         limited = ", ".join(rules.limited_stats(reply.sql))
         return f"These columns have no values before season {first}: {limited}. If the question asks for them, answer for season {first} instead. If not, leave them out."
@@ -363,7 +391,7 @@ def headline_fault(reply, raw, rows, question, seasons, usable, current):
     return (
         not headline.strip()
         or bool(named - usable or seasons and named - seasons)
-        or re.search(r"\b(?:history|all[- ]time)\b", headline, re.I)
+        or re.search(r"\b(?:history|career|all[- ]time)\b", headline, re.I)
         or typed_numbers(headline, question, usable, seasons)
         or any(not 0 < int(m[1]) <= len(rows) or m[2] not in rows[0] for m in PLACEHOLDER.finditer(headline))
         or re.search(r"[{}]", filled(headline, rows))
@@ -535,6 +563,57 @@ AGAINST_A_GROUP = re.compile(r"\b(?:against|vs?|versus) (?:the )?(?:top|bottom|b
 HAT_TRICK = re.compile(r"\bhat[- ]?tricks?\b", re.I)
 
 
+def fill_left_out(request, read, question):
+    """The request with the competition, "league", home or away the question names in a blank the AI left empty, where that has only one meaning."""
+    blanks, only, venue = library.blanks(request.query), read.only_competitions(), rules.venue(question)
+    if rules.LEAVES_OUT.search(question):
+        return request
+    filled = {}
+    if only and "competition" in blanks and not request.competition:
+        if len(only) == 1:
+            filled["competition"] = next(iter(only))
+        elif only == set(LEAGUES) and not read.competitions and "competition" not in library.DEFINITIONS[request.query].needed:
+            filled["competition"] = "league"
+    # In a match between two teams, "at home" may be either one's home.
+    if venue and "venue" in blanks and not request.venue and request.query != "head_to_head":
+        filled["venue"] = venue
+    return request.model_copy(update=filled)
+
+
+def left_out(request, read, question, rows):
+    """What the question names that a Verified query doesn't use. "rows" is its Proof."""
+    used = {row["id"] for row in request._named.values()}
+    # A ranking that isn't limited to a player, or to a team, is about them all.
+    ranked = "players" if any("player" in r for r in rows) else "teams" if any("team" in r for r in rows) else None
+    if ranked and not (ranked == "teams" and library.takes_a_player(request.query)) and all(kind_of(request, slot) != ranked for slot in request._named):
+        used |= {row["id"] for row in read.named[ranked].values() if not names.named_after("against", row, question)}
+    found = [row["name"] for _, row in read.unused(question, used)]
+    only = read.only_competitions()
+    counted = set(LEAGUES if request.competition == "league" else [request.competition] if request.competition else COMPETITIONS)
+    table_of_none = "competition" in library.DEFINITIONS[request.query].needed and request.competition in (None, "league")  # The fan is asked for one.
+    if read.excluded:
+        if counted != set(COMPETITIONS) - read.excluded:
+            found.append("a competition it leaves out")
+    elif only and not table_of_none and not set(read.competitions.values()) <= counted <= only:
+        found.append(" and ".join([*read.competitions, *(["league"] if read.league else [])]))
+    venue = rules.venue(question)
+    if venue and request.venue != (venue_of_team(request, question, venue) or request.venue or venue):
+        found.append(venue)
+    if library.takes_a_player(request.query) and re.search(r"\bagainst\b", question, re.I) and not (request.against or request.opponent or request.query == "favourite_opponents"):
+        found.append("against")
+    return found
+
+
+def venue_of_team(request, question, venue):
+    """Where the request's team has to play. In a match between two teams that is only clear if the question says it between them, as in "PSV home record against Ajax"."""
+    if request.query != "head_to_head" or len(request._named) < 2:
+        return venue
+    text = " ".join(names.word_list(question))
+    team, opponent = (" ".join(request._named[slot]["words"]) for slot in ("team", "opponent"))
+    between = lambda first, second: re.search(rf"(?<!against )(?<!\bv )(?<!\bvs )\b{first}\b.*\b{venue}\b.*\b{second}\b", text)
+    return venue if between(team, opponent) else {"home": "away", "away": "home"}[venue] if between(opponent, team) else None
+
+
 def another_way(conn, request, question):
     """Whether the question needs a Computed Answer, whatever the AI picked."""
     word = rules.everyday_word(question)
@@ -556,6 +635,9 @@ def another_way(conn, request, question):
         return True
     current = db.current_season(conn)
     asked = rules.asked_seasons(question, current)
+    # Nothing but a Covered season may reach a Verified query.
+    if (asked or {s for s in [request.season] if isinstance(s, int)}) - set(range(current - 4, current + 1)):
+        return True
     # A season the AI missed must not be answered as another one.
     if not asked and request.season in (None, "this", "every") and rules.names_one_season(question):
         return True
@@ -597,19 +679,31 @@ def build_answer(conn, request, question=""):
     if request.query == "none":
         result = {"message": OPINION, "rephrasings": request.rephrasings[:2]}
     else:
+        found = library.answer(conn, request, question)
         # "season" takes the place of "seasons", so the reply's keys keep their order.
-        result = dict(("season", season_range(v, current)) if k == "seasons" else (k, v) for k, v in library.answer(conn, request, question).items())
+        result = dict(("season", season_range(v, current)) if k == "seasons" else (k, v) for k, v in found.items())
     if "headline" in result:
         result["answer_type"] = "verified"
         result["read_as"] = read_as(request)
         result["assumptions"] = verified_assumptions(request, question, result.get("season"))
         result["summary"] = checked_summary(result.pop("summary"), result["proof"], [row["name"] for row in request._named.values()])
         result["card"] = result.pop("card")  # Moved to the end, as the keys of every Answer come in the same order.
+        line = result["card"].get("line") or ""
+        # A query without a season, such as the last 5 games, has it only in its rows. "Only 3 in the last five seasons" already says which.
+        if not request._seasons and "last five seasons" not in line:
+            result["card"]["line"] = f"{line} {seasons_line('', set(found['seasons']), range(current - 4, current + 1))}".strip()
+        if switch := other_seasons(request, question, current):
+            result["card"]["chips"] = with_switch(result["card"]["chips"], switch)
         if note:
             result["coverage_note"] = " ".join(n for n in (result.get("coverage_note"), note) if n)
-    elif note and "outside the data" in note:
-        result["message"] = note.split(", so ")[0] + "."
     return result
+
+
+def other_seasons(request, question, current):
+    """The button that asks for the other choice of seasons, or None if the fan named one or there is no other."""
+    if not request._seasons or library.DEFINITIONS[request.query].every_season or rules.COVERAGE.get(request.stat, 0) >= current or rules.says_when(question, current):
+        return None
+    return ALL_FIVE if request._seasons == [current] else THIS_SEASON if len(request._seasons) > 1 else None
 
 
 def fill_seasons(conn, request, question, current):
@@ -623,17 +717,15 @@ def fill_seasons(conn, request, question, current):
             season = "every"  # He has left the club, so this season would be nothing.
     if {"games", "season"} <= set(library.blanks(request.query)):
         # 5 is only the default, and a named season has all its meetings.
-        if season is not None and request.games == 5 and "5" not in numbers_in(question):
+        if season is not None and request.games == 5 and "5" not in numbers_in(re.sub(r"\b(?:five|5) seasons\b", "", question, flags=re.I)):
             request.games = None
     elif library.DEFINITIONS[request.query].every_season:
         season = "every"
     elif season is None:
         season = "every" if request.against else library.default(request.query, "season", current)
     if season is not None:
-        request._seasons = list(covered) if season == "every" else [min(max(season, covered[0]), current)]
+        request._seasons = list(covered) if season == "every" else [season]
     seasons = set(request._seasons or covered)
-    if isinstance(season, int) and season not in covered:
-        return f"{rules.outside_data({season}, covered)}, so this uses {season_names(seasons)} instead."
     note = rules.coverage_note(request.stat or "", question, seasons, covered)
     if not note and min(seasons) < rules.COVERAGE.get(request.stat, 0):
         note = rules.stats_note([request.stat], rules.COVERAGE[request.stat])

@@ -144,6 +144,11 @@ def test_every_needed_blank_is_tried_below():
 @pytest.mark.parametrize("query, blank", [(query, blank) for query, blanks in NEEDED.items() for blank in blanks])
 def test_a_missing_detail_is_asked_for_or_the_ai_tries(ask, query, blank):
     question, request = next((q, e) for q, e in CASES if e["query"] == query)
+    # What the question does name is filled in or goes to the AI, so here it doesn't name it.
+    if blank == "competition":
+        question = "Show me the table, or the best per 90"
+    elif query in ASKS:
+        question = f"Compare {request['opponent' if blank in ('team', 'player') else 'team' if 'team' in NEEDED[query] else 'player']}"
     ai = StandInAI(lambda _: {**request, blank: None})
     app.dependency_overrides[get_client] = lambda: ai
     body = ask(question)

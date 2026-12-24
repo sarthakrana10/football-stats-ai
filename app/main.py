@@ -22,7 +22,7 @@ from app.db import DETAILED_FROM_SEASON
 from app.sync import COMPETITIONS
 from app.answer import (
     COMPUTE, COULDNT_VERIFY, FIX, MODEL, NOBODY, NO_PENALTIES, OUTSIDE_DATA, OUT_OF_TIME, PROMPT_VERSION, REWRITE, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, another_way,
-    build_answer, computed_answer, in_full, interpret, names_shown, nobody, settle, unpicked_in_sql, who_was_meant,
+    build_answer, computed_answer, fill_left_out, in_full, interpret, left_out, names_shown, nobody, not_held, settle, unpicked_in_sql, who_was_meant,
 )
 
 MAX_QUESTION = 300
@@ -152,14 +152,14 @@ class RecordingAI:
         return response
 
 
-def answer_status(request, answer):
+def answer_status(request, answer, no_data=False):
     if "headline" in answer:
         return "answered"
-    if "candidates" in answer or answer["message"].startswith(NOBODY):
+    if no_data or "candidates" in answer or answer["message"].startswith(NOBODY):
         return "no data"
     if answer["message"] == COULDNT_VERIFY:
         return "couldn't verify"
-    return "declined" if request.query == "none" else "no data"
+    return "declined" if request and request.query == "none" else "no data"
 
 
 def ms_since(started):
@@ -188,7 +188,7 @@ def log_question(conn, body, ai, started, status, state, step=None, shown=None, 
             "time_taken_ms": ms_since(started),
             "prompt_version": PROMPT_VERSION,
             "from_preview": os.environ.get("VERCEL_ENV") == "preview",
-            "trace": {"calls": calls, "request": request and request.model_dump(), "rewritten": state["rewritten"], "sql": ";\n\n".join(state["sql"]) or None, "error": error, "answer": shown},
+            "trace": {"calls": calls, "request": request and request.model_dump(), "rewritten": state["rewritten"], "sql": ";\n\n".join(state["sql"]) or None, "rejected": state["rejected"], "error": error, "answer": shown},
         })
 
 
@@ -264,7 +264,7 @@ def ask(body: Ask, http: Request, arrived_at=Depends(arrived), conn=Depends(get_
         return {"message": limit_message(*limited)}
     started = datetime.now(timezone.utc)
     ai = RecordingAI(client, arrived_at, conn)
-    state = {"step": None, "request": None, "rewritten": None, "sql": []}
+    state = {"step": None, "request": None, "rewritten": None, "sql": [], "rejected": []}
     try:
         with conn.transaction():
             answer = respond(body, conn, ai, state, run_sql)
@@ -276,7 +276,7 @@ def ask(body: Ask, http: Request, arrived_at=Depends(arrived), conn=Depends(get_
     except Exception as e:
         log_question(conn, body, ai, started, "errored", state, state["step"] or ai.step, error=repr(e))
         raise
-    status = answer_status(state["request"], answer)
+    status = answer_status(state["request"], answer, answer.pop("no_data", False))
     step = ai.step if status == "couldn't verify" else None
     answer["question_id"] = log_question(conn, body, ai, started, status, state, step, answer)
     return answer
@@ -434,7 +434,7 @@ def too_long(text, chosen):
 
 def names_to_pick(conn, body):
     """The names typed but not picked, for the visitor to choose from. It needs no AI, so a question held here isn't counted or logged."""
-    if rules.asks_penalties(body.question):
+    if rules.asks_penalties(body.question) or not_held(conn, body.question):
         return None
     asked = name_finder.read(conn, body.question, body.chosen).asked
     return who_was_meant(asked) if asked else None
@@ -496,6 +496,8 @@ def answer_question(body, conn, ai, state, run_sql):
     limit_statements(conn, ai.left())
     question = body.question
     if not rules.asks_penalties(question):
+        if missing := not_held(conn, question):
+            return missing
         question = full_question(body, ai)
         if not question.strip() or too_long(question.strip(), body.chosen):
             return {"message": COULDNT_VERIFY}
@@ -504,6 +506,8 @@ def answer_question(body, conn, ai, state, run_sql):
     if rules.asks_penalties(question):
         state["request"] = AnswerRequest(query="none", **dict.fromkeys(("player", "team", "opponent", "stat", "games", "competition", "limit")))
         return {"message": NO_PENALTIES}
+    if question != body.question and (missing := not_held(conn, question)):
+        return missing
     if question == body.question:
         read = name_finder.read(conn, question, body.chosen)
     else:
@@ -513,17 +517,28 @@ def answer_question(body, conn, ai, state, run_sql):
         return who_was_meant(read.asked)
     request = state["request"] = interpret(conn, question, ai, read)
     state["step"] = "answer"
+    if missing := not_held(conn, question, [request.season] if isinstance(request.season, int) else (), bare=request.query != "none"):
+        return missing
+    request = state["request"] = fill_left_out(request, read, question)
+    given = None
     if another_way(conn, request, question):
         request = state["request"] = request.model_copy(update={"query": "none", "rephrasings": None})
+    elif request.query != "none":
+        given = settle(conn, request, read, question)
+        if not given:
+            given = build_answer(conn, request, question)
+            if unused := left_out(request, read, question, given.get("proof", [])):
+                state["rejected"].append({"check": "everything used", "reason": f"Not used: {', '.join(unused)}", "query": request.query})
+                request = state["request"] = request.model_copy(update={"query": "none", "rephrasings": None})
     if request.query == "none" and len(request.rephrasings or []) < 2:
         state["step"] = "compute"
-        answer = computed_answer(conn, question, ai, lambda sql: state["sql"].append(sql) or timed(sql), timed, read)
+        answer = computed_answer(conn, question, ai, lambda sql: state["sql"].append(sql) or timed(sql), timed, read, state["rejected"])
         if (missing := [n for n, i in {**body.known, **body.chosen}.items() if i is None and n in read.unknown]) and answer.get("message") == OUTSIDE_DATA:
             answer = {"message": nobody(missing[0])}
         elif state["sql"]:
             answer = unpicked_in_sql(conn, state["sql"][-1], read, question) or answer
     else:
-        answer = settle(conn, request, read, question) or build_answer(conn, request, question)
+        answer = given or build_answer(conn, request, question)
     if "message" not in answer:
         answer["request"] = request.model_dump()
     if "message" not in answer or "rephrasings" in answer:

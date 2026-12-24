@@ -100,7 +100,7 @@ def test_the_headline_and_card_count_a_shootout_as_a_draw(ask, conn):
     body = ask("City record")
     assert body["headline"] == "Manchester City: 1 win, 5 draws and 0 losses, 10 goals for and 8 against, 1 clean sheet this season"
     assert body["card"] == {
-        "tab": "Manchester City, season", "chips": ["And in their last 5 games?"], "number": 1, "unit": "win",
+        "tab": "Manchester City, season", "chips": ["What about all five seasons?"], "number": 1, "unit": "win",
         "say": "Manchester City have 1 win, 5 draws and no losses this season.", "line": "10 goals for and 8 against, 1 clean sheet.",
     }
 

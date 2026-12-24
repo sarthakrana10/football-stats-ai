@@ -127,7 +127,7 @@ def test_the_card_and_summary_of_recent_form_show_a_shootout_as_a_draw(ask, conn
     body = ask("City form")
     assert body["summary"] == "Latest: Draw (won 4-3 on penalties) against Barcelona (Away), 1-1, on 2026-12-20."
     card = body["card"]
-    assert (card["number"], card["unit"], card["line"]) == (0, "wins", "")
+    assert (card["number"], card["unit"], card["line"]) == (0, "wins", "In 2026/27.")
     assert card["say"] == "Manchester City have no wins, 2 draws and no losses in their last 2 matches."
     assert card["strip"][-1] == {"value": "Drew", "name": "Barcelona", "hit": False, "note": "1-1, won 4-3 on penalties"}
 

@@ -19,7 +19,7 @@ The short text in an Answer that puts the numbers in context. It may only mentio
 _Avoid_: Commentary, explanation
 
 **Card**:
-The short version of an Answer that the page draws: one plain sentence, and where it fits one big number, a side-by-side score, a row of games or bars. Built by code from the same rows as the Proof, never by the AI.
+The short version of an Answer that the page draws: one plain sentence, and where it fits one big number, a side-by-side score, a row of games or bars. Built by code from the same rows as the Proof, never by the AI. It names the seasons it covers, and when the question named none, its first button asks for the other choice: all five seasons or this one.
 _Avoid_: Widget, tile, headline
 
 **Correct**:
@@ -37,7 +37,7 @@ _Avoid_: Last updated, freshness
 ### Questions
 
 **Verified query**:
-A hand-checked query with typed blanks (player, team, stat, competition, season, home or away, opponent, window, limit) that answers a whole family of questions however they are worded. Every blank is resolved before the query runs, a player blank only against players and a team blank only against teams. The library starts with the eight common kinds of question below and grows when a Computed Answer is checked and promoted. If a question leaves out a name or competition its kind makes no sense without, the app asks for it: a competition for a table, two teams for a head-to-head or a team comparison, two players for a player comparison. Any other missing detail gets a Computed Answer, unless the query has a default for it, such as the last 5 games or the top 10. A factual question that no Verified query fits gets a Computed Answer; only a question that asks for an opinion rather than a number ("most underrated") is declined, with two rephrasings that can be measured, or one that needs a fact the data lacks, such as penalties.
+A hand-checked query with typed blanks (player, team, stat, competition, season, home or away, opponent, window, limit) that answers a whole family of questions however they are worded. Every blank is resolved before the query runs, a player blank only against players and a team blank only against teams. The library starts with the eight common kinds of question below and grows when a Computed Answer is checked and promoted. If a question leaves out a name or competition its kind makes no sense without, the app asks for it: a competition for a table, two teams for a head-to-head or a team comparison, two players for a player comparison. Any other missing detail gets a Computed Answer, unless the query has a default for it, such as the last 5 games or the top 10. If the AI leaves out a competition, "league", or home or away that the question names, code fills it in; anything else named but not used gets a Computed Answer. A factual question that no Verified query fits gets a Computed Answer; only a question that asks for an opinion rather than a number ("most underrated") is declined, with two rephrasings that can be measured, or one that needs a fact the data lacks, such as penalties.
 _Avoid_: Template, saved query, trusted asset, question type
 
 **Read as line**:
@@ -53,7 +53,7 @@ A short label on an Answer for one default the app applied: the season, the stat
 _Avoid_: Tag, hint
 
 **Coverage note**:
-The line on an Answer that says the data covers only part of what was asked, and what the Answer uses instead.
+The line on an Answer that says the data covers only part of what was asked, such as "since 2019/20", or that a stat starts later. If the app has none of the seasons asked for, there is no Answer and no nearest season: the reply is "I don't have 2007/08. My data covers 2022/23 to 2026/27."
 _Avoid_: Warning, disclaimer
 
 **Verified Answer**:
@@ -61,7 +61,7 @@ An Answer produced by a Verified query with only its blanks filled in.
 _Avoid_: Official answer, certified answer
 
 **Computed Answer**:
-An Answer produced by a query the AI wrote for this question, because no Verified query fits. Its query is kept for the owner; the page does not label it or show the query to visitors.
+An Answer produced by a query the AI wrote for this question, because no Verified query fits. Its query must use every player, team, competition, season and home or away the question names. If it doesn't, the AI tries once more, and after that the app says it couldn't verify an answer. Its query is kept for the owner; the page does not label it or show the query to visitors.
 _Avoid_: Best effort, fallback, guess
 
 **Follow-up**:

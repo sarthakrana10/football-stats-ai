@@ -1,9 +1,12 @@
 """The short version of an Answer that the page draws: one sentence, one big number, no jargon."""
 import re
 
+from app import rules
 from app.rules import stat_name
 
 STRIP_GAMES = 10
+FIVE_SEASONS = "In the last five seasons"
+ALL_FIVE, THIS_SEASON = "What about all five seasons?", "What about this season?"
 # What a big number may count, with a competition or a few plain words before it.
 UNIT = re.compile(
     r" ((?:[A-Z]\w+ ){0,3}(?:(?:league|home|away|big|key|own|yellow|red) )*"
@@ -64,10 +67,24 @@ def by_season_card(request, rows, name, tab, have, chip):
 
     return {
         "tab": f"{tab}, by season",
+        **({"line": f"{FIVE_SEASONS}."} if best else {}),
         "say": f"{whose(name)} most {word} in a season{where}: {best}, in {top}." if best else f"{name} {have} no {word}{request._scope}.",
         "strip": [{"value": "–" if value(r) == "n/a" else value(r), "name": r["season"], "note": note(r), "hit": value(r) == best > 0} for r in rows],
         "chips": [chip, f"{name} last 5 games"],
     }
+
+
+def seasons_line(text, seasons, covered):
+    """The seasons an Answer covers, as a sentence, unless its text already names them."""
+    if len(seasons) == len(covered):
+        return None if re.search(r"\b(?:last|past) (?:five|5) seasons\b", text, re.I) else f"{FIVE_SEASONS}."
+    named = rules.season_text(text)[1] | rules.bare_years(text) | {rules.meant_season(words, covered[-1]) for words in rules.SEASON_WORDS.findall(text)}
+    return None if seasons <= named else f"In {names_list([rules.season_name(s) for s in sorted(seasons)])}."
+
+
+def with_switch(chips, switch):
+    """The buttons with the one for the other seasons first, in the place of the same one or else of the first."""
+    return [switch, *([c for c in chips if c != switch] if switch in chips else chips[1:])] if chips else chips
 
 
 def computed_card(template, headline, rows):

@@ -17,22 +17,21 @@ FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 NONE = {"query": "none", "player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None}
 TOP_SCORER = "select player, goals from player_seasons_ai where competition = 'eng.1' and season = 2026 order by goals desc limit 1"
 GOOD = {"sql": TOP_SCORER, "headline": "{1.player} has the most Premier League goals this season: {1.goals}"}
-EMPTY = {"sql": "select player, goals from player_seasons_ai where competition = 'esp.1'", "headline": "{1.player}: {1.goals}"}
+EMPTY = {"sql": "select player, goals from player_seasons_ai where competition = 'eng.1' and goals > 99", "headline": "{1.player}: {1.goals}"}
 
 QUESTIONS = {
     "Most Premier League goals this season": [GOOD],
     "Most goals, base table first": [{"sql": "select * from appearances", "headline": "{1.player_id}"}, GOOD],
     "Most goals, writes": [{"sql": "delete from players", "headline": "Done"}, {"sql": "update players set name = 'x'", "headline": "Done"}],
-    "Most La Liga goals": [EMPTY, GOOD],
-    "Most La Liga goals, twice": [EMPTY, EMPTY, GOOD],
-    "Most xG in 2019/20": [{"sql": "select player, xg from player_seasons_ai where season = 2019", "headline": "{1.player}: {1.xg}"}, GOOD],
+    "Most Premier League goals": [EMPTY, GOOD],
+    "Most Premier League goals, twice": [EMPTY, EMPTY, GOOD],
+    "Most xG": [{"sql": "select player, xg from player_seasons_ai where season = 2019", "headline": "{1.player}: {1.xg}"}, GOOD],
     "Most xG, all null": [{"sql": "select player, xg from player_seasons_ai where player = 'Phil Foden'", "headline": "{1.player}: {1.xg}"}, GOOD],
     "Most goals, number typed": [{"sql": TOP_SCORER, "headline": "{1.player} has 4 goals"}, GOOD],
     "Most goals, missing column": [{"sql": TOP_SCORER, "headline": "{1.player} has {1.assists}"}, GOOD],
     "Top 1 scorer in 2026/27": [{"sql": TOP_SCORER, "headline": "Top 1 scorer in 2026/27: {1.player}"}],
     "Did Haaland score 20 goals this season?": [{"sql": TOP_SCORER, "headline": "Yes, {1.player} has scored 20 goals this season"}, GOOD],
     "Did Haaland score twenty goals this season?": [{"sql": TOP_SCORER, "headline": "Yes, {1.player} has scored twenty goals"}, GOOD],
-    "Most goals in 2019/20": [{"sql": TOP_SCORER, "headline": "Most goals in 2019/20: {1.player}"}, GOOD],
     "Season as text": [{"sql": "select player, season::text as season, null::int as x, true as y, array[1.5] as z from player_seasons_ai where goals = 4 union all select 'A', '2026', 1, false, null union all select 'B', '2026', 2, null, array[2.5]", "headline": "{1.player}"}],
     "Broken reply": [{}],
     "Which World Cup had the most goals?": [{"sql": "", "headline": ""}, GOOD],
@@ -154,8 +153,8 @@ def test_sql_that_tries_to_write_changes_nothing_and_gives_couldnt_verify(ask, a
 
 
 @pytest.mark.parametrize("question, problem, found", [
-    ("Most La Liga goals", "no rows", {"found": {"competitions": {"La Liga": "esp.1"}}}),
-    ("Most xG in 2019/20", "2022 to 2026", {}),
+    ("Most Premier League goals", "no rows", {"found": {"competitions": {"Premier League": "eng.1"}}}),
+    ("Most xG", "2022 to 2026", {}),
     ("Most xG, all null", "mostly null", {}),
 ])
 def test_a_failed_check_is_retried_with_the_problem_stated(ask, ai, question, problem, found):
@@ -180,7 +179,7 @@ def test_a_failed_headline_is_written_again_without_a_new_query(ask, ai, questio
 
 
 def test_a_second_failure_gives_couldnt_verify_without_a_third_try(ask, ai, conn):
-    body = ask("Most La Liga goals, twice")
+    body = ask("Most Premier League goals, twice")
     assert body["message"] == answer.COULDNT_VERIFY
     assert len(computes(ai)) == 2
     assert len(ai.sent) == 3
@@ -206,12 +205,6 @@ def test_a_failed_connection_to_the_ai_database_is_logged_as_errored_without_a_r
     row = conn.execute("select * from questions order by id desc limit 1").fetchone()
     assert (row["answer_status"], row["failed_step"]) == ("errored", "compute")
     assert "secret" not in json.dumps(row["trace"])
-
-
-def test_a_retry_that_switches_to_a_covered_season_says_which_season_it_used(ask):
-    body = ask("Most xG in 2019/20")
-    assert body["coverage_note"] == "2019/20 is outside the data, which covers 2022/23 to 2026/27, so this uses 2026/27 instead."
-    assert "coverage_note" not in ask("Most Premier League goals this season")
 
 
 def test_the_headline_may_repeat_numbers_from_the_question(ask, ai):
