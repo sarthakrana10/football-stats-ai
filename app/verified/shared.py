@@ -3,6 +3,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from app.card import names_list
 from app.rules import season_name
 
 COMPETITIONS = {
@@ -62,6 +63,10 @@ def every_row(request, rows):
 
 def plural(n, word):
     return f"{n} {word}" if n == 1 else f"{n} {word}{'es' if word.endswith(('ch', 'ss')) else 's'}"
+
+
+def names_or_count(names, word):
+    return names_list(names) if len(names) < 4 else f"{len(names)} {word}"
 
 
 def nothing(request, current, text):

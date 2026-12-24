@@ -5,7 +5,7 @@ from app import db
 from app.card import STRIP_GAMES, by_season_card, count, names_list, natural, surname, the, whose
 from app.rules import COVERAGE, season_name, stat_name, stats_note
 from app.verified.shared import (
-    AGAINST, AVERAGES, COMPETITIONS, STAT_KEYS, UNSUPPORTED, WORST, Definition, every_row, match_url, nothing, number, only_found, player_label, player_url, plural, results_url,
+    AGAINST, AVERAGES, COMPETITIONS, STAT_KEYS, UNSUPPORTED, WORST, Definition, every_row, match_url, names_or_count, nothing, number, only_found, player_label, player_url, plural, results_url,
     season_lines, split, wants_else,
 )
 
@@ -403,7 +403,7 @@ def find_big_games(conn, request):
     big = [r for r in known if game_value(r, request.stat) >= request.at_least]
     return {
         "proof": games_proof(request, big, request.stat), "seasons": request._seasons,
-        "facts": {"player": player["name"], "label": player_label(player), "big": len(big), "known": len(known), "games": len(rows)},
+        "facts": {**player_facts(player, rows, request.stat), "big": len(big)},
     }
 
 
@@ -478,7 +478,7 @@ def find_opponents(conn, request):
         ],
         "seasons": request._seasons,
         "facts": {
-            "player": player["name"], "label": player_label(player), "known": len(known), "games": len(rows),
+            **player_facts(player, rows, stat),
             "opponents": [(name(team), number(totals[team])) for team in top], "first": [name(team) for team in top if ranks[team] == 1],
         },
     }
@@ -492,10 +492,9 @@ def opponents_headline(request, found):
 def opponents_card(request, found, question):
     facts, word = found["facts"], stat_name(request.stat)
     name, first, best = facts["player"], facts["first"], facts["opponents"][0][1]
-    who = names_list(first) if len(first) < 4 else f"{len(first)} clubs"
     return {
         "tab": f"{surname(name)}, favourite opponents", "number": best, "unit": word[:-1] if best == 1 and word in ("goals", "assists", "shots", "minutes") else word,
-        "say": f"{whose(name)} most {word} against one club{request._scope}: {best}, against {who}.",
+        "say": f"{whose(name)} most {word} against one club{request._scope}: {best}, against {names_or_count(first, 'clubs')}.",
         "bars": [{"name": opponent, "value": total} for opponent, total in facts["opponents"]],
         "chips": [f"{name} goals against {first[0]}", f"{name} last 5 games"],
     }

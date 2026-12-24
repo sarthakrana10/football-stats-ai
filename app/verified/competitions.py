@@ -2,11 +2,7 @@
 from app import db
 from app.card import count, names_list, the
 from app.rules import COVERAGE, stat_name, stats_note
-from app.verified.shared import AGAINST, COMPETITIONS, STAT_KEYS, WORST, Definition, every_row, nothing, number, player_url, wants_else
-
-
-def leaders_text(leaders):
-    return names_list(leaders) if len(leaders) < 4 else f"{len(leaders)} players"
+from app.verified.shared import AGAINST, COMPETITIONS, STAT_KEYS, WORST, Definition, every_row, names_or_count, nothing, number, player_url, wants_else
 
 
 def find_top(conn, request):
@@ -23,16 +19,16 @@ def find_top(conn, request):
     return {
         "proof": [{"rank": 1 + sum(o["total"] > r["total"] for o in rows), "player": r["name"], "total": r["total"], "url": player_url(r["player_id"])} for r in rows],
         "seasons": request._seasons,
-        "facts": {"title": title, "leaders": [r["name"] for r in rows if r["total"] == best], "best": best, "shown": len(rows)},
+        "facts": {"title": title, "leaders": [r["name"] for r in rows if r["total"] == best], "best": best},
         # A button is about the leader, who may share his name with another player.
         "names": {rows[0]["name"]: rows[0]["player_id"]},
     }
 
 
 def top_headline(request, found):
-    facts, limit = found["facts"], request.limit
-    ties = f" ({facts['shown']} players, as ties at the cut-off are included)" if facts["shown"] > limit else ""
-    return f"{facts['title']}, most {request.stat}{request._scope}: top {min(limit, facts['shown'])}{ties}"
+    shown, limit = len(found["proof"]), request.limit
+    ties = f" ({shown} players, as ties at the cut-off are included)" if shown > limit else ""
+    return f"{found['facts']['title']}, most {request.stat}{request._scope}: top {min(limit, shown)}{ties}"
 
 
 def top_summary(request, found):
@@ -46,7 +42,7 @@ def top_card(request, found, question):
     return {
         "tab": f"{title if named else 'Top'} {'scorers' if request.stat == 'goals' else 'assists'}",
         "number": best, "unit": one if best == 1 else request.stat,
-        "say": f"{leaders_text(leaders)} {'leads' if len(leaders) == 1 else 'lead'} {f'{the(title)} ' if named else ''}with {count(best, one)}{request._scope}{'' if named else ' in all competitions'}.",
+        "say": f"{names_or_count(leaders, 'players')} {'leads' if len(leaders) == 1 else 'lead'} {f'{the(title)} ' if named else ''}with {count(best, one)}{request._scope}{'' if named else ' in all competitions'}.",
         "bars": [{"name": r["player"], "value": r["total"]} for r in found["proof"]],
         "chips": ["And assists?" if request.stat == "goals" else "And goals?", f"{leaders[0]} last 5 games", *([f"{title} last 5 games" if request.team else f"{title} table"] if named else [])],
     }
@@ -106,7 +102,7 @@ def find_table(conn, request):
                 row["deductions"] = r["stats"].get("deductions", "")
             row["url"] = f'https://www.espn.com/soccer/team/_/id/{r["team_id"]}'
             proof.append(row)
-    return {"proof": proof, "seasons": [table["season"]], "facts": {"competition": name, "leader": proof[0]["team"], "points": proof[0]["points"], "group": proof[0].get("group")}}
+    return {"proof": proof, "seasons": [table["season"]], "facts": {"competition": name}}
 
 
 def table_headline(request, found):
@@ -114,16 +110,16 @@ def table_headline(request, found):
 
 
 def table_summary(request, found):
-    facts = found["facts"]
-    return f"{facts['leader']} top {'the table' if facts['group'] is None else facts['group']} on {facts['points']} points."
+    first = found["proof"][0]
+    return f"{first['team']} top {first.get('group', 'the table')} on {first['points']} points."
 
 
 def table_card(request, found, question):
-    facts, rows = found["facts"], found["proof"]
-    competition, first = the(facts["competition"]), facts["leader"]
-    made = {"tab": f"{facts['competition']} table", "chips": [f"{first} last 5 games", f"Top scorers in {competition}"]}
+    name, rows = found["facts"]["competition"], found["proof"]
+    competition, first = the(name), rows[0]["team"]
+    made = {"tab": f"{name} table", "chips": [f"{first} last 5 games", f"Top scorers in {competition}"]}
     points = [str(r["points"]) for r in rows]
-    if len(rows) < 2 or facts["group"] is not None or not all(p.isdigit() for p in points):
+    if len(rows) < 2 or "group" in rows[0] or not all(p.isdigit() for p in points):
         return {**made, "say": f"Here's {competition} table."}
     gap = int(points[0]) - int(points[1])
     lead = f"{count(gap, 'point')} clear" if gap > 0 else f"level on points with {rows[1]['team']}"
@@ -188,7 +184,7 @@ def rates_card(request, found, question):
     percent, unit = "%" if word.endswith(" %") else "", word.removesuffix(" %")
     return {
         "tab": f"Best {unit}", "number": best, "unit": f"{percent} {unit}".strip(),
-        "say": f"{leaders_text(leaders)} {'has' if len(leaders) == 1 else 'have'} the best {unit}{request._scope}, with {best}{percent}.",
+        "say": f"{names_or_count(leaders, 'players')} {'has' if len(leaders) == 1 else 'have'} the best {unit}{request._scope}, with {best}{percent}.",
         "line": found["cutoff_note"],
         "bars": [{"name": r["player"], "value": r[word]} for r in found["proof"]],
         "chips": [f"{leaders[0]} last 5 games"],
