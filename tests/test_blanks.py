@@ -311,3 +311,74 @@ def test_the_competition_blank_on_recent_games_and_meetings(ask):
 def test_a_condition_with_no_blank_gets_a_computed_answer(ask, request_, question):
     ask(request_, question)
     assert computed(ask)
+
+
+# League
+
+@pytest.fixture
+def cup(ask, conn):
+    """A big Champions League win for PSV, which no question about the league may count."""
+    play(conn, 93, 2026, 22, PSV, UTD, (5, 0), [("x1", "Ann Bee", PSV, 5, 0)], "uefa.champions")
+
+
+def test_league_goals_leave_out_the_champions_league_and_name_each_league(ask, cup):
+    body = ask({**GOALS, "competition": "league"}, "Ann Bee league goals this season")
+    assert body["headline"] == "Ann Bee (PSV): 4 goals this season in the league (2 Premier League, 2 La Liga)"
+    assert body["card"]["say"] == "Ann Bee has 4 goals this season in the league."
+    assert body["card"]["line"] == "In 4 games. 2 in the Premier League, 2 in La Liga."
+    assert body["read_as"] == "Player season stat: Ann Bee (PSV), goals, the league, 2026/27"
+    assert "All competitions" not in body["assumptions"]
+    assert "9 goals this season" in ask(GOALS, "Ann Bee goals this season")["headline"]
+
+
+def test_a_league_inside_a_competitions_name_is_that_competition(ask, cup):
+    body = ask({**GOALS, "competition": "uefa.champions"}, "Ann Bee Champions League goals this season")
+    assert body["headline"] == "Ann Bee (PSV): 5 goals this season in the Champions League"
+
+
+@pytest.mark.parametrize("request_, question, headline", [
+    (q("player_recent_form", player="Ann Bee", stat="goals", games=1), "Ann Bee goals in the last league game", "Ann Bee (PSV): 1 goal in his last 1 game in the league"),
+    (PAIR, "Compare Ann Bee and Cy Dee league goals", "Ann Bee (PSV): 4 goals; Cy Dee (Ajax): 1 goal this season in the league"),
+    (q("player_by_season", player="Ann Bee", stat="goals", season="every"), "Ann Bee league goals each season", "in the last five seasons in the league: 2022/23 n/a, 2023/24 n/a, 2024/25 4, 2025/26 3, 2026/27 4"),
+    (q("big_games", player="Ann Bee", stat="goals", at_least=3), "Ann Bee league hat-tricks", "Ann Bee (PSV): 0 hat-tricks in 4 games this season in the league"),
+    (q("favourite_opponents", player="Ann Bee", stat="goals", season="this"), "Who has Ann Bee scored most league goals against this season", "this season in the league: 3 against Ajax"),
+    (q("team_recent_form", team="PSV", games=1), "PSV last league game", "PSV: 0 wins, 1 draw and 0 losses in their last 1 match in the league"),
+    (RECORD, "PSV league record", "PSV: 1 win, 2 draws and 1 loss, 5 goals for and 4 against, 1 clean sheet this season in the league"),
+    (MEETINGS, "PSV v Ajax in the league", "PSV 2 wins, Ajax 1 win and 1 draw in their last 4 meetings in the league (only 4 in the last five seasons)"),
+    (q("team_comparison", team="PSV", opponent="Ajax"), "Compare PSV and Ajax in the league", "2 clean sheets this season in the league"),
+    (q("team_ranking", stat="goals", limit=1), "Most league goals by a team", "Most goals this season in the league: Manchester City with 9"),
+    (q("team_ranking", stat="goals_conceded", limit=5), "Fewest league goals conceded", "Fewest goals conceded this season in the league"),
+    (q("team_by_season", team="PSV", stat="goals", season="every"), "PSV league goals each season", "2024/25 n/a, 2025/26 3, 2026/27 5"),
+    (q("biggest_results", team="PSV", stat="wins", limit=1), "PSV biggest league win", "PSV's biggest win this season in the league: PSV 3-1 Ajax"),
+    (q("team_streak", team="PSV", stat="wins"), "PSV longest league winning run", "PSV's longest winning run this season in the league: 1 match"),
+    ({**TOP, "team": "PSV"}, "PSV top league scorer", "PSV, most goals this season in the league: top 1"),
+    (TOP, "Top scorers in the league", "All five leagues, most goals this season in the league: top 5"),
+])
+def test_every_query_with_a_competition_blank_takes_the_league(ask, cup, request_, question, headline):
+    body = ask({**request_, "competition": "league"}, question)
+    assert headline in body["headline"], body["headline"]
+    assert "in the league" in body["card"]["say"] and "all competitions" not in body["card"]["say"]
+    assert "Champions League" not in str(body["proof"]) and "/league/league" not in str(body["proof"])
+
+
+def test_a_comparison_adds_up_the_leagues_and_not_all_competitions(ask, cup):
+    proof = ask({**PAIR, "competition": "league"}, "Compare Ann Bee and Cy Dee league goals")["proof"]
+    assert [(r["competition"], r["goals"]) for r in proof if r["player"] == "Ann Bee"] == [("Premier League", 2), ("La Liga", 2), ("All leagues", 4)]
+
+
+def test_nothing_in_the_league_is_a_plain_sentence(ask):
+    assert ask({**TOP, "team": "Manchester United", "competition": "league"}, "Man Utd top league scorer")["message"] == "No goals recorded for Manchester United this season in the league yet."
+
+
+def test_a_table_and_a_rate_ranking_need_one_competition(ask):
+    assert ask(q("competition_table", competition="league"), "Show me the league table")["message"] == 'Please name a competition, for example "Show me the Premier League table".'
+    assert not computed(ask)
+    ask(q("rate_ranking", stat="goals_per90", competition="league", limit=10), "Best goals per 90 in the league")
+    assert computed(ask)
+
+
+def test_the_ai_is_told_what_league_means_on_both_routes(ask):
+    ask(q("none"), "Ann Bee league shots this season")
+    told = {system for system, _ in ask.ai.sent}
+    assert {answer.PICK, answer.COMPUTE} <= told
+    assert all("five domestic leagues (eng.1, esp.1, ger.1, ita.1, fra.1) and never the Champions League" in system for system in told)

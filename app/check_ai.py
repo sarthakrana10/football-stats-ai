@@ -59,6 +59,8 @@ CASES = [
     ("Compare Manchester City and Arsenal this season", req("team_comparison", team="Manchester City", opponent="Arsenal", season="this")),
     ("Manchester City vs Arsenal", req("head_to_head", team="Manchester City", opponent="Arsenal", games=5)),
     ("Erling Haaland's goals each season", req("player_by_season", player="Erling Haaland", stat="goals", season="every")),
+    ("How many league goals has Erling Haaland scored this season?", req("player_season_stat", player="Erling Haaland", stat="goals", competition="league", season="this")),
+    ("Show me the league table", req("competition_table")),
     ("Best goals per 90 in the Premier League", req("rate_ranking", stat="goals_per90", competition="eng.1", limit=10)),
     ("How many hat-tricks has Erling Haaland scored this season?", req("big_games", player="Erling Haaland", stat="goals", at_least=3, season="this")),
     ("In how many games has Erling Haaland scored this season?", req("big_games", player="Erling Haaland", stat="goals", at_least=1, season="this")),

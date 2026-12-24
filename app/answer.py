@@ -15,7 +15,7 @@ from app import db, names, rules, sql_checks
 from app.card import computed_card, the
 from app.rules import season_name, season_names
 from app.verified import library
-from app.verified.shared import COMPETITIONS, number, player_label, plural
+from app.verified.shared import COMPETITION_BLANK, COMPETITIONS, LEAGUES, number, player_label, plural
 
 MODEL = "anthropic:claude@haiku-5.5"
 USD_PER_MILLION_TOKENS = {"input": 0.10, "output": 0.50, "cached": 0.01, "cache_write": 0.125}
@@ -36,7 +36,7 @@ class Request(BaseModel):
     opponent: str | None
     stat: Literal[tuple(dict.fromkeys(stat for d in library.DEFINITIONS.values() for stat in d.stats))] | None
     games: int | None
-    competition: Literal[tuple(COMPETITIONS)] | None
+    competition: Literal[tuple(COMPETITION_BLANK)] | None
     limit: int | None
     season: Literal["this", "last", "before last", "every"] | int | None = None
     venue: Literal["home", "away"] | None = None
@@ -50,15 +50,17 @@ class Request(BaseModel):
     def only(self):
         """The limits on which matches count, as the database queries take them."""
         return {
-            "seasons": self._seasons, "competition": self.competition, "at_home": self.venue and self.venue == "home",
+            "seasons": self._seasons, "competitions": LEAGUES if self.competition == "league" else self.competition and [self.competition], "at_home": self.venue and self.venue == "home",
             "against": self._named["against"]["id"] if self.against else None,
         }
 
 
+LEAGUE = f"""When the question says "league" on its own, such as "league goals" or "in the league", it means the five domestic leagues ({", ".join(LEAGUES)}) and never the Champions League. "League" inside a competition's name, such as Champions League or Premier League, means that competition."""
+
 REWRITE = """You rewrite the latest question sent to a football stats app so that it makes sense on its own, as JSON: "question".
 
 The message is a JSON object with "earlier" (what was asked before and the answer shown, oldest first) and "latest".
-If the latest question only makes sense after the earlier ones, write it out in full. Keep every player, team, opponent, competition, season, home or away and ranking size (top 5) that the conversation is still about, unless the latest question changes it. Replace words like "him", "they", "that team" with the name from the earlier questions or answers.
+If the latest question only makes sense after the earlier ones, write it out in full. Keep every player, team, opponent, competition (also just "league"), season, home or away and ranking size (top 5) that the conversation is still about, unless the latest question changes it. Replace words like "him", "they", "that team" with the name from the earlier questions or answers.
 Keep season words as they were asked, such as "last season". If the latest question already makes sense on its own, return it unchanged.
 Never answer it, and never add a condition nobody asked for."""
 
@@ -69,7 +71,7 @@ found.competitions gives the code of each competition the question names, keyed 
 "unknown", if it is there, lists words that match no player or team in the data. If the question uses them as the name of a player or team, put them in the blank as they are written, or in full for a short name such as "KDB".
 
 These blanks mean the same on every query that takes them. Each is null unless the question asks for it:
-- competition: one of {json.dumps(COMPETITIONS)} (code to name), written as the code.
+- competition: one of {json.dumps(COMPETITIONS)} (code to name), written as the code, or "league". {LEAGUE} For those five the blank is "league", except on competition_table and rate_ranking, which need one competition: there it is null.
 - season: "this" for this season, "last" for last season (also "last term" or "the previous season"), "before last" for the season before last or two seasons ago, and "every" for ever, career, all time, the last five seasons, or in every or each season. For a season written as a year, the year it starts, such as 2023 for "2023/24" or "23/24". Never work out a year from words like "last season".
 - venue: "home" or "away", for home games only or away games only.
 - against: the one team the matches were played against, such as Chelsea in "Haaland's goals against Chelsea".
@@ -88,6 +90,7 @@ RULES = f"""You may read only these two views:
 player_matches_ai: one row per player per match. Columns: player_id, player, team_id, team, match_id, competition, season, match_date, at_home, opponent, goals_for, goals_against, started, {", ".join(db.MATCH_STATS)}.
 player_seasons_ai: one row per player per competition per season. Columns: player_id, player, team_id, team, competition, season, apps, starts, detailed_apps, team_matches, {", ".join(db.MATCH_STATS)}, {", ".join(f"{c}_per90" for c in db.PER90)}, {", ".join(db.RATIOS)}, {", ".join(db.QUALIFIED)}.
 competition is one of {json.dumps(COMPETITIONS)} (code to name), written as the code. If the question names none, count every competition: player_seasons_ai has a row for each, so add them up with group by player_id, player, and show no competition column.
+{LEAGUE} Filter on those five codes then, and say "in the league" in the headline.
 
 season is the year a season starts: 2026 is 2026/27. The message's "current_season" is this season, so last season is one less, and the season before last or two seasons ago is two less. If the question names no season, use the current one, except for a question about matches against one opponent or one that says ever, history, career or all time, which covers every season. Write the season as a number, never look it up with max(season).
 
@@ -603,7 +606,7 @@ def scope(request, current):
         place,
         request.against and f"against {request._named['against']['name']}",
         seasons and ("in the last five seasons" if len(seasons) > 1 else "this season" if seasons == [current] else f"in {season_name(seasons[0])}"),
-        request.competition and f"in {the(COMPETITIONS[request.competition])}",
+        request.competition and f"in {the(COMPETITION_BLANK[request.competition])}",
     )
     return "".join(f" {part}" for part in parts if part)
 
@@ -622,7 +625,7 @@ def read_as(request):
         elif blank == "stat":
             parts.append(rules.stat_name(value))
         elif blank == "competition":
-            parts.append(COMPETITIONS.get(value, "all competitions"))
+            parts.append("the league" if value == "league" else COMPETITIONS.get(value, "all competitions"))
         elif blank == "games":
             parts.append(f"last {plural(value, 'game' if library.takes_a_player(request.query) else 'match')}")
         elif blank == "season":

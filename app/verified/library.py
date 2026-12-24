@@ -52,7 +52,8 @@ def stat_scored(request):
 
 
 def lacks_a_blank(request):
-    return not all(getattr(request, blank) for blank in DEFINITIONS[request.query].needed)
+    # A query that needs a competition needs one, and "league" is five.
+    return any(getattr(request, blank) in (None, "", 0, "league") for blank in DEFINITIONS[request.query].needed)
 
 
 def fits(request, question):

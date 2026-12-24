@@ -78,6 +78,7 @@ VERIFIED = [
     (["How many shots on target does {player} have this season?"], {**SEASON, "stat": "shots_on_target"}, players(23, 3)),
     (["How many {competition} goals has {player} scored this season?", "{player}'s goals in the {competition} this season"],
      {**SEASON, "stat": "goals", "competition": "{competition}"}, pairs("player", "competition", *IN_LEAGUE[:6])),
+    (["How many league goals has {player} scored this season?"], {**SEASON, "stat": "goals", "competition": "league"}, players(5, 2)),
     (["How has {team} performed in their last 5 games?", "{team}'s last 5 results"], {"query": "team_recent_form", "team": "{team}", "games": 5}, teams(0, 6)),
     (["How have {team} done in their last 10 matches?"], {"query": "team_recent_form", "team": "{team}", "games": 10}, teams(6, 4)),
     (["What's {team}'s win/loss record this season?", "{team}'s record this season"], {"query": "team_season_record", "team": "{team}"}, teams(10, 5)),

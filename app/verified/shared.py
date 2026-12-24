@@ -14,6 +14,9 @@ COMPETITIONS = {
     "fra.1": "Ligue 1",
     "uefa.champions": "Champions League",
 }
+# "league" in the competition blank: every domestic League, and never the Champions League.
+LEAGUES = [code for code in COMPETITIONS if code != "uefa.champions"]
+COMPETITION_BLANK = {**COMPETITIONS, "league": "league"}
 STAT_KEYS = {"goals": "totalGoals", "assists": "goalAssists"}
 
 
@@ -121,7 +124,7 @@ def split(request, rows):
 
 
 def results_url(team_id, current, season=None, competition=None):
-    return f"https://www.espn.com/soccer/team/results/_/id/{team_id}" + (f"/league/{competition}" if competition else "") + (f"/season/{season}" if season not in (None, current) else "")
+    return f"https://www.espn.com/soccer/team/results/_/id/{team_id}" + (f"/league/{competition}" if competition in COMPETITIONS else "") + (f"/season/{season}" if season not in (None, current) else "")
 
 
 def season_lines(request, played, columns, url):

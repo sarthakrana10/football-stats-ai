@@ -7,7 +7,7 @@ from app.verified.shared import AGAINST, COMPETITIONS, STAT_KEYS, WORST, Definit
 
 def find_top(conn, request):
     team, competition = request._named["team"] if request.team else None, COMPETITIONS.get(request.competition)
-    title = team["name"] if team else competition or "All competitions"
+    title = team["name"] if team else competition or ("All five leagues" if request.competition else "All competitions")
     if competition and not team:
         # The title already names it.
         request._scope = request._scope.removesuffix(f" in {the(competition)}")
@@ -38,11 +38,11 @@ def top_summary(request, found):
 
 def top_card(request, found, question):
     title, leaders, best = (found["facts"][k] for k in ("title", "leaders", "best"))
-    named, one = request.team or request.competition, request.stat[:-1]
+    named, one = request.team or request.competition in COMPETITIONS, request.stat[:-1]
     return {
         "tab": f"{title if named else 'Top'} {'scorers' if request.stat == 'goals' else 'assists'}",
         "number": best, "unit": one if best == 1 else request.stat,
-        "say": f"{names_or_count(leaders, 'players')} {'leads' if len(leaders) == 1 else 'lead'} {f'{the(title)} ' if named else ''}with {count(best, one)}{request._scope}{'' if named else ' in all competitions'}.",
+        "say": f"{names_or_count(leaders, 'players')} {'leads' if len(leaders) == 1 else 'lead'} {f'{the(title)} ' if named else ''}with {count(best, one)}{request._scope}{'' if named or request.competition else ' in all competitions'}.",
         "bars": [{"name": r["player"], "value": r["total"]} for r in found["proof"]],
         "chips": ["And assists?" if request.stat == "goals" else "And goals?", f"{leaders[0]} last 5 games", *([f"{title} last 5 games" if request.team else f"{title} table"] if named else [])],
     }

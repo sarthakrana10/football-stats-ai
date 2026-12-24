@@ -13,7 +13,7 @@ UNIT = re.compile(
 
 
 def the(competition):
-    return f"the {competition}" if competition.endswith(("League", "Bundesliga")) else competition
+    return f"the {competition}" if competition.endswith(("League", "league", "Bundesliga")) else competition
 
 
 def count(n, word):

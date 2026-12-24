@@ -255,7 +255,7 @@ def find_comparison(conn, request):
         column, groups = split(request, rows)
         lines = {part: add_up(request.stat, found) for part, found in groups.items()}
         if len(groups) > 1:
-            lines[f"All {column}s"] = add_up(request.stat, rows)
+            lines["All leagues" if column == "competition" and request.competition == "league" else f"All {column}s"] = add_up(request.stat, rows)
         proof += [{"player": player["name"], column: part, **totals, "url": player_url(player["id"])} for part, totals in lines.items()]
     found = {"proof": proof, "seasons": request._seasons, "facts": {"players": [player_facts(player, rows, request.stat) for player, rows in zip(pair, played)]}}
     if absent := [player["name"] for player, rows in zip(pair, played) if not rows]:

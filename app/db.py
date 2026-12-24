@@ -370,7 +370,7 @@ def names(conn, everyone=False):
 def limits(side):
     """The WHERE conditions the Verified queries share. side is the SQL for the team the Answer is about, or the player's team in that match."""
     return f"""(%(seasons)s::int[] is null or m.season = any(%(seasons)s))
-             and (%(competition)s::text is null or m.competition = %(competition)s)
+             and (%(competitions)s::text[] is null or m.competition = any(%(competitions)s))
              and (%(at_home)s::boolean is null or (m.home_team_id = {side}) = %(at_home)s)
              and (%(against)s::text is null or %(against)s = case when m.home_team_id = {side} then m.away_team_id else m.home_team_id end)"""
 

@@ -100,7 +100,11 @@ _Avoid_: Provider, feed, API
 
 **Tracked competition**:
 One of the six competitions the app holds data for: Premier League, La Liga, Bundesliga, Serie A, Ligue 1 and the Champions League. Matches in any other competition (domestic cups, Europa League, internationals) do not exist as far as the app is concerned.
-_Avoid_: League (the Champions League is not one), tournament
+_Avoid_: League (five of the six are one, see League), tournament
+
+**League**:
+One of the five domestic leagues: Premier League, La Liga, Bundesliga, Serie A and Ligue 1. Never the Champions League. "League goals" counts all five, which for a team is its own League, and for a player every League he played in. "League" inside a competition's name means that competition.
+_Avoid_: Domestic competition, division
 
 **Current season**:
 The newest season in which any Tracked competition has played a match. Until the first match of a new season, the current season is the one just finished, and Answers label it as finished. "This season" always means the Current season.
@@ -165,7 +169,7 @@ A player who has done enough for a rate to mean something: at least 30 minutes f
 _Avoid_: Eligible, regular, minimum minutes
 
 **Season total**:
-A player's or team's stat summed over every Tracked competition in one season, always shown with its per-competition split (for example "17 goals: 12 Premier League, 5 Champions League"). A total over every Covered season is split by season instead. When the user names a competition, only that competition is counted.
+A player's or team's stat summed over every Tracked competition in one season, always shown with its per-competition split (for example "17 goals: 12 Premier League, 5 Champions League"). A total over every Covered season is split by season instead. When the user names a competition, only that competition is counted, and "league" counts only Leagues.
 _Avoid_: All-competitions total, season tally
 
 **Head-to-head**:
@@ -220,7 +224,7 @@ Two teams' records for the same season side by side. Their matches against each 
 One stat of one player with a row for each Covered season. A season without an Appearance is n/a, and so are Detailed stats before 2026/27.
 
 **Rate ranking**:
-The Qualified players of one Tracked competition ranked by a Per 90, a ratio such as goals per shot, or a percentage, for one season. The Answer states the cutoff. Without a competition, the question gets a Computed Answer.
+The Qualified players of one Tracked competition ranked by a Per 90, a ratio such as goals per shot, or a percentage, for one season. The Answer states the cutoff. Without a competition, or with only "league", the question gets a Computed Answer.
 
 **Big games**:
 The number of games in which one player had at least so many of a stat. A hat-trick is three or more goals in a game.
