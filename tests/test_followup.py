@@ -10,7 +10,11 @@ from tests.test_candidates import play
 
 BLANK = {"player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None, "season": None, "venue": None, "against": None, "at_least": None}
 GOALS = {**BLANK, "query": "player_recent_form", "player": "Erling Haaland", "stat": "goals", "games": 5}
-AWAY = {**BLANK, "query": "none", "computed": [{"sql": "select player, goals from player_seasons_ai where season = 2025", "headline": "{1.player} has {1.goals} away goals"}]}
+
+
+def away(player):
+    return {**BLANK, "query": "none", "computed": [{"sql": f"select player, goals from player_matches_ai where season = 2025 and not at_home and player = '{player}'", "headline": "{1.player} has {1.goals} away goals"}]}
+
 
 FULL = {
     "And assists?": "Erling Haaland assists last 5",
@@ -23,9 +27,9 @@ FULL = {
 REQUESTS = {
     "Erling Haaland goals last 5": GOALS,
     "Erling Haaland assists last 5": {**GOALS, "stat": "assists"},
-    "Erling Haaland goals last season": AWAY,
-    "Erling Haaland goals away from home last season": AWAY,
-    "Phil Foden goals away from home last season": {**AWAY, "player": "Phil Foden"},
+    "Erling Haaland goals last season": away("Erling Haaland"),
+    "Erling Haaland goals away from home last season": away("Erling Haaland"),
+    "Phil Foden goals away from home last season": {**away("Phil Foden"), "player": "Phil Foden"},
     "How many assists did Phil Foden get?": {**GOALS, "player": "Phil Foden", "stat": "assists"},
     "same words": {**BLANK, "query": "top_players", "stat": "goals", "competition": "eng.1", "limit": 5},
 }

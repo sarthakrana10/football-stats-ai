@@ -17,14 +17,14 @@ FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 NONE = {"query": "none", "player": None, "team": None, "opponent": None, "stat": None, "games": None, "competition": None, "limit": None}
 TOP_SCORER = "select player, goals from player_seasons_ai where competition = 'eng.1' and season = 2026 order by goals desc limit 1"
 GOOD = {"sql": TOP_SCORER, "headline": "{1.player} has the most Premier League goals this season: {1.goals}"}
-EMPTY = {"sql": "select player, goals from player_seasons_ai where competition = 'esp.1'", "headline": "{1.player}: {1.goals}"}
+EMPTY = {"sql": "select player, goals from player_seasons_ai where competition = 'eng.1' and goals > 99", "headline": "{1.player}: {1.goals}"}
 
 QUESTIONS = {
     "Most Premier League goals this season": [GOOD],
     "Most goals, base table first": [{"sql": "select * from appearances", "headline": "{1.player_id}"}, GOOD],
     "Most goals, writes": [{"sql": "delete from players", "headline": "Done"}, {"sql": "update players set name = 'x'", "headline": "Done"}],
-    "Most La Liga goals": [EMPTY, GOOD],
-    "Most La Liga goals, twice": [EMPTY, EMPTY, GOOD],
+    "Most Premier League goals": [EMPTY, GOOD],
+    "Most Premier League goals, twice": [EMPTY, EMPTY, GOOD],
     "Most xG": [{"sql": "select player, xg from player_seasons_ai where season = 2019", "headline": "{1.player}: {1.xg}"}, GOOD],
     "Most xG, all null": [{"sql": "select player, xg from player_seasons_ai where player = 'Phil Foden'", "headline": "{1.player}: {1.xg}"}, GOOD],
     "Most goals, number typed": [{"sql": TOP_SCORER, "headline": "{1.player} has 4 goals"}, GOOD],
@@ -153,7 +153,7 @@ def test_sql_that_tries_to_write_changes_nothing_and_gives_couldnt_verify(ask, a
 
 
 @pytest.mark.parametrize("question, problem, found", [
-    ("Most La Liga goals", "no rows", {"found": {"competitions": {"La Liga": "esp.1"}}}),
+    ("Most Premier League goals", "no rows", {"found": {"competitions": {"Premier League": "eng.1"}}}),
     ("Most xG", "2022 to 2026", {}),
     ("Most xG, all null", "mostly null", {}),
 ])
@@ -179,7 +179,7 @@ def test_a_failed_headline_is_written_again_without_a_new_query(ask, ai, questio
 
 
 def test_a_second_failure_gives_couldnt_verify_without_a_third_try(ask, ai, conn):
-    body = ask("Most La Liga goals, twice")
+    body = ask("Most Premier League goals, twice")
     assert body["message"] == answer.COULDNT_VERIFY
     assert len(computes(ai)) == 2
     assert len(ai.sent) == 3

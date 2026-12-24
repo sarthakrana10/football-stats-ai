@@ -191,7 +191,7 @@ def test_a_verified_case_can_have_sql_as_its_expected_answer(ai, monkeypatch):
     monkeypatch.setattr(accuracy, "questions", lambda season: [{**AWAY_CASE, "answer_type": "verified"}, {**SEASON_CASE, "answer_type": "computed"}])
     ai.picks[AWAY] = {**GOOD_PICK, "venue": "away"}
     accuracy.main(["--spend", "1"])
-    ai.picks[AWAY] = GOOD_PICK
+    ai.picks[AWAY] = {**GOOD_PICK, "stat": "assists"}
     accuracy.main(["--spend", "1"])
     assert [(r["verified_correct_pct"], r["verified_wrong_pct"], r["computed_correct_pct"]) for r in saved()] == [(100, 0, 100), (0, 100, 100)]
 

@@ -186,7 +186,7 @@ def is_correct(want, given):
 def ask_once(connect, run_sql, ai, case):
     with connect() as conn:
         want = expected(conn, case)
-        state = {"step": None, "request": None, "sql": []}
+        state = {"step": None, "request": None, "sql": [], "rejected": []}
         try:
             given = respond_picking(Ask(question=case["question"]), conn, ai, state, run_sql)
         except (Stopped, ConnectionError, psycopg.OperationalError):

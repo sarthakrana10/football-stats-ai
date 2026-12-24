@@ -210,7 +210,8 @@ def has_left(conn, named, current, sql):
     return any(last and (team not in there_now or sql_checks.counts_games_for(sql, {player, players[player]}, {team, teams[team]})) for (player, team), last in gone.items())
 
 
-def computed_answer(conn, question, client, run_sql, probe, read):
+def computed_answer(conn, question, client, run_sql, probe, read, rejected):
+    """Answers with a query the AI writes. "rejected" gets each query a check turned down, with the check and its reason."""
     current = db.current_season(conn)
     context = {"current_season": current, **as_found(conn, read)}
     context["found"] = {k: v for k, v in context["found"].items() if v}
@@ -225,21 +226,24 @@ def computed_answer(conn, question, client, run_sql, probe, read):
             return missing
         if not reply.sql.strip():
             return {"message": OUTSIDE_DATA}
+        reject = lambda check, reason: rejected.append({"check": check, "reason": reason, "query": reply.sql})
         try:
             raw = run_sql(reply.sql)
         except psycopg.Error as e:
-            problem = f"The query failed: {str(e).splitlines()[0]}. Write one SELECT that reads only player_matches_ai and player_seasons_ai."
+            check, problem = "query runs", f"The query failed: {str(e).splitlines()[0]}. Write one SELECT that reads only player_matches_ai and player_seasons_ai."
         else:
             rows = [{k: shown(v) for k, v in r.items()} for r in raw]
             seasons = seasons_in(reply, rows)
             meant, named = seasons_meant(conn, question, reply, read.named, current, covered)
-            problem, note = check_computed(reply, rows, seasons, covered), None
+            problem, note, check = check_computed(reply, rows, seasons, covered), None, "rows"
             if not problem:
-                problem, note = sql_checks.check_query(reply.sql, raw, question, probe)
-            # A query for the wrong seasons often finds nothing, so both are told.
-            problem = " ".join(filter(None, (sql_checks.season_problem(reply.sql, seasons, question, meant, named, current, covered), problem)))
+                (problem, note), check = sql_checks.check_query(reply.sql, raw, question, probe), "query"
+            # A query for the wrong seasons or names often finds nothing, so all are told.
+            told = [("season", sql_checks.season_problem(reply.sql, seasons, question, meant, named, current, covered)),
+                    ("everything used", " ".join(sql_checks.left_out(reply.sql, raw, read, rules.venue(question)))), (check, problem)]
+            check, problem = (" and ".join(c for c, p in told if p), " ".join(p for _, p in told if p))
             if not problem and word and not sql_checks.reads_stat(reply.sql, word[1]):
-                problem = f'"{word[0]}" means {word[1]}. Answer with {word[1]}.'
+                check, problem = "everyday word", f'"{word[0]}" means {word[1]}. Answer with {word[1]}.'
             if not problem:
                 rows = [{k: quoted(v) if k == "season" or v is None else COMPETITIONS.get(v, v) if k == "competition" else v for k, v in r.items()} for r in rows]
                 usable = {s for s in covered if s >= rules.first_season(reply.sql) or s in seasons}
@@ -249,6 +253,7 @@ def computed_answer(conn, question, client, run_sql, probe, read):
                 if wrong():
                     reply.headline = tidy_headline(repaired_headline(client, question, seasons, rows), season, current)
                     if wrong():
+                        reject("headline", f"Wrong for the rows: {reply.headline}")
                         break
                 headline = filled(reply.headline, rows)
                 rows = [{k: v for k, v in r.items() if k != "player_id" or "player" not in r} for r in rows]
@@ -267,6 +272,7 @@ def computed_answer(conn, question, client, run_sql, probe, read):
                 if coverage:
                     result["coverage_note"] = coverage
                 return result
+        reject(check, problem)
         sent = {"question": question, **context, "previous_sql": reply.sql, "problem": problem}
     return {"message": COULDNT_VERIFY, "answer_type": "computed"}
 
@@ -546,6 +552,40 @@ def kind_of(request, slot):
 
 AGAINST_A_GROUP = re.compile(r"\b(?:against|vs?|versus) (?:the )?(?:top|bottom|big) \w+", re.I)
 HAT_TRICK = re.compile(r"\bhat[- ]?tricks?\b", re.I)
+
+
+def fill_left_out(request, read, question):
+    """The request with the competition, "league", home or away the question names in a blank the AI left empty, where that has only one meaning."""
+    blanks, only, venue = library.blanks(request.query), read.only_competitions(), rules.venue(question)
+    if rules.LEAVES_OUT.search(question):
+        return request
+    filled = {}
+    if only and "competition" in blanks and not request.competition:
+        if len(only) == 1:
+            filled["competition"] = next(iter(only))
+        elif only == set(LEAGUES) and not read.competitions and "competition" not in library.DEFINITIONS[request.query].needed:
+            filled["competition"] = "league"
+    # In a match between two teams, "at home" may be either one's home.
+    if venue and "venue" in blanks and not request.venue and request.query != "head_to_head":
+        filled["venue"] = venue
+    return request.model_copy(update=filled)
+
+
+def left_out(request, read, question):
+    """What the question names that a Verified query doesn't use."""
+    used = {row["id"] for row in request._named.values()}
+    found = [row["name"] for rows in read.named.values() for row in rows.values() if row["id"] not in used]
+    only = read.only_competitions()
+    counted = set(LEAGUES if request.competition == "league" else [request.competition] if request.competition else COMPETITIONS)
+    table_of_none = "competition" in library.DEFINITIONS[request.query].needed and request.competition in (None, "league")  # The fan is asked for one.
+    if only and not table_of_none and not set(read.competitions.values()) <= counted <= only:
+        found.append(" and ".join([*read.competitions, *(["league"] if read.league else [])]))
+    venue = rules.venue(question)
+    if venue and request.venue != venue and not (request.query == "head_to_head" and request.venue):
+        found.append(venue)
+    if library.takes_a_player(request.query) and re.search(r"\bagainst\b", question, re.I) and not (request.against or request.opponent or request.query == "favourite_opponents"):
+        found.append("against")
+    return found
 
 
 def another_way(conn, request, question):

@@ -54,6 +54,20 @@ DECIDED_ON_PENALTIES = re.compile(
     r"|\b(?:need(?:ed|s)?|extra[- ]time (?:and|or)) (?:penalties|pens)\b", re.I)
 
 
+# "Given away" and "5 points away from Arsenal" are not about where a match was, and "home country" isn't either.
+NOT_AWAY = re.compile(r"\b(?:giv(?:e|es|en|ing)|gave|throw(?:s|n|ing)?|threw) away\b|\baway from\b", re.I)
+HOME = re.compile(r"\bhome\b(?![- ](?:town|country|nation|grown)s?\b)", re.I)
+# What a question leaves out, such as "outside the Premier League". Code can't tell what, so it fills no blank from it.
+LEAVES_OUT = re.compile(r"\b(?:except|excluding|exclude|without|outside|not|non|other than|apart from|besides|ignoring|minus)\b|n['’]t\b", re.I)
+
+
+def venue(question):
+    """"home" or "away" if the question is about one of them, and None if it is about both or neither."""
+    text = NOT_AWAY.sub("", re.sub(r"\baway from home\b", "away", question, flags=re.I))
+    home, away = HOME.search(text), re.search(r"\baway\b", text, re.I)
+    return None if bool(home) == bool(away) else "home" if home else "away"
+
+
 def asks_penalties(question):
     """Penalties scored, taken, missed or won, but not a match decided on penalties."""
     return not SHOOTOUT.search(question) and bool(PENALTY.search(DECIDED_ON_PENALTIES.sub("", question)))

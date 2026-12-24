@@ -9,7 +9,8 @@ from sqlglot.optimizer.qualify import qualify
 from sqlglot.optimizer.simplify import simplify
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
-from app import db, rules
+from app import db, names, rules
+from app.verified.shared import COMPETITIONS, LEAGUES
 
 LABELS = {"player_id", "player", "team_id", "team", "match_id", "competition", "season", "match_date", "at_home", "opponent", "started"}
 PLAYER, SCOPING, GAMES = {"player", "player_id"}, {"competition", "season", "team_id", "team"}, {"apps", "detailed_apps", "team_matches", "starts"}
@@ -66,15 +67,20 @@ def rates(e):
     return found
 
 
-def season_allowed(condition, season):
-    """Whether a condition on nothing but the season lets this one through. One that can't be worked out does."""
+def worked_out(condition, value):
+    """A condition on one column when the column has this value: true, false, or an expression if that can't be worked out."""
     def filled_in(n):
         if isinstance(n, exp.Column):
-            return exp.Literal.number(season)
+            return exp.convert(value)
         if isinstance(n, exp.In) and n.expressions:
             return exp.or_(*(exp.EQ(this=filled_in(n.this), expression=v) for v in n.expressions))
         return n
-    return simplify(condition.transform(filled_in)) != exp.false()
+    return simplify(condition.transform(filled_in))
+
+
+def season_allowed(condition, season):
+    """Whether a condition on nothing but the season lets this one through. One that can't be worked out does."""
+    return worked_out(condition, season) != exp.false()
 
 
 def in_order(e):
@@ -411,6 +417,80 @@ def lets_in_more(sql, more, covered):
         return any(query.lets_in(season, covered) for season in more)
     except SqlglotError:
         return False
+
+
+def left_out(sql, raw, read, venue):
+    """What a question names that its query doesn't use, each with what to do about it. What can't be told counts as used."""
+    try:
+        used = Used(sqlglot.parse_one(sql, dialect="postgres"), raw)
+    except SqlglotError:
+        return []
+    found = []
+    for kind, columns in (("players", "player"), ("teams", "team or opponent")):
+        found += [f"The question names {row['name']}, and the query doesn't filter on that name. Filter on {columns} = '{row['name'].replace("'", "''")}'."
+                  for row in read.named[kind].values() if not used.name(row)]
+    only = read.only_competitions()
+    if only and not used.competitions(only, set(read.competitions.values())):
+        listed = f"= '{next(iter(only))}'" if len(only) == 1 else f"in ({', '.join(repr(c) for c in COMPETITIONS if c in only)})"
+        found.append(f"The question is about {'the league' if read.league and not read.competitions else ' and '.join(COMPETITIONS[c] for c in COMPETITIONS if c in only)} only, and the query counts "
+                     f"other competitions such as {next(c for c in reversed(COMPETITIONS) if c not in only)}. Filter on competition {listed}.")
+    if venue and not used.venue():
+        found.append(f"The question is about {venue} matches only. Filter on at_home in {MATCHES}.")
+    return found
+
+
+class Used:
+    """What the conditions of a query test, wherever they are: in a where, a join, a filter or a case."""
+    TESTS = (exp.Predicate, exp.RegexpLike, exp.RegexpILike)
+
+    def __init__(self, tree, raw):
+        self.tree, self.renamed = tree, {}
+        # Rows for each player, or for each team, tell the named ones apart without a condition. Next to a player, a team is only his label.
+        self.told_apart = {str(v) for r in raw for c, v in r.items() if "player" in r and c in PLAYER or "player" not in r and c in {"team", "team_id", "opponent"}}
+        self.competitions_shown = {r.get("competition") for r in raw}
+        for alias in tree.find_all(exp.Alias):
+            self.renamed.setdefault(alias.alias.lower(), set()).update(c.lower() for c in columns_in(alias.this))
+
+    def columns(self, e):
+        """The columns of the views an expression reads, also under another name."""
+        return set().union(*({c.lower()} if c.lower() in SCHEMA[MATCHES] else self.renamed.get(c.lower()) or {c.lower()} for c in columns_in(e)))
+
+    def name(self, row):
+        """Whether a condition or a list holds the player's or team's id, or words of the name, or the rows are for each of them. A name the query only types as a label isn't used."""
+        full, typed = " ".join(row["words"]), False
+        for literal in self.tree.find_all(exp.Literal):
+            words = names.word_list(literal.this.replace("%", " ").replace("_", " "))
+            if literal.this == row["id"] or literal.is_string and words and all(w in full for w in words):
+                select = literal.find_ancestor(exp.Select)
+                if literal.find_ancestor(*self.TESTS, exp.Case, exp.Values, exp.Select) is not select or not select or not select.args.get("from_"):
+                    return True
+                typed = True
+        return not typed and bool({row["name"], row["id"]} & self.told_apart)
+
+    def competitions(self, only, named):
+        """Whether conditions take only these competitions, or all but these, and every named one is in one of them."""
+        taken = []
+        if len(named) > 1 and named <= self.competitions_shown:
+            return True
+        for test in self.tree.find_all(*self.TESTS):
+            if self.columns(test.this) != {"competition"}:
+                continue
+            if test.find(exp.Select) or self.columns(test) != {"competition"}:
+                return True  # Compared with what another query or column gives.
+            if not test.find(exp.Literal):
+                continue
+            while isinstance(test.parent, (exp.Connector, exp.Not, exp.Paren)) and self.columns(test.parent) == {"competition"}:
+                test = test.parent
+            results = {code: worked_out(test, code) for code in COMPETITIONS}
+            if not set(results.values()) <= {exp.true(), exp.false()}:
+                return True
+            taken.append({code for code, result in results.items() if result == exp.true()})
+        sides = [side for t in taken for side in (t, set(COMPETITIONS) - t if named else set()) if side and side <= only]
+        return bool(sides) and named <= set().union(*sides)
+
+    def venue(self):
+        return any("at_home" in self.columns(c) and c.find_ancestor(exp.Where, exp.Having, exp.Join, exp.Filter, exp.If, exp.Case, exp.Select) is not c.find_ancestor(exp.Select)
+                   for c in self.tree.find_all(exp.Column))
 
 
 def counts_games_for(sql, players, teams):

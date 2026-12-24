@@ -531,7 +531,7 @@ def test_a_date_or_a_range_needs_no_season(ask_sql):
 
 
 def test_someone_else_at_the_club_now_does_not_make_it_every_season(ask_sql):
-    sql = "select player, sum(goals) as goals from player_matches_ai where player in ('Ann Bee', 'Cy Dee') and season = 2026 group by player_id, player order by player"
+    sql = "select player, sum(goals) as goals from player_matches_ai where (player = 'Ann Bee' or player = 'Cy Dee' and team = 'Ajax') and season = 2026 group by player_id, player order by player"
     assert "headline" in ask_sql("Ann Bee goals and those of Cy Dee at Ajax", (None, sql)) and not ask_sql.problems()
 
 

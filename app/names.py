@@ -3,7 +3,7 @@ import re
 import time
 
 from app import db
-from app.verified.shared import COMPETITIONS
+from app.verified.shared import COMPETITIONS, LEAGUES
 
 RELOAD_SECONDS = 600
 WORDS_IN_A_NAME = 5
@@ -199,6 +199,9 @@ def distance(typed, word):
     return last[-1] if last[-1] <= most else None
 
 
+# Beside "league" these make it another competition, or ask which one, as in "Spanish league", "Nations League", "League Two" or "each league".
+NOT_JUST_LEAGUE = PLACES | LEVELS | set("nations national major super minor second non other another which what each every any per".split())
+AFTER_LEAGUE = set("one two cup 1 2".split())
 FULL_NAMES = {word_list(name): code for code, name in COMPETITIONS.items()}
 COMPETITION_NAMES = {**FULL_NAMES, **{tuple(name.split()): code for code, short in SHORT_NAMES.items() for name in short}, **{tuple(name.split()): None for name in NOT_HELD}}
 
@@ -250,7 +253,14 @@ class Read:
     def __init__(self):
         self.named = {"players": {}, "teams": {}}
         self.competitions = {}  # The code of each Tracked competition, by its name as typed.
+        self.league = False  # Whether it says "league" on its own.
         self.asked, self.unknown, self.free = [], [], []
+
+    def only_competitions(self):
+        """The competitions that may count, by code: those it names, and every League for "league". None if it limits them to none."""
+        named = set(self.competitions.values())
+        allowed = named | set(LEAGUES) if self.league and not named & set(LEAGUES) else named
+        return allowed if allowed and allowed != set(COMPETITIONS) else None
 
     def settle(self, row):
         self.named[row["kind"]][row["name"]] = row
@@ -330,6 +340,7 @@ def read(conn, question, settled=None, shown=None):
             result.competitions[question[start:end]] = code
     text = "".join(text)
     result.free = words(text)
+    result.league = says_league(text, result.free)
     asked = {}
     for group in runs(text, names):
         run, start, end = tuple(w for w, _, _ in group), group[0][1], group[-1][2]
@@ -350,6 +361,16 @@ def read(conn, question, settled=None, shown=None):
             result.unknown.append(question[start:end])
     result.asked = list(asked.values())
     return result
+
+
+def says_league(text, spelled):
+    """Whether a text without its competitions' names still says "league", and not as part of another one's name."""
+    for i, (word, start, end) in enumerate(spelled):
+        before = spelled[i - 1] if i and re.fullmatch(r"[\s-]+", text[spelled[i - 1][2]:start]) else ("",)
+        after = spelled[i + 1] if i + 1 < len(spelled) and text[end:spelled[i + 1][1]].isspace() else ("",)
+        if word == "league" and before[0] not in NOT_JUST_LEAGUE and after[0] not in AFTER_LEAGUE:
+            return True
+    return False
 
 
 def is_ordinary_misspelled(word, names):

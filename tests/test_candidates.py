@@ -126,7 +126,7 @@ def test_an_id_that_does_not_match_a_full_name_in_the_question_is_no_pick(ask, s
 
 @pytest.mark.parametrize("question", ["Top scorers in La Liga", "Best young players this season", "How many goals were scored in the Champions League this season?", "premier leauge top scorers", "who scored most goals"])
 def test_a_question_with_no_name_is_not_held(ask, stars, question):
-    body = ask(question, computed("true"))
+    body = ask(question, computed("competition = 'uefa.champions'" if "Champions" in question else "competition = 'esp.1'" if "La Liga" in question else "competition = 'eng.1'"))
     assert body["headline"] == "Ann Bee has 3 goals"
 
 
@@ -208,7 +208,7 @@ def test_names_with_a_comma_between_them_are_never_one_longer_name(ask, conn):
 
 def test_a_pick_may_take_a_question_a_little_over_the_limit(ask, stars):
     question = "Erling Haaland goals " + "x" * 285
-    assert "headline" in ask(question, computed("true"), chosen={"Erling Haaland": HAALAND})
+    assert "headline" in ask(question, computed("player = 'Erling Haaland'"), chosen={"Erling Haaland": HAALAND})
     assert "too long" in ask(question)["message"]
     assert "too long" in ask("y" * 700, chosen={"y" * 700: None})["message"]
 
@@ -242,13 +242,13 @@ def test_an_ordinary_word_the_ai_reads_as_a_player_is_asked_about_and_never_gues
 
 
 def test_an_ordinary_word_in_a_computed_query_is_asked_about_too(ask, stars):
-    assert offered(ask("white goals away", computed("player ilike '%white%'"))) == [("white", ["Ben White"])]
-    assert "headline" in ask("Ben White goals away", computed("player = 'Ben White'"), chosen={"Ben White": "p13"})
+    assert offered(ask("white goals", computed("player ilike '%white%'"))) == [("white", ["Ben White"])]
+    assert "headline" in ask("Ben White goals", computed("player = 'Ben White'"), chosen={"Ben White": "p13"})
 
 
 @pytest.mark.parametrize("where", ["'Ben White' = player", "player ilike any(array['%white%'])", "player ~* 'white'", "lower(trim(player)) = 'ben white'"])
 def test_a_name_is_found_in_a_query_however_it_is_written(ask, stars, where):
-    assert offered(ask("goals by white away", computed(where))) == [("white", ["Ben White"])]
+    assert offered(ask("goals by white", computed(where))) == [("white", ["Ben White"])]
 
 
 def test_other_text_in_a_query_is_not_taken_for_a_name(ask, stars):
@@ -274,17 +274,17 @@ def test_a_name_from_nowhere_in_the_question_is_never_answered(ask, stars, conn)
 
 @pytest.mark.parametrize("where", ["player = 'Mohamed Salah'", "player ilike '%salah%'"])
 def test_a_player_the_ai_chose_itself_is_never_answered(ask, stars, where):
-    assert ask("goals away by the best striker", computed(where))["message"] == answer.COULDNT_VERIFY
+    assert ask("goals by the best striker", computed(where))["message"] == answer.COULDNT_VERIFY
 
 
 def test_a_query_that_also_fits_someone_who_was_not_picked_is_never_answered(ask, stars, conn):
     lautaro = conn.execute("select id from players where name = 'Lautaro Martínez'").fetchone()["id"]
     for where, answered in [("player ilike '%Martínez%'", False), ("player = 'Lautaro Martínez'", True), ("player ilike '%Lautaro%'", True)]:
-        assert ("headline" in ask("Lautaro Martínez goals away", computed(where), chosen={"Lautaro Martínez": lautaro})) == answered
+        assert ("headline" in ask("Lautaro Martínez goals", computed(where), chosen={"Lautaro Martínez": lautaro})) == answered
     career(conn, "v", ("v1", "Vitinha"), 3, club=("c1", "Paris Saint-Germain"))
     career(conn, "w", ("v2", "Vitinha"), 1, club=("c2", "Genoa"))
     for where, answered in [("player = 'Vitinha'", False), ("player = 'Vitinha' and player_id = 'v2'", True), ("player_id = 'v2'", True)]:
-        assert ("headline" in ask("Vitinha goals away", computed(where), chosen={"Vitinha": "v2"})) == answered
+        assert ("headline" in ask("Vitinha goals", computed(where), chosen={"Vitinha": "v2"})) == answered
 
 
 # What the page is given to send back

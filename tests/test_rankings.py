@@ -275,7 +275,7 @@ def test_a_wrong_shape_is_caught(ask, question, sql, problem):
     ("Top 2 scorers", TOTALS + " fetch first 2 rows with ties"),
     ("Top 5 leagues: who has the most goals?", TOTALS + " limit 1"),
     ("Who has the most goals?", TOTALS),
-    ("Who has scored against Blues?", TOTALS.split(" order")[0] + " and goals > 0"),
+    ("Who has scored?", TOTALS.split(" order")[0] + " and goals > 0"),
 ])
 def test_a_fitting_shape_passes(ask, question, sql):
     accepted(ask, question, sql)
@@ -554,8 +554,8 @@ def test_goals_from_a_team_in_one_season_still_needs_that_season(ask):
 
 
 def test_an_all_time_question_is_not_narrowed_to_this_season(ask):
-    rejected(ask, "Most goals in Premier League history", GOALS.format("season = 2026"), "every season")
-    headline_rejected(ask, "Most goals in Premier League history", GOALS.format("season >= 2022"), headline="Most goals in history")
+    rejected(ask, "Most goals in Premier League history", GOALS.format(LEAGUE), "every season")
+    headline_rejected(ask, "Most goals in Premier League history", GOALS.format("competition = 'eng.1' and season >= 2022"), headline="Most goals in history")
 
 
 @pytest.mark.parametrize("headline, shown", [
