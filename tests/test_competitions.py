@@ -28,6 +28,9 @@ QUESTIONS = {
     "City v City": {"query": "head_to_head", "team": "Manchester City", "opponent": "Manchester City", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
     "City v Arsenal": {"query": "head_to_head", "team": "Manchester City", "opponent": "Arsenal", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
     "Leeds v Barcelona": {"query": "head_to_head", "team": "Leeds United", "opponent": "Barcelona", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "Leeds last 5": {"opponent": None, "query": "team_recent_form", "team": "Leeds United", "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
+    "Barcelona at home v City this season": {"query": "head_to_head", "team": "Barcelona", "opponent": "Manchester City", "player": None, "stat": None, "games": 5, "competition": None, "limit": None, "season": "this", "venue": "home"},
+    "Barcelona away v City this season": {"query": "head_to_head", "team": "Barcelona", "opponent": "Manchester City", "player": None, "stat": None, "games": 5, "competition": None, "limit": None, "season": "this", "venue": "away"},
     "City v nobody named": {"query": "head_to_head", "team": "Manchester City", "opponent": None, "player": None, "stat": None, "games": 5, "competition": None, "limit": None},
 }
 
@@ -118,6 +121,24 @@ def test_shootout_counts_as_a_draw_with_the_shootout_noted(ask, conn):
     ]
 
 
+def test_the_card_and_summary_of_recent_form_show_a_shootout_as_a_draw(ask, conn):
+    db.save_match(conn, *espn.parse_match(shootout_match(1, 1, 3, 4)))
+    conn.execute("update matches set kickoff = '2026-12-20T19:00Z' where id = '401915285'")
+    body = ask("City form")
+    assert body["summary"] == "Latest: Draw (won 4-3 on penalties) against Barcelona (Away), 1-1, on 2026-12-20."
+    card = body["card"]
+    assert (card["number"], card["unit"], card["line"]) == (0, "wins", "")
+    assert card["say"] == "Manchester City have no wins, 2 draws and no losses in their last 2 matches."
+    assert card["strip"][-1] == {"value": "Drew", "name": "Barcelona", "hit": False, "note": "1-1, won 4-3 on penalties"}
+
+
+def test_a_run_shorter_than_asked_for_says_so_in_the_headline_and_on_the_card(ask):
+    body = ask("Leeds last 5")
+    assert body["headline"] == "Leeds United: 0 wins, 0 draws and 1 loss in their last 1 match (only 1 in the last five seasons)"
+    assert body["card"]["say"] == "Leeds United have no wins, no draws and 1 loss in their last match."
+    assert body["card"]["line"] == "Only 1 in the last five seasons."
+
+
 def test_lost_shootout_is_a_draw_too(ask, conn):
     db.save_match(conn, *espn.parse_match(shootout_match(1, 1, 5, 4)))
     body = ask("City form")
@@ -181,6 +202,26 @@ def test_head_to_head_shootout_is_a_draw_with_the_shootout_noted(ask, conn):
     assert body["headline"] == "Manchester City 0 wins, Barcelona 0 wins and 1 draw in their last 1 meeting (only 1 in the last five seasons)"
     assert body["proof"][0]["result"] == "Draw (Manchester City won 4-3 on penalties)"
     assert body["proof"][0]["competition"] == "Champions League"
+
+
+def test_the_card_of_a_single_meeting_decided_by_a_shootout_calls_it_a_draw(ask, conn):
+    db.save_match(conn, *espn.parse_match(shootout_match(1, 1, 3, 4)))
+    body = ask("City v Barcelona")
+    assert body["summary"] == "Latest meeting: Barcelona 1-1 Manchester City on 2026-12-08."
+    assert body["card"] == {
+        "tab": "Manchester City v Barcelona", "say": "They drew their last meeting.",
+        "versus": [{"name": "Manchester City", "value": 0}, {"name": "Barcelona", "value": 0}],
+        "line": "Manchester City no wins, Barcelona no wins, 1 draw. Only 1 in the last five seasons.",
+        "chips": ["Manchester City last 5 games", "Barcelona last 5 games"],
+        "strip": [{"value": "1-1", "name": "Barcelona v Manchester City", "note": "2026", "hit": False}],
+    }
+
+
+def test_the_card_of_the_only_meeting_of_a_season_at_one_teams_ground(ask):
+    body = ask("Barcelona at home v City this season")
+    assert body["headline"] == "Barcelona 1 win, Manchester City 0 wins and 0 draws in their 1 meeting with Barcelona at home this season"
+    assert body["card"]["say"] == "Barcelona won their only meeting with Barcelona at home this season."
+    assert ask("Barcelona away v City this season")["message"] == "Barcelona and Manchester City have not met with Barcelona away this season yet."
 
 
 def test_head_to_head_with_no_meetings(ask):

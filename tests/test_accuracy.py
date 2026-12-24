@@ -333,6 +333,34 @@ def test_a_team_record_is_judged_by_the_number_asked_for(column, right, others):
     assert not any(accuracy.is_correct({"rows": [{column: other}]}, given) for other in others)
 
 
+def test_a_team_record_is_scored_by_its_total_and_the_columns_an_answer_shows():
+    request_ = req("team_season_record", team="A")
+    total = {"played": 11, "won": 7, "drawn": 3, "lost": 1, "goals for": 22, "goals against": 4, "clean sheets": 6}
+    proof = [{"competition": "Serie A", **total, "played": 10, "won": 6, "url": "x"}, {"competition": "Champions League", **total, "played": 1, "won": 1, "url": "x"},
+             {"competition": "All competitions", **total, "url": "x"}]
+    want = {"request": request_, "proof": proof}
+    verified = {"answer_type": "verified", "headline": "x", "request": request_, "proof": proof}
+    assert accuracy.is_correct(want, verified)
+    assert not accuracy.is_correct(want, {**verified, "proof": proof[:1]})
+    assert accuracy.is_correct({"rows": [{"won": 7}]}, verified) and not accuracy.is_correct({"rows": [{"won": 6}]}, verified)
+    assert accuracy.is_correct(want, computed([{"clean_sheets": 6}])) and not accuracy.is_correct(want, computed([{"clean_sheets": 5}]))
+    assert accuracy.is_correct(want, computed([{"team": "A", "won": 7, "lost": 1}])) and not accuracy.is_correct(want, computed([{"team": "A", "won": 7, "lost": 2}]))
+
+
+@pytest.mark.parametrize("request_, proof", [
+    (req("team_recent_form", team="A", games=2), [{"date": "2026-12-12", "score": "3-3", "result": "Draw"}, {"date": "2026-12-08", "score": "1-1", "result": "Draw (won 4-3 on penalties)"}]),
+    (req("head_to_head", team="A", opponent="B", games=2), [{"date": "2026-12-12", "score": "3-3", "result": "Draw"}, {"date": "2026-12-08", "score": "1-1", "result": "Draw (A won 4-3 on penalties)"}]),
+])
+def test_lists_of_a_teams_matches_are_scored_by_every_row(request_, proof):
+    want = {"request": request_, "proof": proof}
+    for given in ({"answer_type": "verified", "headline": "x", "request": request_, "proof": proof}, computed(proof)):
+        assert accuracy.is_correct(want, given)
+        assert not accuracy.is_correct(want, {**given, "proof": proof[:1]})
+        assert not accuracy.is_correct(want, {**given, "proof": [proof[0], {**proof[1], "result": "Draw"}]})
+    # Only these columns count for nothing less than all of them.
+    assert not accuracy.is_correct(want, computed([{"result": r["result"]} for r in proof]))
+
+
 def test_a_rate_ranking_is_judged_by_the_player_and_the_rate():
     given = {"answer_type": "verified", "headline": "Best goals per 90: A with 0.8", "request": req("rate_ranking", stat="goals_per90", competition="eng.1"),
              "proof": [{"rank": 1, "player": "A", "goals": 4, "minutes": 450, "goals per 90": 0.8}, {"rank": 2, "player": "B", "goals": 3, "minutes": 450, "goals per 90": 0.6}]}

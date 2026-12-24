@@ -19,6 +19,7 @@ def record(team):
 
 QUESTIONS = {
     "City record": record("Manchester City"),
+    "City clean sheets": record("Manchester City"),
     "Arsenal record": record("Arsenal"),
     "Nobody record": record("Nobody FC"),
     "Barcelona record": record("Barcelona"),
@@ -92,6 +93,23 @@ def test_a_shootout_is_a_draw_whoever_wins_it(ask, conn):
     assert rows(ask("City record"))[1] == ("Champions League", 1, 0, 1, 0, 1, 1, 0)
     champions(conn, 1, 1, shootout=(5, 4))
     assert rows(ask("City record"))[1] == ("Champions League", 1, 0, 1, 0, 1, 1, 0)
+
+
+def test_the_headline_and_card_count_a_shootout_as_a_draw(ask, conn):
+    champions(conn, 1, 1, shootout=(3, 4))
+    body = ask("City record")
+    assert body["headline"] == "Manchester City: 1 win, 5 draws and 0 losses, 10 goals for and 8 against, 1 clean sheet this season"
+    assert body["card"] == {
+        "tab": "Manchester City, season", "chips": ["And in their last 5 games?"], "number": 1, "unit": "win",
+        "say": "Manchester City have 1 win, 5 draws and no losses this season.", "line": "10 goals for and 8 against, 1 clean sheet.",
+    }
+
+
+def test_the_card_answers_a_clean_sheets_question_with_clean_sheets(ask):
+    card = ask("City clean sheets")["card"]
+    assert (card["number"], card["unit"]) == (1, "clean sheet")
+    assert card["say"] == "Manchester City have kept 1 clean sheet this season."
+    assert card["line"] == "1 win, 4 draws and no losses."
 
 
 def test_only_the_current_season_counts(ask, conn):
