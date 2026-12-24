@@ -9,7 +9,7 @@ from pathlib import Path
 from app import names
 from app.compare import ROOT, read_only
 
-QUESTIONS = ROOT / ".scratch/quicker-answers/questions/misspelled-names.json"
+QUESTIONS = ROOT / ".scratch/done/quicker-answers/questions/misspelled-names.json"
 
 
 def place(conn, case):
