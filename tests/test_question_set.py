@@ -65,6 +65,7 @@ EXPECTED = {
     "Highest-scoring matches in the Premier League": "The highest-scoring match this season in the Premier League: Manchester City 3-3 Chelsea",
     "Manchester City's longest unbeaten run this season": "Manchester City's longest unbeaten run this season: 4 matches, from 21 Nov 2026 to 5 Dec 2026",
     "Compare Manchester City and Arsenal this season": "Manchester City: 1 win, 4 draws and 1 loss, 10 goals for and 9 against, 1 clean sheet; Arsenal: 0 wins, 1 draw and 0 losses, 2 goals for and 2 against, 0 clean sheets this season",
+    "Who has got more league points this season, Manchester City or Arsenal?": "Manchester City: 7 points; Arsenal: 1 point this season in the league, before any points deductions",
     "Manchester City vs Arsenal": "Manchester City 0 wins, Arsenal 0 wins and 1 draw in their last 1 meeting (only 1 in the last five seasons)",
     "Erling Haaland's goals each season": "Erling Haaland (Manchester City): goals in the last five seasons: 2022/23 n/a, 2023/24 n/a, 2024/25 n/a, 2025/26 n/a, 2026/27 5",
     "How many league goals has Erling Haaland scored this season?": "Erling Haaland (Manchester City): 4 goals this season in the league",

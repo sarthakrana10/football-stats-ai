@@ -218,7 +218,7 @@ One team's longest run of wins, matches unbeaten, defeats or clean sheets, with 
 _Avoid_: Form (that is Team recent form)
 
 **Team comparison**:
-Two teams' records for the same season side by side. Their matches against each other are the Head-to-head, which is also what an unclear "Arsenal vs Chelsea" means.
+Two teams' records side by side, for one season or every Covered season, home or away. Asked for points, it leads with each team's points: 3 for a win and 1 for a draw, over League matches only and before any points deductions. A match decided by a penalty shootout is a draw. Points per game and points in the Champions League get a Computed Answer. Their matches against each other are the Head-to-head, which is also what an unclear "Arsenal vs Chelsea" means.
 
 **Player season by season**:
 One stat of one player with a row for each Covered season. A season without an Appearance is n/a, and so are Detailed stats before 2026/27.
