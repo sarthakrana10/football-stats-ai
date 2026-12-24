@@ -123,7 +123,7 @@ def player_card(request, facts, games, line, last=""):
 
 
 def score_total(stat, rows):
-    return [{column.replace(" ", "_"): sum(r[column] for r in rows if r[column] != "n/a") for column in map(stat_name, each_stat(stat))}]
+    return [{s: sum(r[stat_name(s)] for r in rows if r[stat_name(s)] != "n/a") for s in each_stat(stat)}]
 
 
 def find_recent(conn, request):

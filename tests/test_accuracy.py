@@ -355,6 +355,12 @@ def test_a_players_games_are_scored_by_their_total(request_, proof, right, wrong
     assert not accuracy.is_correct({"rows": [wrong]}, given)
 
 
+def test_xg_is_scored_by_its_own_column_and_not_by_another_number():
+    want = {"request": req("player_recent_form", player="A", stat="xg", games=1), "proof": [{"score": "1-0", "xG": 1.75, "url": "x"}]}
+    assert accuracy.is_correct(want, computed([{"xg": 1.75}]))
+    assert not accuracy.is_correct(want, computed([{"xg": 9, "goals": 1.75}]))
+
+
 def test_a_player_comparison_is_scored_by_each_players_total():
     row = lambda player, competition, goals: {"player": player, "competition": competition, "goals": goals, "url": "x"}
     given = {"answer_type": "verified", "headline": "x", "request": req("player_comparison", player="A", opponent="B", stat="goals"),
