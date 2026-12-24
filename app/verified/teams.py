@@ -191,7 +191,7 @@ def find_meetings(conn, request):
         return {"message": f"{first['name']} and {second['name']} have not met in the covered competitions over the last five seasons."}
     decided = [r["home_score"] > r["away_score"] if r["home_team_id"] == first["id"] else r["away_score"] > r["home_score"] for r in rows if r["home_score"] != r["away_score"]]
     return {
-        "proof": [meeting(r) for r in rows], "seasons": sorted({r["season"] for r in rows}),
+        "proof": [meeting(r) for r in rows], "seasons": request._seasons or sorted({r["season"] for r in rows}),
         "facts": {
             "teams": (first["name"], second["name"]), "wins": (sum(decided), len(decided) - sum(decided)), "draws": len(rows) - len(decided),
             "meetings": len(rows), "short": bool(request.games and len(rows) < request.games and not request._seasons),
@@ -236,14 +236,14 @@ HEAD_TO_HEAD = Definition(
     label="Head-to-head",
     blanks=("team", "opponent", "games", "competition", "season", "venue"),
     stats=(),
-    defaults={},
+    defaults={"games": None},  # Every meeting.
     every_season=False,
     needed=("team", "opponent"),
     without='Please name two teams, for example "Show the last 5 Liverpool vs Manchester City results".',
-    prompt="""the matches between two teams, such as "Show the last 5 Liverpool vs Manchester City results" or "Arsenal's home record against Chelsea".
+    prompt="""the matches between two teams, such as "Show the last 5 Liverpool vs Manchester City results", "Arsenal's home record against Chelsea" or "How many times have Everton beaten Fulham?".
 - team: the first team's name exactly as written in the question. If venue is not null, the team that was at home or away.
 - opponent: the second team's name exactly as written in the question.
-- games: N. If the question gives no number, use 5.
+- games: N if the question asks for the last N. Null if it asks for a record or a count, such as wins, draws or how often they met: every meeting counts then. If it asks for neither, as in "Arsenal vs Chelsea", use 5.
 - competition, season and venue.""",
     rules_out=lambda request, question: False,
     find=find_meetings,

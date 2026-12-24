@@ -47,6 +47,7 @@ class Request(BaseModel):
     _named: dict = PrivateAttr(default_factory=dict)
     _seasons: list | None = PrivateAttr(None)
     _scope: str = PrivateAttr("")
+    _left: bool = PrivateAttr(False)  # Whether the player has left the team asked about.
 
     def only(self):
         """The limits on which matches count, as the database queries take them."""
@@ -560,6 +561,9 @@ def kind_of(request, slot):
 
 
 AGAINST_A_GROUP = re.compile(r"\b(?:against|vs?|versus) (?:the )?(?:top|bottom|big) \w+", re.I)
+FIVE_SEASONS = re.compile(r"\b(?:five|5) seasons\b", re.I)
+# "Last 3 meetings", but not "last 3 seasons".
+LAST_N = re.compile(r"\b(?:last|past|latest|previous|most recent) (\d+)\b(?!/| (?:[\w-]+ ){0,2}(?:seasons?|years?|months?|weeks?|days?)\b)", re.I)
 HAT_TRICK = re.compile(r"\bhat[- ]?tricks?\b", re.I)
 
 
@@ -670,8 +674,9 @@ def verified_assumptions(request, question, season):
 
 
 def build_answer(conn, request, question=""):
+    games = request.games or library.default(request.query, "games", 5)
     request = request.model_copy(update={
-        "games": min(max(request.games or 5, 1), 50),
+        "games": games and min(max(games, 1), 50),
         "limit": min(max(request.limit or library.default(request.query, "limit", 10), 1), 50),
         "stat": request.stat or library.default(request.query, "stat"),
     })
@@ -696,7 +701,9 @@ def build_answer(conn, request, question=""):
         # A query without a season, such as the last 5 games, has it only in its rows. "Only 3 in the last five seasons" already says which.
         if not request._seasons and "last five seasons" not in line:
             result["card"]["line"] = f"{line} {seasons_line('', set(found['seasons']), range(current - 4, current + 1))}".strip()
-        if switch := other_seasons(request, question, current):
+        if request._left:
+            result["card"]["chips"] = [c for c in result["card"]["chips"] if c != THIS_SEASON]
+        elif switch := other_seasons(request, question, current):
             result["card"]["chips"] = with_switch(result["card"]["chips"], switch)
         if note:
             result["coverage_note"] = " ".join(n for n in (result.get("coverage_note"), note) if n)
@@ -716,12 +723,17 @@ def fill_seasons(conn, request, question, current):
     covered = range(current - 4, current + 1)
     asked = rules.asked_seasons(question, current)
     season = next(iter(asked)) if asked else {"this": current, "last": current - 1, "before last": current - 2}.get(request.season, request.season)
-    if season is None and request.team and library.takes_a_player(request.query):
-        if absent(conn, [request._named["player"]["id"]], [request._named["team"]["id"]], current):
-            season = "every"  # He has left the club, so this season would be nothing.
+    if request.team and library.takes_a_player(request.query):
+        request._left = bool(absent(conn, [request._named["player"]["id"]], [request._named["team"]["id"]], current))
+        if season is None and request._left:
+            season = "every"  # This season would be nothing.
     if {"games", "season"} <= set(library.blanks(request.query)):
+        if request.games is None and (last := LAST_N.search(in_digits(question))):
+            request.games = min(max(int(last[1]), 1), 50)
+        if season is None and (request.games is None or FIVE_SEASONS.search(question)):
+            season = "every"
         # 5 is only the default, and a named season has all its meetings.
-        if season is not None and request.games == 5 and "5" not in numbers_in(re.sub(r"\b(?:five|5) seasons\b", "", question, flags=re.I)):
+        if season is not None and request.games == 5 and "5" not in numbers_in(FIVE_SEASONS.sub("", question)):
             request.games = None
     elif library.DEFINITIONS[request.query].every_season:
         season = "every"

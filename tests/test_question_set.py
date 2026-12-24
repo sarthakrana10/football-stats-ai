@@ -48,6 +48,7 @@ EXPECTED = {
     "Show me the table": "Please name a competition, for example \"Show me the Premier League table\".",
     "Show the last 5 Manchester City vs Barcelona results": "Manchester City 0 wins, Barcelona 1 win and 0 draws in their last 1 meeting (only 1 in the last five seasons)",
     "Arsenal vs Leeds United head to head": "Arsenal and Leeds United have not met in the covered competitions over the last five seasons.",
+    "How many times have Manchester City beaten Leeds United?": "Manchester City 1 win, Leeds United 0 wins and 0 draws in their 1 meeting in the last five seasons",
     "Compare Erling Haaland and Phil Foden in goals and assists": "Erling Haaland (Manchester City): 5 goals and 0 assists; Phil Foden (Manchester City): 0 goals and 0 assists this season",
     "Erling Haaland's away goals this season": "Erling Haaland (Manchester City): 3 goals away from home this season (2 Premier League, 1 Champions League)",
     "How many goals does Erling Haaland have against Chelsea?": "Erling Haaland (Manchester City): 1 goal against Chelsea in the last five seasons",

@@ -33,7 +33,7 @@ class Definition:
     label: str
     blanks: tuple[str, ...]
     stats: tuple[str, ...]  # Empty if it takes no stat.
-    defaults: dict  # Its own "stat", "limit" or "season" for an empty blank, where that isn't the usual one.
+    defaults: dict  # Its own "stat", "games", "limit" or "season" for an empty blank, where that isn't the usual one.
     every_season: bool  # Whether it always covers every season, whatever the question names.
     needed: tuple[str, ...]  # The blanks it can't do without.
     without: str | None  # What to ask for if one of those is empty. None if the AI should try, with a Computed Answer.
