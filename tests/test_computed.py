@@ -153,17 +153,17 @@ def test_sql_that_tries_to_write_changes_nothing_and_gives_couldnt_verify(ask, a
     assert row["trace"]["sql"] == "delete from players;\n\nupdate players set name = 'x'"
 
 
-@pytest.mark.parametrize("question, problem", [
-    ("Most La Liga goals", "no rows"),
-    ("Most xG in 2019/20", "2022 to 2026"),
-    ("Most xG, all null", "mostly null"),
+@pytest.mark.parametrize("question, problem, found", [
+    ("Most La Liga goals", "no rows", {"found": {"competitions": {"La Liga": "esp.1"}}}),
+    ("Most xG in 2019/20", "2022 to 2026", {}),
+    ("Most xG, all null", "mostly null", {}),
 ])
-def test_a_failed_check_is_retried_with_the_problem_stated(ask, ai, question, problem):
+def test_a_failed_check_is_retried_with_the_problem_stated(ask, ai, question, problem, found):
     body = ask(question)
     assert body["headline"] == "Erling Haaland has the most Premier League goals this season: 4"
     first, retry = computes(ai)
     assert ai.efforts[-2:] == ["low", "medium"]
-    assert first == {"question": question, "current_season": 2026}
+    assert first == {"question": question, "current_season": 2026, **found}
     assert problem in retry["problem"]
 
 
@@ -202,7 +202,7 @@ def test_a_failed_connection_to_the_ai_database_is_logged_as_errored_without_a_r
     finally:
         app.dependency_overrides.clear()
     assert response.status_code == 500
-    assert computes(ai) == [{"question": "Most Premier League goals this season", "current_season": 2026}]
+    assert computes(ai) == [{"question": "Most Premier League goals this season", "current_season": 2026, "found": {"competitions": {"Premier League": "eng.1"}}}]
     row = conn.execute("select * from questions order by id desc limit 1").fetchone()
     assert (row["answer_status"], row["failed_step"]) == ("errored", "compute")
     assert "secret" not in json.dumps(row["trace"])

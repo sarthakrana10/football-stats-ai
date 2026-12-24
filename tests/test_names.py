@@ -1,15 +1,74 @@
+import json
 from types import SimpleNamespace
 
 import pytest
 
-from app import names
+from app import answer, names
 from tests import conftest
-from tests.test_candidates import ask, offered, play  # noqa: F401
+from tests.test_candidates import BLANK, ask, offered, play  # noqa: F401
 
 
 def test_a_competition_is_never_taken_for_a_club(ask, conn):  # noqa: F811
     play(conn, 60, 2026, 25, ("n20", "La Liga Lions"), ("n21", "Premier United"), [("r20", "Serie Ann", "n20")])
     assert offered(ask("top scorers in la liga, serie a and the premier league", {"query": "none", "computed": [{"sql": "", "headline": ""}]} | dict.fromkeys(("player", "team", "opponent", "stat", "games", "competition", "limit")))) == []
+
+
+NONE = {**BLANK, "query": "none", "computed": [{"sql": "", "headline": ""}]}
+
+
+def told(ask, system):  # noqa: F811
+    """The competitions the AI was sent with a question, or None if it wasn't asked."""
+    return next((json.loads(sent).get("found", {}).get("competitions") for s, sent in ask.ai.sent if s == system), None)
+
+
+@pytest.fixture
+def lookalikes(ask, conn):  # noqa: F811
+    """Players and a team whose names are like a competition's short name."""
+    play(conn, 62, 2026, 27, ("n24", "Liga Lions"), ("n25", "Oldtown"), [
+        ("r24", "David Preu", "n24"), ("r25", "Josh Prem", "n24"), ("r26", "Bundu Clark", "n24"), ("r27", "Tom Champ", "n24"), ("r28", "Ligi Serin", "n24"),
+    ])
+
+
+@pytest.mark.parametrize("typed, code", [
+    ("the prem", "eng.1"), ("the PL", "eng.1"), ("the EPL", "eng.1"), ("the prem league", "eng.1"), ("the premeir leauge", "eng.1"),
+    ("bundes", "ger.1"), ("the bundes liga", "ger.1"), ("the budnesliga", "ger.1"),
+    ("the champs league", "uefa.champions"), ("the CL", "uefa.champions"), ("the UCL", "uefa.champions"), ("the Champion's League", "uefa.champions"), ("the chmapions league", "uefa.champions"),
+    ("liga", "esp.1"), ("laliga", "esp.1"), ("la lgia", "esp.1"),
+    ("seria a", "ita.1"), ("Série A", "ita.1"), ("ligue", "fra.1"), ("ligue one", "fra.1"), ("lige 1", "fra.1"),
+])
+def test_a_competition_by_its_short_or_misspelled_name(ask, lookalikes, typed, code):  # noqa: F811
+    body = ask(f"most own goals in {typed} this season", NONE)
+    assert "candidates" not in body and answer.NOBODY not in body["message"]
+    assert list(told(ask, answer.PICK).values()) == [code]
+
+
+def test_both_routes_are_sent_the_competitions_as_typed(ask, lookalikes):  # noqa: F811
+    ask("most shots in the prem and seria a", {**NONE, "stat": "shots"})
+    assert told(ask, answer.PICK) == told(ask, answer.COMPUTE) == {"prem": "eng.1", "seria a": "ita.1"}
+
+
+@pytest.mark.parametrize("typed, name", [("Josh Prem", "Josh Prem"), ("liga lions", "Liga Lions")])
+def test_a_full_name_that_holds_a_short_form_is_still_a_name(ask, lookalikes, typed, name):  # noqa: F811
+    assert offered(ask(f"{typed} goals this season"))[0] == (typed, [name])
+
+
+def test_a_picked_player_wins_over_a_short_form(ask, conn):  # noqa: F811
+    play(conn, 63, 2026, 28, ("n26", "Northtown"), ("n25", "Oldtown"), [("r29", "Prem", "n26")])
+    ask("Prem goals", NONE, chosen={"Prem": "r29"})
+    found = json.loads(ask.ai.sent[0][1])["found"]
+    assert list(found["players"]) == ["Prem"] and not found["competitions"]
+
+
+def test_a_competition_the_app_does_not_hold_is_declined(ask, lookalikes):  # noqa: F811
+    for typed in ("the Europa League", "the World Cup", "Liga Portugal"):
+        assert ask(f"top shots in {typed}", {**NONE, "stat": "shots"})["message"] == answer.OUTSIDE_DATA
+        assert not told(ask, answer.PICK) and not told(ask, answer.COMPUTE)
+
+
+@pytest.mark.parametrize("question", ["most goals in league 1 season", "who will lead the league", "best series a team had"])
+def test_ordinary_words_are_no_misspelled_competition(ask, question):  # noqa: F811
+    ask(question, NONE)
+    assert told(ask, answer.PICK) == {}
 
 
 @pytest.mark.parametrize("typed, word, off", [

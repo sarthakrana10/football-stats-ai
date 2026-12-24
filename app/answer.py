@@ -65,6 +65,7 @@ Never answer it, and never add a condition nobody asked for."""
 PICK = f"""You pick the Verified query that answers a football stats question and fill its blanks, as a JSON request.
 
 The message is a JSON object with "question" and "found". "found" lists the players and teams the question names, each with the records that match it. found.players and found.teams are keyed by the name as written in the question. A player blank, and the opponent blank of {library.with_opponent(player=True)}, takes one of the found.players keys. A team or against blank, and the opponent blank of {library.with_opponent(player=False)}, takes one of the found.teams keys. Never copy one of the matching records into a blank. Never put a player in a team blank or a team in a player blank.
+found.competitions gives the code of each competition the question names, keyed by the name as written, such as "prem".
 "unknown", if it is there, lists words that match no player or team in the data. If the question uses them as the name of a player or team, put them in the blank as they are written, or in full for a short name such as "KDB".
 
 These blanks mean the same on every query that takes them. Each is null unless the question asks for it:
@@ -103,7 +104,7 @@ COMPUTE = f"""You answer a football stats question that no Verified query fits b
 
 {RULES}
 
-The message's "found" lists, for each name in the question, the players (with their club in brackets) and teams it matches in the data. Filter on those full names exactly, without the club, such as player = 'Erling Haaland'. If the brackets give a player_id, filter on that instead of the name. For a player not in "found", match the full name with ilike. "unknown", if it is there, lists words that match nobody in the data. If the question is about a player or team with that name, return "sql" and "headline" as empty strings.
+The message's "found" lists, for each name in the question, the players (with their club in brackets) and teams it matches in the data. Filter on those full names exactly, without the club, such as player = 'Erling Haaland'. If the brackets give a player_id, filter on that instead of the name. found.competitions gives the code of each competition the question names, keyed by the name as written. For a player not in "found", match the full name with ilike. "unknown", if it is there, lists words that match nobody in the data. If the question is about a player or team with that name, return "sql" and "headline" as empty strings.
 
 A rate is a per-90, a per-game average, a ratio or a percentage. A ranking of players by a rate counts only qualified players, so the query that ranks filters on the matching flag:
 - {json.dumps({f"{c}_per90": "qualified_minutes" for c in db.PER90} | {c: sql_checks.FLAG_FOR[bottom] for c, (_, bottom, _) in db.RATIOS.items()})}
@@ -406,8 +407,8 @@ def in_full(client, question, earlier):
 
 
 def as_found(conn, read):
-    """What the AI is told about the names in the question."""
-    found = {"players": {n: [names.label(conn, row)] for n, row in read.named["players"].items()}, "teams": {n: [n] for n in read.named["teams"]}}
+    """What the AI is told about the players, teams and competitions in the question."""
+    found = {"players": {n: [names.label(conn, row)] for n, row in read.named["players"].items()}, "teams": {n: [n] for n in read.named["teams"]}, "competitions": read.competitions}
     return {"found": found, **({"unknown": read.unknown} if read.unknown else {})}
 
 

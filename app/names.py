@@ -3,12 +3,23 @@ import re
 import time
 
 from app import db
+from app.verified.shared import COMPETITIONS
 
 RELOAD_SECONDS = 600
 WORDS_IN_A_NAME = 5
 PARTICLES = set("al ben da de del della den der di dos du el la le mac mc saint san st ten ter van von".split())
 CHOICES = 5
-COMPETITION = re.compile(r"\b(?:(?:uefa )?champions league|(?:english )?premier league|la ?liga|serie a|bundesliga|ligue (?:1|un|one)|europa(?: conference)? league|conference league|world cup|fa cup|carabao cup|copa del rey|ucl|epl)\b", re.I)
+# Fixed short names of the Tracked competitions, as word_list gives them, so "Champion's League" is "champion s league".
+SHORT_NAMES = {
+    "eng.1": ("prem", "prem league", "pl", "epl"),
+    "esp.1": ("liga", "laliga"),
+    "ger.1": ("bundes", "bundes liga"),
+    "ita.1": ("seria a", "seriea"),
+    "fra.1": ("ligue", "ligue1", "ligue un", "ligue one"),
+    "uefa.champions": ("cl", "ucl", "champs league", "champion league", "champion s league"),
+}
+# Competitions the app doesn't hold. Their names are no player, team or Tracked competition.
+NOT_HELD = ("europa league", "europa conference league", "conference league", "world cup", "fa cup", "carabao cup", "copa del rey", "liga portugal", "liga mx", "ligue 2")
 # Ordinary and football words, without a plural "s" and none under 3 letters. One that is also a name ("Young", "White") counts as a name only next to another part of it.
 ORDINARY = set("""
 ballon boot fame glove golden kings nicest race stoppage
@@ -179,10 +190,38 @@ def distance(typed, word):
     return last[-1] if last[-1] <= most else None
 
 
+FULL_NAMES = {word_list(name): code for code, name in COMPETITIONS.items()}
+COMPETITION_NAMES = {**FULL_NAMES, **{tuple(name.split()): code for code, short in SHORT_NAMES.items() for name in short}, **{tuple(name.split()): None for name in NOT_HELD}}
+
+
+def competitions(text, names):
+    """Each competition named, as (start, end, code), with no code for one the app doesn't hold. Words inside a longer full name belong to that player or team."""
+    spelled, at = words(text), 0
+    while at < len(spelled):
+        for n in range(max(map(len, COMPETITION_NAMES)), 0, -1):
+            part = spelled[at:at + n]
+            run, start, end = tuple(word for word, _, _ in part), part[0][1], part[-1][2]
+            known = run in COMPETITION_NAMES
+            code = COMPETITION_NAMES[run] if known else misspelled_competition(run, names)
+            if (known or code) and not BREAK.search(text, start, end) and not names.inside_longer(text, spelled, at, len(part)):
+                yield start, end, code
+                at += len(part)
+                break
+        else:
+            at += 1
+
+
+def misspelled_competition(run, names):
+    """The Tracked competition whose full name this nearly is. An ordinary word or a word of a real name is not a misspelling."""
+    close = lambda typed, word: typed == word or not is_ordinary(typed) and typed not in names.with_word and distance(typed, word) is not None
+    return next((code for full, code in FULL_NAMES.items() if len(full) == len(run) and all(map(close, run, full))), None)
+
+
 class Read:
     """What code read in a question: who is settled, who the fan still has to pick, and the words that are like no name."""
     def __init__(self):
         self.named = {"players": {}, "teams": {}}
+        self.competitions = {}  # The code of each Tracked competition, by its name as typed.
         self.asked, self.unknown, self.free = [], [], []
 
     def settle(self, row):
@@ -257,7 +296,11 @@ def read(conn, question, settled=None, shown=None):
                 result.unknown.append(name)
         if row:
             picked.append(row)
-    text = COMPETITION.sub(lambda m: "," * len(m[0]), "".join(text))
+    for start, end, code in list(competitions("".join(text), names)):
+        text[start:end] = "," * (end - start)
+        if code:
+            result.competitions[question[start:end]] = code
+    text = "".join(text)
     result.free = words(text)
     asked = {}
     for group in runs(text, names):
