@@ -50,7 +50,8 @@ class Definition:
 
 LEAST = r"\b(?:fewest|(?<!at )least|lowest|smallest|narrowest|shortest)\b"
 WORST = rf"{LEAST}|\b(?:worst|weakest|bottom)\b"
-AVERAGES = r"\b(?:per|a|each|every) (?:game|match)\b|\baverag|percent|%|\bratio\b|\bpoints?\b"
+RATES = r"\b(?:per|a|each|every) (?:game|match)\b|\baverag|percent|%|\bratio\b"
+AVERAGES = rf"{RATES}|\bpoints?\b"
 # "Who was it against?" is about the match that was found.
 AGAINST = r"\b(?:against|versus|vs?)\b(?!\W*$)"
 

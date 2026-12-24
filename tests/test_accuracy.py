@@ -242,10 +242,10 @@ def test_every_reference_runs_on_the_local_schema(schema):
     assert sum(found) > 20
 
 
-def test_the_set_has_262_verified_and_94_computed_questions():
+def test_the_set_has_264_verified_and_94_computed_questions():
     cases = list(questions(2026))
     assert len({c["question"] for c in cases}) == len(cases)
-    assert Counter(c["answer_type"] for c in cases) == {"verified": 262, "computed": 94}
+    assert Counter(c["answer_type"] for c in cases) == {"verified": 264, "computed": 94}
 
 
 def computed(proof, headline="Done"):

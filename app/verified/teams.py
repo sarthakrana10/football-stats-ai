@@ -4,9 +4,9 @@ from itertools import groupby
 
 from app import db
 from app.card import STRIP_GAMES, by_season_card, count, names_list, natural, team_strip, whose
-from app.rules import stat_name
+from app.rules import ALL_COMPETITIONS, stat_name
 from app.verified.shared import (
-    AGAINST, AVERAGES, COMPETITIONS, LEAST, WORST, Definition, every_row, match_url, names_or_count, nothing, only_found, plural, results_url, season_lines,
+    AGAINST, AVERAGES, COMPETITIONS, LEAST, RATES, WORST, Definition, every_row, match_url, names_or_count, nothing, only_found, plural, results_url, season_lines,
     split, team_match, wants_else,
 )
 
@@ -534,6 +534,13 @@ TEAM_STREAK = Definition(
 )
 
 
+DEDUCTIONS = ", before any points deductions"
+# Points of another kind than a season's total, or from only some of its matches.
+OTHER_POINTS = (
+    rf"{RATES}|\b(?:points|pts)[- ]per\b|goal difference|\bdrop|deduct|\blost (?:\w+ )?points|\bpoints lost|\b(?:each other|between them|meetings?|head[- ]to[- ]head)\b"
+    r"|\b(?:first|last|past|latest|opening|after) (?:\w+ )?(?:games?|match(?:es)?|matchdays?|rounds?)\b|\bhalf[- ]?time\b|\bfrom behind\b|\blosing positions?\b")
+
+
 def find_comparison(conn, request):
     pair = [request._named["team"], request._named["opponent"]]
     if pair[0]["id"] == pair[1]["id"]:
@@ -545,6 +552,8 @@ def find_comparison(conn, request):
         if not rows:
             return nothing(request, current, f"{team['name']} has no matches")
         lines = record_lines(request, team, rows, current)
+        if request.stat == "points":
+            lines = [{**line, "points": 3 * line["won"] + line["drawn"]} for line in lines]
         proof += [{"team": team["name"], **line} for line in lines]
         totals[team["name"]] = lines[-1]
     return {"proof": proof, "seasons": request._seasons, "facts": {"totals": totals}}
@@ -554,7 +563,15 @@ def comparison_records(facts):
     return [f"{name}: {record_text(total)}" for name, total in facts["totals"].items()]
 
 
+def comparison_headline(request, found):
+    if request.stat == "points":
+        return "; ".join(f"{name}: {plural(total['points'], 'point')}" for name, total in found["facts"]["totals"].items()) + request._scope + DEDUCTIONS
+    return "; ".join(comparison_records(found["facts"])) + request._scope
+
+
 def comparison_summary(request, found):
+    if request.stat == "points":
+        return " ".join(f"{name}: {plural(total['points'], 'point')} from {plural(total['played'], 'match')}." for name, total in found["facts"]["totals"].items())
     return " ".join(f"{name} won {total['won']} of {total['played']}." for name, total in found["facts"]["totals"].items())
 
 
@@ -568,33 +585,42 @@ COMPARED = (
 
 def comparison_card(request, found, question):
     totals = found["facts"]["totals"]
-    column, word, have = next(rest for pattern, *rest in COMPARED if re.search(pattern, question, re.I))
+    points = request.stat == "points"
+    column, word, have = ("points", "points", "won more points") if points else next(rest for pattern, *rest in COMPARED if re.search(pattern, question, re.I))
+    scope = request._scope + (DEDUCTIONS if points else "")
     one, two = totals
     ahead = max(totals, key=lambda name: totals[name][column])
     level = totals[one][column] == totals[two][column]
     return {
-        "tab": f"{one} v {two}, season", "say": f"{one} and {two} are level on {word}{request._scope}." if level else f"{ahead} have {have}{request._scope}.",
+        "tab": f"{one} v {two}, season", "say": f"{one} and {two} are level on {word}{scope}." if level else f"{ahead} have {have}{scope}.",
         "versus": [{"name": name, "value": total[column]} for name, total in totals.items()],
         "line": " ".join(map(natural, comparison_records(found["facts"]))),
         "chips": [f"{one} v {two} last 5 meetings", f"{one} last 5 games", f"{two} last 5 games"],
     }
 
 
+def comparison_rules_out(request, question):
+    if request.stat == "points":
+        return request.competition == "uefa.champions" or bool(ALL_COMPETITIONS.search(question)) or wants_else(request, question, OTHER_POINTS)
+    return wants_else(request, question, rf"{AVERAGES}|goal difference")
+
+
 TEAM_COMPARISON = Definition(
     label="Team comparison",
-    blanks=("team", "opponent", "competition", "season", "venue"),
-    stats=(),
+    blanks=("team", "opponent", "stat", "competition", "season", "venue"),
+    stats=("points",),
     defaults={},
     every_season=False,
     needed=("team", "opponent"),
     without='Please name two teams, for example "Compare Arsenal and Chelsea this season".',
-    prompt="""two teams' seasons side by side, such as "Compare Arsenal and Chelsea this season" or "Who has scored more goals, Arsenal or Chelsea?". Use it only if the question compares their seasons or a stat. For the matches between them, or if it isn't clear, as in "Arsenal vs Chelsea", use head_to_head.
+    prompt="""two teams' seasons side by side, such as "Compare Arsenal and Chelsea this season" "Who has scored more goals, Arsenal or Chelsea?" or "Milan or Juventus, who got more points last season?". Use it only if the question compares their seasons or a stat. For the matches between them, or if it isn't clear, as in "Arsenal vs Chelsea", use head_to_head.
 - team: the first team's name exactly as written in the question.
 - opponent: the second team's name exactly as written in the question.
+- stat: "points" if the question asks for their points, over League matches only. Null for anything else, also for goals or wins. For points per game or points in the Champions League, the query is "none".
 - competition, season and venue.""",
-    rules_out=lambda request, question: wants_else(request, question, rf"{AVERAGES}|goal difference"),
+    rules_out=comparison_rules_out,
     find=find_comparison,
-    headline=lambda request, found: "; ".join(comparison_records(found["facts"])) + request._scope,
+    headline=comparison_headline,
     summary=comparison_summary,
     card=comparison_card,
     score=every_row,

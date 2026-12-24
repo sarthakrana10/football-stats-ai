@@ -566,9 +566,13 @@ HAT_TRICK = re.compile(r"\bhat[- ]?tricks?\b", re.I)
 def fill_left_out(request, read, question):
     """The request with the competition, "league", home or away the question names in a blank the AI left empty, where that has only one meaning."""
     blanks, only, venue = library.blanks(request.query), read.only_competitions(), rules.venue(question)
+    points = request.query == "team_comparison" and bool(rules.POINTS.search(question))
+    if request.query == "team_comparison":
+        request = request.model_copy(update={"stat": "points" if points else None})
+    # Points are for League matches only. If the question names something else, left_out sees it.
+    filled = {"competition": "league"} if points and not request.competition else {}
     if rules.LEAVES_OUT.search(question):
-        return request
-    filled = {}
+        return request.model_copy(update=filled)
     if only and "competition" in blanks and not request.competition:
         if len(only) == 1:
             filled["competition"] = next(iter(only))
