@@ -287,6 +287,14 @@ def test_the_new_searches_are_judged_by_their_own_numbers(request_, proof, right
     assert not accuracy.is_correct({"rows": [wrong]}, given)
 
 
+@pytest.mark.parametrize("column, right, others", [("away_wins", 6, (10, 3, 1, 20, 4, 5)), ("away_goals", 20, (4, 6, 10))])
+def test_a_team_record_is_judged_by_the_number_asked_for(column, right, others):
+    given = {"answer_type": "verified", "headline": "x", "request": req("team_season_record", team="A", venue="away"),
+             "proof": [{"competition": "Premier League", "played": 10, "won": 6, "drawn": 3, "lost": 1, "goals for": 20, "goals against": 4, "clean sheets": 5}]}
+    assert accuracy.is_correct({"rows": [{column: right}]}, given)
+    assert not any(accuracy.is_correct({"rows": [{column: other}]}, given) for other in others)
+
+
 def test_a_rate_ranking_is_judged_by_the_player_and_the_rate():
     given = {"answer_type": "verified", "headline": "Best goals per 90: A with 0.8", "request": req("rate_ranking", stat="goals_per90", competition="eng.1"),
              "proof": [{"rank": 1, "player": "A", "goals": 4, "minutes": 450, "goals per 90": 0.8}, {"rank": 2, "player": "B", "goals": 3, "minutes": 450, "goals per 90": 0.6}]}

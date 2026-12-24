@@ -142,9 +142,14 @@ def same(column, want, got):
     return abs(wanted - given) <= 0.0051
 
 
+# What a Team season record calls the numbers that the test set's SQL returns.
+IN_RECORD = {"away_wins": "won", "away_goals": "goals_for"}
+
+
 def candidates(column, got):
-    if column in got:
-        return [got[column]]
+    for name in (column, IN_RECORD.get(column)):
+        if name in got:
+            return [got[name]]
     stat = column.removeprefix("away_")
     named = [v for k, v in got.items() if stat in db.MATCH_STATS and stat in k]
     return named or [v for k, v in got.items() if k != "rank"]
