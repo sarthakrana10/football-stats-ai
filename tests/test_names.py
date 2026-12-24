@@ -65,6 +65,30 @@ def test_a_competition_the_app_does_not_hold_is_declined(ask, lookalikes):  # no
         assert not told(ask, answer.PICK) and not told(ask, answer.COMPUTE)
 
 
+@pytest.mark.parametrize("typed", [
+    "Scottish Premier League", "Russian Premier League", "Welsh Premier League", "Saudi prem", "Austrian Bundesliga", "2. Bundesliga", "2nd Bundesliga", "Bundesliga 2", "la liga 2",
+    "Women's Champions League", "AFC Champions League", "CAF Champions League", "African Champions League", "Brazilian Serie A", "Serie A women", "U21 Premier League", "ligue des champions",
+])
+def test_another_competition_with_the_same_name_is_not_tracked(ask, lookalikes, typed):  # noqa: F811
+    body = ask(f"most own goals in the {typed} this season", NONE)
+    assert "candidates" not in body and told(ask, answer.PICK) == {}
+
+
+@pytest.mark.parametrize("typed, code", [
+    ("German Bundesliga", "ger.1"), ("Italian Serie A", "ita.1"), ("English Premier League", "eng.1"), ("English prem", "eng.1"), ("Spanish La Liga", "esp.1"), ("French Ligue 1", "fra.1"),
+    ("UEFA Champions League", "uefa.champions"), ("European Champions League", "uefa.champions"), ("Bundesliga 2 seasons ago", "ger.1"), ("Bundesliga 2024/25", "ger.1"),
+    ("top 2 Premier League", "eng.1"), ("best Spanish Champions League", "uefa.champions"),
+])
+def test_a_competition_with_its_own_country_or_a_number_beside_it_is_tracked(ask, typed, code):  # noqa: F811
+    ask(f"most own goals, {typed}", NONE)
+    assert list(told(ask, answer.PICK).values()) == [code]
+
+
+def test_a_player_named_like_a_country_is_still_found_beside_a_competition(ask, conn):  # noqa: F811
+    play(conn, 64, 2026, 28, ("n27", "Westtown"), ("n25", "Oldtown"), [("r30", "Stephen Ireland", "n27")])
+    assert offered(ask("Stephen Ireland Premier League goals")) == [("Stephen Ireland", ["Stephen Ireland"])]
+
+
 @pytest.mark.parametrize("question", ["most goals in league 1 season", "who will lead the league", "best series a team had"])
 def test_ordinary_words_are_no_misspelled_competition(ask, question):  # noqa: F811
     ask(question, NONE)

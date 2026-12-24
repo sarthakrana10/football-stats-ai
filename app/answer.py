@@ -5,6 +5,7 @@ import os
 import re
 from datetime import date, timezone
 from decimal import Decimal
+from itertools import product
 from typing import Literal
 
 import anthropic
@@ -15,7 +16,7 @@ from app import db, names, rules, sql_checks
 from app.card import computed_card, the
 from app.rules import season_name, season_names
 from app.verified import library
-from app.verified.shared import COMPETITION_BLANK, COMPETITIONS, LEAGUES, number, player_label, plural
+from app.verified.shared import ACROSS_LEAGUES, COMPETITION_BLANK, COMPETITIONS, LEAGUES, number, player_label, plural
 
 MODEL = "anthropic:claude@haiku-5.5"
 USD_PER_MILLION_TOKENS = {"input": 0.10, "output": 0.50, "cached": 0.01, "cache_write": 0.125}
@@ -74,7 +75,7 @@ found.competitions gives the code of each competition the question names, keyed 
 
 These blanks mean the same on every query that takes them. Each is null unless the question asks for it:
 - competition: one of {json.dumps(COMPETITIONS)} (code to name), written as the code, or "league". {LEAGUE} For those five the blank is "league", except on competition_table and rate_ranking, which need one competition: there it is null.
-- season: "this" for this season, "last" for last season (also "last term" or "the previous season"), "before last" for the season before last or two seasons ago, and "every" if {EVERY}. Null if the question doesn't say, as in "Salah goals". For a season written as a year, the year it starts, such as 2023 for "2023/24" or "23/24". Never work out a year from words like "last season".
+- season: "this" for this season, "last" for last season (also "last term" or "the previous season"), "before last" for the season before last or two seasons ago, and "every" if {EVERY}. Null if the question doesn't say, as in "Salah goals" or "Rice's goals for West Ham": never write "this" as a guess. For a season written as a year, the year it starts, such as 2023 for "2023/24" or "23/24". Never work out a year from words like "last season".
 - venue: "home" or "away", for home games only or away games only.
 - against: the one team the matches were played against, such as Chelsea in "Haaland's goals against Chelsea".
 
@@ -92,7 +93,7 @@ RULES = f"""You may read only these two views:
 player_matches_ai: one row per player per match. Columns: player_id, player, team_id, team, match_id, competition, season, match_date, at_home, opponent, goals_for, goals_against, started, {", ".join(db.MATCH_STATS)}.
 player_seasons_ai: one row per player per competition per season. Columns: player_id, player, team_id, team, competition, season, apps, starts, detailed_apps, team_matches, {", ".join(db.MATCH_STATS)}, {", ".join(f"{c}_per90" for c in db.PER90)}, {", ".join(db.RATIOS)}, {", ".join(db.QUALIFIED)}.
 competition is one of {json.dumps(COMPETITIONS)} (code to name), written as the code. If the question names none, count every competition: player_seasons_ai has a row for each, so add them up with group by player_id, player, and show no competition column.
-{LEAGUE} Filter on those five codes then, and say "in the league" in the headline.
+{LEAGUE} Filter on those five codes then, and say "in the league" in the headline about one player or team, or "across the five leagues" about a ranking over all of them.
 
 season is the year a season starts: 2026 is 2026/27. The message's "current_season" is this season, so last season is one less, and the season before last or two seasons ago is two less. If {EVERY}, cover every season, with no season filter. If the question doesn't say which season, use the current one, except for matches against one opponent or what a player did for a club he has left: those cover every season too. Write the season as a number, never look it up with max(season).
 
@@ -175,19 +176,27 @@ def seasons_meant(conn, question, reply, named, current, covered):
         return asked, True
     if rules.part_of_seasons(question):
         return None, False
-    if isinstance(reply.seasons, list) and set(reply.seasons) - {current}:
+    if isinstance(reply.seasons, list) and reply.seasons:
         return set(reply.seasons) & set(covered) or None, True
     if rules.names_one_season(question):
         return None, False
-    if reply.seasons == "every" or re.search(r"\bopponent\s*=", reply.sql, re.I) or has_left(conn, named, current):
+    if reply.seasons == "every" or re.search(r"\bopponent\s*=", reply.sql, re.I) or has_left(conn, named, current, reply.sql):
         return set(covered), True
     return None if asked is None else {current}, False
 
 
-def has_left(conn, named, current):
-    """Whether the question names a player and a team he played for before this season, and nobody else who plays for it now."""
-    players, teams = ([row["id"] for row in named[kind].values()] for kind in ("players", "teams"))
-    return any(season < current for season in db.last_seasons_for(conn, players, teams).values())
+def absent(conn, players, teams, current):
+    """Each player and team where he has no Appearance for it this season, with the last season he had one, or None."""
+    last = db.last_seasons_for(conn, list(players), list(teams))
+    return {pair: last.get(pair) for pair in product(players, teams) if last.get(pair) != current}
+
+
+def has_left(conn, named, current, sql):
+    """Whether the question is about a player's games for a team he has left. If another player it names is there now, it may be about that one's, so then the query has to say it."""
+    players, teams = ({row["id"]: row["name"] for row in named[kind].values()} for kind in ("players", "teams"))
+    gone = absent(conn, players, teams, current)
+    there_now = {team for player, team in product(players, teams) if (player, team) not in gone}
+    return any(last and (team not in there_now or sql_checks.counts_games_for(sql, {player, players[player]}, {team, teams[team]})) for (player, team), last in gone.items())
 
 
 def computed_answer(conn, question, client, run_sql, probe, read):
@@ -210,12 +219,12 @@ def computed_answer(conn, question, client, run_sql, probe, read):
         else:
             rows = [{k: shown(v) for k, v in r.items()} for r in raw]
             seasons = seasons_in(reply, rows)
-            meant, said = seasons_meant(conn, question, reply, read.named, current, covered)
+            meant, named = seasons_meant(conn, question, reply, read.named, current, covered)
             problem, note = check_computed(reply, rows, seasons, covered), None
             if not problem:
                 problem, note = sql_checks.check_query(reply.sql, raw, question, probe)
             # A query for the wrong seasons often finds nothing, so both are told.
-            problem = " ".join(filter(None, (sql_checks.season_problem(reply.sql, seasons, question, meant, said, current, covered), problem)))
+            problem = " ".join(filter(None, (sql_checks.season_problem(reply.sql, seasons, question, meant, named, current, covered), problem)))
             if not problem and word and not sql_checks.reads_stat(reply.sql, word[1]):
                 problem = f'"{word[0]}" means {word[1]}. Answer with {word[1]}.'
             if not problem:
@@ -609,9 +618,8 @@ def fill_seasons(conn, request, question, current):
     covered = range(current - 4, current + 1)
     asked = rules.asked_seasons(question, current)
     season = next(iter(asked)) if asked else {"this": current, "last": current - 1, "before last": current - 2}.get(request.season, request.season)
-    if not asked and request.season in (None, "this") and request.team and library.takes_a_player(request.query):
-        player, team = request._named["player"]["id"], request._named["team"]["id"]
-        if db.last_seasons_for(conn, [player], [team]).get(team) != current:
+    if season is None and request.team and library.takes_a_player(request.query):
+        if absent(conn, [request._named["player"]["id"]], [request._named["team"]["id"]], current):
             season = "every"  # He has left the club, so this season would be nothing.
     if {"games", "season"} <= set(library.blanks(request.query)):
         # 5 is only the default, and a named season has all its meetings.
@@ -632,6 +640,11 @@ def fill_seasons(conn, request, question, current):
     return note
 
 
+def every_league(request):
+    """Whether "league" is all five Leagues, as in a ranking, and not those of one player or team."""
+    return request.competition == "league" and not request.player and not request.team
+
+
 def scope(request, current):
     """Which matches count, in words: the venue, the opponent, the season and the competition."""
     seasons = request._seasons
@@ -641,7 +654,7 @@ def scope(request, current):
         place,
         request.against and f"against {request._named['against']['name']}",
         seasons and ("in the last five seasons" if len(seasons) > 1 else "this season" if seasons == [current] else f"in {season_name(seasons[0])}"),
-        request.competition and f"in {the(COMPETITION_BLANK[request.competition])}",
+        request.competition and (ACROSS_LEAGUES if every_league(request) else f"in {the(COMPETITION_BLANK[request.competition])}"),
     )
     return "".join(f" {part}" for part in parts if part)
 
@@ -660,7 +673,7 @@ def read_as(request):
         elif blank == "stat":
             parts.append(rules.stat_name(value))
         elif blank == "competition":
-            parts.append(COMPETITION_BLANK.get(value, "all competitions"))
+            parts.append("all five leagues" if every_league(request) else COMPETITION_BLANK.get(value, "all competitions"))
         elif blank == "games":
             parts.append(f"last {plural(value, 'game' if library.takes_a_player(request.query) else 'match')}")
         elif blank == "season":

@@ -393,18 +393,21 @@ def test_league_goals_leave_out_the_champions_league_and_name_each_league(ask, c
     (RECORD, "PSV league record", "PSV: 1 win, 2 draws and 1 loss, 5 goals for and 4 against, 1 clean sheet this season in the league"),
     (MEETINGS, "PSV v Ajax in the league", "PSV 2 wins, Ajax 1 win and 1 draw in their last 4 meetings in the league (only 4 in the last five seasons)"),
     (q("team_comparison", team="PSV", opponent="Ajax"), "Compare PSV and Ajax in the league", "2 clean sheets this season in the league"),
-    (q("team_ranking", stat="goals", limit=1), "Most league goals by a team", "Most goals this season in the league: Manchester City with 9"),
-    (q("team_ranking", stat="goals_conceded", limit=5), "Fewest league goals conceded", "Fewest goals conceded this season in the league"),
+    (q("team_ranking", stat="goals", limit=1), "Most league goals by a team", "Most goals this season across the five leagues: Manchester City with 9"),
+    (q("team_ranking", stat="goals_conceded", limit=5), "Fewest league goals conceded", "Fewest goals conceded this season across the five leagues"),
     (q("team_by_season", team="PSV", stat="goals", season="every"), "PSV league goals each season", "2024/25 n/a, 2025/26 3, 2026/27 5"),
     (q("biggest_results", team="PSV", stat="wins", limit=1), "PSV biggest league win", "PSV's biggest win this season in the league: PSV 3-1 Ajax"),
     (q("team_streak", team="PSV", stat="wins"), "PSV longest league winning run", "PSV's longest winning run this season in the league: 1 match"),
+    (q("biggest_results", stat="wins", limit=1), "Biggest league win", "The biggest win this season across the five leagues: "),
     ({**TOP, "team": "PSV"}, "PSV top league scorer", "PSV, most goals this season in the league: top 1"),
-    (TOP, "Top scorers in the league", "All five leagues, most goals this season in the league: top 5"),
+    (TOP, "Top scorers in the league", "All five leagues, most goals this season: top 5"),
 ])
 def test_every_query_with_a_competition_blank_takes_the_league(ask, cup, request_, question, headline):
     body = ask({**request_, "competition": "league"}, question)
     assert headline in body["headline"], body["headline"]
-    assert "in the league" in body["card"]["say"] and "all competitions" not in body["card"]["say"]
+    one = request_["player"] or request_["team"]
+    assert ("in the league" if one else "across the five leagues") in body["card"]["say"] and "all competitions" not in body["card"]["say"]
+    assert ("the league" if one else "all five leagues") in body["read_as"]
     assert "Champions League" not in str(body["proof"]) and "/league/league" not in str(body["proof"])
 
 
@@ -454,7 +457,7 @@ def ask_sql(ask, conn):
     return post
 
 
-@pytest.mark.parametrize("season", ["every", None, "this"])
+@pytest.mark.parametrize("season", ["every", None])
 @pytest.mark.parametrize("question", WHOLE_TOTALS)
 def test_a_total_for_a_club_he_has_left_covers_every_season(ask, question, season):
     body = ask({**GOALS, "team": "Ajax", "season": season}, question)
@@ -473,7 +476,7 @@ def test_a_season_the_question_names_wins_over_the_ai(ask, season):
     assert ask({**GOALS, "team": "Ajax", "season": season}, "Ann Bee goals for Ajax this season")["message"] == "Ann Bee has no appearances for Ajax this season yet."
 
 
-@pytest.mark.parametrize("seasons", ["every", None, [2026]])
+@pytest.mark.parametrize("seasons", ["every", None])
 @pytest.mark.parametrize("question", WHOLE_TOTALS)
 def test_a_computed_total_for_a_club_he_has_left_covers_every_season(ask_sql, question, seasons):
     body = ask_sql(question, (seasons, HERS.format(" and team = 'Ajax'")))
@@ -543,3 +546,69 @@ def test_someone_else_at_the_club_now_does_not_make_it_every_season(ask_sql):
 def test_the_ai_is_told_what_every_season_means_on_both_routes():
     assert answer.EVERY in answer.PICK and answer.EVERY in answer.COMPUTE
     assert "seasons" in answer.Computed.model_json_schema()["required"]
+
+
+def test_this_season_from_the_ai_is_this_season_also_for_a_club_he_has_left(ask):
+    assert ask({**GOALS, "team": "Ajax", "season": "this"}, "Ann Bee goals for Ajax this campaign")["message"] == "Ann Bee has no appearances for Ajax this season yet."
+
+
+@pytest.mark.parametrize("question, sql, headline", [
+    ("Ann Bee goals against Ajax this campaign", HERS.format(" and opponent = 'Ajax' and season = 2026"), "3 goals"),
+    ("Who scored in the last match between PSV and Ajax?",
+     "select player, goals from player_matches_ai where team = 'PSV' and opponent = 'Ajax' and season = 2026 and goals > 0 order by match_date desc fetch first 1 rows only", "1 goals"),
+])
+def test_this_season_from_the_ai_is_a_season_named_in_a_computed_answer(ask_sql, question, sql, headline):
+    assert (ask_sql(question, ([2026], sql)).get("headline"), ask_sql.problems()) == (headline, [])
+
+
+def test_a_computed_answer_covers_this_season_only_when_the_ai_says_so(ask_sql):
+    against = HERS.format(" and opponent = 'Ajax'{}")
+    assert ask_sql("Ann Bee goals against Ajax this campaign", ([2026], against.format("")), ([2026], against.format(" and season = 2026")))["headline"] == "3 goals"
+    assert "season 2026" in ask_sql.problems()[0]
+
+
+BOTH_PLAYERS = "select player, sum(goals) as goals from player_matches_ai where player in ('Ann Bee', 'Cy Dee') and team = 'Ajax'{} group by player_id, player order by goals desc"
+
+
+def test_one_of_two_players_has_left_the_club_both_played_for(ask_sql):
+    body = ask_sql("Who scored more for Ajax, Ann Bee or Cy Dee?", (None, BOTH_PLAYERS.format(" and season = 2026")), (None, BOTH_PLAYERS.format("")))
+    assert [(r["player"], r["goals"]) for r in body["proof"]] == [("Ann Bee", 4), ("Cy Dee", 2)]
+    assert "leaves out 2022, 2023, 2024, 2025" in ask_sql.problems()[0]
+
+
+@pytest.mark.parametrize("where, whole", [
+    (" and season = (select max(season) from player_matches_ai)", False),
+    (" and season < (select max(season) from player_matches_ai)", False),
+    (" and season >= (select min(season) from player_matches_ai where season >= 2022)", True),
+    (" and match_id in (select match_id from player_matches_ai where season = 2026)", False),
+    (" and season in (select season from player_seasons_ai where season > 2024)", False),
+    (" and match_id in (select match_id from player_matches_ai where opponent = 'Ajax')", True),
+    (" and player_id in (select player_id from player_seasons_ai where season = 2026)", True),
+])
+def test_a_season_left_out_through_another_query_is_seen(ask_sql, where, whole):
+    ask_sql("Ann Bee's complete goal tally", ("every", HERS.format(where)))
+    assert bool(ask_sql.problems()) is not whole
+
+
+def test_more_than_this_season_is_seen_when_no_season_was_meant(ask_sql):
+    this = HERS.format(" and season = 2026")
+    assert ask_sql("Ann Bee goals", (None, HERS.format(" and season >= 2024")), (None, this))["headline"] == "4 goals"
+    assert "season 2026" in ask_sql.problems()[0]
+
+
+@pytest.mark.parametrize("sql", [
+    HERS.format(" and season = (select max(season) from player_matches_ai)"),
+    HERS.format(" and season >= 2026"),
+    "with m as (select * from player_matches_ai where season >= 2024) select sum(goals) as goals from m where player = 'Ann Bee' and season = 2026",
+    "select sum(m.goals) as goals from player_matches_ai m join (select distinct player_id from player_seasons_ai where player = 'Ann Bee') p on p.player_id = m.player_id where m.season = 2026",
+])
+def test_every_way_of_taking_only_this_season_is_right(ask_sql, sql):
+    assert (ask_sql("Ann Bee goals", (None, sql)).get("headline"), ask_sql.problems()) == ("4 goals", [])
+
+
+@pytest.mark.parametrize("players, right", [
+    ("player = 'Ann Bee' or player = 'Ann B'", True), ("player in ('Ann Bee', 'Ann B')", True), ("player = 'Ann Bee' or player = 'Cy Dee'", False),
+])
+def test_two_spellings_of_one_player_are_one_player(ask_sql, players, right):
+    ask_sql("Ann Bee and Cy Dee matches this season" if not right else "Ann Bee matches this season", ([2026], f"select count(*) as goals from player_matches_ai where ({players}) and season = 2026"))
+    assert bool(ask_sql.problems()) is not right

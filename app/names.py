@@ -19,14 +19,23 @@ SHORT_NAMES = {
     "uefa.champions": ("cl", "ucl", "champs league", "champion league", "champion s league"),
 }
 # Competitions the app doesn't hold. Their names are no player, team or Tracked competition.
-NOT_HELD = ("europa league", "europa conference league", "conference league", "world cup", "fa cup", "carabao cup", "copa del rey", "liga portugal", "liga mx", "ligue 2")
+NOT_HELD = ("europa league", "europa conference league", "conference league", "world cup", "fa cup", "carabao cup", "copa del rey", "liga portugal", "liga mx", "ligue 2", "2nd bundesliga", "second bundesliga",
+            "ligue des champions")
+# Beside a Tracked competition's name these make it another one, as in "Scottish Premier League" or "Women's Champions League", unless it is the competition's own country.
+PLACES = set("""
+african algeria american arabia argentina argentine argentinian asian australia australian austria austrian belgian belgium brazil brazilian bulgarian cameroon canada canadian chile
+chinese colombia colombian croatia croatian czech danish denmark dutch ecuador egypt egyptian england english finnish france french gambia georgia georgian german germany ghana greece greek
+hungarian hungary iceland india indian iran iranian iraq iraqi ireland irish israeli italian italy jamaica japan japanese korea korean mali mexican mexico moroccan morocco netherlands
+nigeria nigerian norway norwegian paraguay poland polish portugal portuguese qatar romania romanian russia russian saudi scotland scottish senegal serbia serbian slovak slovakia slovenia
+slovenian spain spanish sweden swedish swiss switzerland thai tunisia tunisian turkey turkish ukraine ukrainian uruguay usa venezuela wales welsh
+""".split())
+LEVELS = set("afc caf concacaf ofc women womens female ladies youth u17 u18 u19 u20 u21 u23".split())
+OWN_PLACES = {"eng.1": {"england", "english"}, "esp.1": {"spain", "spanish"}, "ger.1": {"german", "germany"}, "ita.1": {"italian", "italy"}, "fra.1": {"france", "french"},
+              "uefa.champions": PLACES - {"african", "american", "asian"}}
 # Ordinary and football words, without a plural "s" and none under 3 letters. One that is also a name ("Young", "White") counts as a name only next to another part of it.
-ORDINARY = set("""
+ORDINARY = PLACES | set("""
 ballon boot fame glove golden kings nicest race stoppage
-african algeria american anfield arabia argentina argentine asian australia austria belgian belgium bernabeu brazil brazilian cameroon canada capped chile clasico coast
-colombia croatia croatian czech danish denmark derbies dutch ecuador egypt egyptian fantasy fpl gambia georgia ghana greece greek hungary iceland india iran iraq ireland irish
-ivory jamaica japan japanese korea korean mali mexico moroccan morocco netherlands nigeria nigerian norway norwegian paraguay poland polish portugal portuguese qatar romania
-russia saudi scotland scottish senegal serbia slovakia slovenia sweden swedish swiss switzerland transfermarkt tunisia turkey turkish ukraine uruguay usa venezuela wales wembley
+anfield bernabeu capped clasico coast derbies fantasy fpl ivory transfermarkt wembley
 able about above accuracy accurate accurately across action active actually add added adding aerial after again against aggregate ago ahead all almost along already also
 although always among and another any anybody anyone anything appear appearance appeared april are around ask assist assisted assister assisting attack attacker attacking
 attempt attempted august average averaged averaging award away back bad bag bagged ball baller bang banged beat beaten beating because become been before began begin beginning
@@ -38,14 +47,14 @@ convert converted corner correct cost could couple count counted counting countr
 currently daily dangerous data date day deadliest deadly debut december decide decided decimal defeat defeated defence defend defended defender defending defense defensive
 defensively del den der derby despite did didn didnt difference different dirtiest discipline distance divide divided division does doesn doesnt doing domestic dominant
 dominate dominated don done dont double down draw drawing drawn drew dribble dribbled dribbler dribbling drop dropped dropping duel during each earlier early earn earned
-earning efficiency efficient eight eighteen eighty either eleven elite else end ended ending england english enough entire equal europe european event ever every everybody
+earning efficiency efficient eight eighteen eighty either eleven elite else end ended ending enough entire equal europe european event ever every everybody
 everyone exact exactly example except expected explain extra face faced fact fail failed failing fair fan far fast faster favorite favourite february few fewer fewest fifa
 fifteen fifth fifty figure final find finish finished finisher finishes finishing first fit five fixture flight focus follow following football footballer footy for form former
-forty forward foul fouled four fourteen fourth france free freekick french friday from full fulltime fun game gameweek gap gave general german germany get getting giant give
+forty forward foul fouled four fourteen fourth free freekick friday from full fulltime fun game gameweek gap gave general get getting giant give
 given goal goalie goalkeeper goalless goalscorer goalscoring goat goes going gone good got grab grabbed great greatest green group grown guess guy had half hammered happen
 happened hard has hasn hasnt hat hattrick have haven having head header heard heaviest heavy height hello her here hey high higher highest him himself his history hit hitting
 hold home hot hour how however hundred ibn ignore ignoring impact important impressive improve improved improving include included including individual information injured
-injury inside instead interception international into involved involvement isn isnt italian italy its itself january join joined joint july june just keep keeper keeping kept
+injury inside instead interception international into involved involvement isn isnt its itself january join joined joint july june just keep keeper keeping kept
 key kick kind knockout know known large largest last lately later latest lead leader leading league leakiest leaky learn least leave led left leg legend let lethal level like
 line list listed little live local long longer longest look looking lose loser losing loss losses lost lot low lower lowest luckiest lucky made magic main major make making man
 manager many march margin mark match matchday matches matchup matter max maximum may maybe mean medal meet meeting men met mid middle midfield midfielder midtable midweek min
@@ -60,7 +69,7 @@ rather ratio reach reached read real reality really rearranged recent recently r
 reliable remain remaining remind respectively rest result return right rise rising rival round row run running sack sacked salary same san saturday save saved saving say score
 scored scoreless scoreline scorer scoresheet scoring screamer season seasonal second see seen semi send sent separate seperate september sequence series set seven seventeen
 seventy share shared she sheet shoot shooter shooting shootout short shot should show showing shown side signed signing similar simple since single sitters six sixteen sixty
-slowest smash smashed soccer sold some somebody someone something soon spain spanish speed split spot sprint squad stage standing star starlet start started starter starting
+slowest smash smashed soccer sold some somebody someone something soon speed split spot sprint squad stage standing star starlet start started starter starting
 stat statistic status stay still stop straight streak striker strong stronger strongest stuff style sub substitute substituted such suffer suffered suffering sum summary sunday
 super sure suspended table tackle tackled tackler tackling take taken talent talented tall tally target team teammate tell ten test than that the their them themselves then
 there these they thing think third thirteen thirty this those though threat three through throughout thursday tie tied time title today together tomorrow tonight too took top
@@ -204,11 +213,30 @@ def competitions(text, names):
             known = run in COMPETITION_NAMES
             code = COMPETITION_NAMES[run] if known else misspelled_competition(run, names)
             if (known or code) and not BREAK.search(text, start, end) and not names.inside_longer(text, spelled, at, len(part)):
-                yield start, end, code
+                other = code and another_competition(text, spelled, at, at + len(part), code, names)
+                yield other or (start, end, code)
                 at += len(part)
                 break
         else:
             at += 1
+
+
+def another_competition(text, spelled, first, after, code, names):
+    """The place of a longer name that these words are only part of, such as "Russian Premier League" or "La Liga 2", or None if they are the Tracked competition itself."""
+    start, end = spelled[first][1], spelled[after - 1][2]
+    before = first - 1 - (first > 1 and spelled[first - 1][0] == "s")  # "women s" is "women's".
+    if before >= 0 and re.fullmatch(r"(?:['’]s)?\s+", text[spelled[before][2]:start]):
+        word = spelled[before][0]
+        surname = before and names.containing((spelled[before - 1][0], word))
+        if word in LEVELS or word in PLACES - OWN_PLACES[code] and not surname:
+            return spelled[before][1], end, None
+    if second := re.search(r"\b[23]\.\s*$", text[:start]):
+        return second.start(), end, None
+    if after < len(spelled) and spelled[after][0] in LEVELS and text[end:spelled[after][1]].isspace():
+        return start, spelled[after][2], None
+    if second := re.match(r"\s+2\b(?!\s*[+/-]|\.\d|\s+(?:or|seasons?|years?|weeks?|months?|goals?|assists?|games?|match(?:es)?)\b)", text[end:], re.I):
+        return start, end + second.end(), None
+    return None
 
 
 def misspelled_competition(run, names):

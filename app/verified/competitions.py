@@ -2,7 +2,7 @@
 from app import db
 from app.card import count, names_list, the
 from app.rules import COVERAGE, stat_name, stats_note
-from app.verified.shared import AGAINST, COMPETITIONS, STAT_KEYS, WORST, Definition, every_row, names_or_count, nothing, number, player_url, wants_else
+from app.verified.shared import ACROSS_LEAGUES, AGAINST, COMPETITIONS, STAT_KEYS, WORST, Definition, every_row, names_or_count, nothing, number, player_url, wants_else
 
 
 def find_top(conn, request):
@@ -28,7 +28,8 @@ def find_top(conn, request):
 def top_headline(request, found):
     shown, limit = len(found["proof"]), request.limit
     ties = f" ({shown} players, as ties at the cut-off are included)" if shown > limit else ""
-    return f"{found['facts']['title']}, most {request.stat}{request._scope}: top {min(limit, shown)}{ties}"
+    # The title already says it is over all five.
+    return f"{found['facts']['title']}, most {request.stat}{request._scope.removesuffix(f' {ACROSS_LEAGUES}')}: top {min(limit, shown)}{ties}"
 
 
 def top_summary(request, found):

@@ -509,10 +509,10 @@ def appearances(conn, player_id, only, n=None, team_id=None):
 
 
 def last_seasons_for(conn, players, teams):
-    """The last season in which one of these players had an Appearance for each of these teams. A team none of them played for is left out."""
-    return {r["team_id"]: r["season"] for r in conn.execute(
-        """select a.team_id, max(m.season) as season from appearances a join matches m on m.id = a.match_id
-           where a.player_id = any(%s) and a.team_id = any(%s) group by a.team_id""",
+    """The last season in which each of these players had an Appearance for each of these teams, by player and team. A pair without one is left out."""
+    return {(r["player_id"], r["team_id"]): r["season"] for r in conn.execute(
+        """select a.player_id, a.team_id, max(m.season) as season from appearances a join matches m on m.id = a.match_id
+           where a.player_id = any(%s) and a.team_id = any(%s) group by a.player_id, a.team_id""",
         (players, teams),
     )}
 

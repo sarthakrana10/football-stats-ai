@@ -270,6 +270,21 @@ def counted(ask, ai, *queries, question="How many matches were there this season
     "select count(*) as n from (select distinct match_id, player_id from player_matches_ai where season = 2026) m",
     "select count(*) as n from player_matches_ai where season = 2026 and player in ('Erling Haaland', 'Phil Foden')",
     "select count(*) as n from player_matches_ai m join (select match_id from player_matches_ai where player = 'Erling Haaland') h on h.match_id = m.match_id where m.season = 2026",
+    # One row for each team is still two for each match.
+    f"select count(*) as n from {TEAM_ROWS}",
+    f"select count(*) as n from {TEAM_ROWS} where goals_for + goals_against >= 1",
+    f"select count(*) as n from {TEAM_ROWS} where abs(goals_for - goals_against) >= 1",
+    f"select count(*) filter (where goals_against = goals_for) as n from {TEAM_ROWS}",
+    f"select sum(case when goals_for + goals_against > 2 then 1 else 0 end) as n from {TEAM_ROWS}",
+    f"select sum(goals_for + goals_against) as n from {TEAM_ROWS}",
+    f"select sum(goals_for + goals_against) / count(distinct match_id) as n from {TEAM_ROWS}",
+    "select count(*) as n from (select match_id, team, max(goals_for) as f, max(goals_against) as a from player_matches_ai where season = 2026 group by match_id, team) m where f + a >= 1",
+    "select count(*) as n from (select distinct match_id, team from player_matches_ai where season = 2026 and (team = 'Manchester City' or opponent = 'Manchester City')) m",
+    # Rows that are alike are taken as one.
+    f"select sum(goals_for) as n from {TEAM_ROWS.replace('match_id, team,', 'match_id,')}",
+    f"select sum(goals_for) as n from {TEAM_ROWS.replace('match_id, team,', 'team,')}",
+    f"select sum(distinct goals_for) as n from {TEAM_ROWS}",
+    f"{ROWS} union all select 0",
 ])
 def test_a_query_that_counts_a_match_for_each_player_is_never_the_answer(ask, ai, conn, sql):
     matches = conn.execute("select count(*) as n from matches where season = 2026").fetchone()["n"]
@@ -283,6 +298,16 @@ def test_a_query_that_counts_a_match_for_each_player_is_never_the_answer(ask, ai
     MATCHES_PLAYED,
     f"select sum(goals_for) as n from {TEAM_ROWS}",
     f"select round(avg(goals_for), 2) as n from {TEAM_ROWS}",
+    f"select count(distinct match_id) as n from {TEAM_ROWS} where goals_for + goals_against >= 1",
+    f"select count(*) as n from {TEAM_ROWS} where goals_for > goals_against",
+    f"select count(*) as n from {TEAM_ROWS} where goals_against = 0",
+    f"select count(*) as n from {TEAM_ROWS} where team = 'Manchester City'",
+    f"select count(*) as n from {TEAM_ROWS.replace('where', 'where at_home and')}",
+    f"select team, count(*) as n from {TEAM_ROWS} group by team order by n desc fetch first 1 rows with ties",
+    f"select match_id, sum(goals_for) as n from {TEAM_ROWS} group by match_id order by n desc fetch first 1 rows with ties",
+    f"select round(sum(goals_for + goals_against)::numeric / count(*), 2) as n from {TEAM_ROWS}",
+    "select count(*) as n from (select distinct match_id, goals_for + goals_against as goals from player_matches_ai where season = 2026) m where goals >= 1",
+    f"{MATCHES_PLAYED} union all select 0",
     "select count(*) as n from (select match_id, max(goals_for + goals_against) as goals from player_matches_ai where season = 2026 group by match_id) m where goals > 1",
     "select count(*) as n from (select match_id, row_number() over (partition by match_id order by player_id) as r from player_matches_ai where season = 2026) m where r = 1",
     "select count(*) as n from (select distinct on (match_id) match_id, player from player_matches_ai where season = 2026) m",
@@ -307,3 +332,4 @@ def test_a_query_that_counts_each_match_or_player_once_is_answered_first_time(as
 
 def test_the_sql_writer_is_told_to_count_each_match_once():
     assert "count(distinct match_id)" in answer.COMPUTE and "one row per match and team" in answer.COMPUTE
+    assert "never goals_for + goals_against" in answer.COMPUTE
