@@ -3,6 +3,9 @@ from app.verified import teams
 from app.verified.shared import Definition  # noqa: F401
 
 DEFINITIONS = {
+    "team_recent_form": teams.TEAM_RECENT_FORM,
+    "team_season_record": teams.TEAM_SEASON_RECORD,
+    "head_to_head": teams.HEAD_TO_HEAD,
     "team_ranking": teams.TEAM_RANKING,
     "team_by_season": teams.TEAM_BY_SEASON,
     "biggest_results": teams.BIGGEST_RESULTS,
@@ -57,3 +60,7 @@ def answer(conn, request, question):
 
 def score(request, rows):
     return DEFINITIONS[request["query"]].score(request, rows)
+
+
+def any_columns(request):
+    return request["query"] in DEFINITIONS and DEFINITIONS[request["query"]].any_columns

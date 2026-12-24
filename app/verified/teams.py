@@ -3,10 +3,10 @@ import re
 from itertools import groupby
 
 from app import db
-from app.card import STRIP_GAMES, by_season_card, names_list, natural, team_strip, whose
+from app.card import STRIP_GAMES, by_season_card, count, names_list, natural, team_strip, whose
 from app.rules import stat_name
 from app.verified.shared import (
-    AGAINST, AVERAGES, COMPETITIONS, LEAST, WORST, Definition, every_row, match_url, nothing, plural, results_url, season_lines, split, team_match, wants_else,
+    AGAINST, AVERAGES, COMPETITIONS, LEAST, UNSUPPORTED, WORST, Definition, every_row, match_url, nothing, plural, results_url, season_lines, split, team_match, wants_else,
 )
 
 TEAM_STATS = tuple(db.TEAM_COUNTS)
@@ -26,12 +26,232 @@ def record_lines(request, team, rows, current):
     return lines
 
 
-def record_text(total):
-    losses = "loss" if total["lost"] == 1 else "losses"
+def results_text(won, drawn, lost):
+    return f"{plural(won, 'win')}, {plural(drawn, 'draw')} and {lost} {'loss' if lost == 1 else 'losses'}"
+
+
+def record_parts(total):
+    """A record in words: its results, its goals and its clean sheets."""
     return (
-        f'{plural(total["won"], "win")}, {plural(total["drawn"], "draw")} and {total["lost"]} {losses}, '
-        f'{plural(total["goals for"], "goal")} for and {total["goals against"]} against, {plural(total["clean sheets"], "clean sheet")}'
+        results_text(total["won"], total["drawn"], total["lost"]),
+        f'{plural(total["goals for"], "goal")} for and {total["goals against"]} against',
+        plural(total["clean sheets"], "clean sheet"),
     )
+
+
+def record_text(total):
+    return ", ".join(record_parts(total))
+
+
+def only_found(n):
+    return f"only {n} in the last five seasons"
+
+
+def find_form(conn, request):
+    team = request._named["team"]
+    rows = db.recent_team_matches(conn, team["id"], request.games, request.only())
+    if not rows:
+        return {"message": f"{team['name']} has no matches{request._scope} in the last five seasons."}
+    proof = [team_match(r) for r in rows]
+    won, drawn, lost = (sum(r["result"].startswith(k) for r in proof) for k in ("Win", "Draw", "Loss"))
+    return {
+        "proof": proof, "seasons": sorted({r["season"] for r in rows}),
+        "facts": {"team": team["name"], "won": won, "drawn": drawn, "lost": lost, "matches": len(rows), "short": len(rows) < request.games},
+    }
+
+
+def form_text(request, facts):
+    return f"{results_text(facts['won'], facts['drawn'], facts['lost'])} in their last {plural(facts['matches'], 'match')}{request._scope}"
+
+
+def form_headline(request, found):
+    facts = found["facts"]
+    return f"{facts['team']}: {form_text(request, facts)}" + (f" ({only_found(facts['matches'])})" if facts["short"] else "")
+
+
+def form_summary(request, found):
+    latest = found["proof"][0]
+    return f"Latest: {latest['result']} against {latest['opponent']} ({latest['venue']}), {latest['score']}, on {latest['date']}."
+
+
+def form_card(request, found, question):
+    facts = found["facts"]
+    made = {
+        "tab": facts["team"], "say": natural(f"{facts['team']} have {form_text(request, facts)}"),
+        "line": f"{only_found(facts['matches']).capitalize()}." if facts["short"] else "",
+        "chips": ["What about this season?", "How many clean sheets this season?"],
+        "number": facts["won"], "unit": "win" if facts["won"] == 1 else "wins",
+    }
+    if facts["matches"] <= STRIP_GAMES:
+        made["strip"] = team_strip(found["proof"])
+    return made
+
+
+TEAM_RECENT_FORM = Definition(
+    label="Team recent form",
+    blanks=("team", "games", "competition", "venue"),
+    stats=(),
+    defaults={},
+    every_season=False,
+    needed=("team",),
+    without=UNSUPPORTED,
+    prompt="""one team's results over its last N matches, such as "How has Arsenal performed in their last 5 games?" or "Barcelona's last 5 Champions League games".
+- team: the team's name exactly as written in the question.
+- games: N. If the question gives no number, use 5.
+- competition and venue.""",
+    rules_out=lambda request, question: False,
+    find=find_form,
+    headline=form_headline,
+    summary=form_summary,
+    card=form_card,
+    score=every_row,
+    any_columns=False,
+)
+
+
+def find_record(conn, request):
+    team, current = request._named["team"], db.current_season(conn)
+    rows = db.team_season_record(conn, team["id"], request.only())
+    if not rows:
+        return nothing(request, current, f"{team['name']} has no matches")
+    proof = record_lines(request, team, rows, current)
+    column, groups = split(request, rows)
+    return {"proof": proof, "seasons": request._seasons, "facts": {"team": team["name"], "total": proof[-1], "by": column, "played_in": list(groups)}}
+
+
+def record_summary(request, found):
+    facts = found["facts"]
+    return f"Played in {'the ' if facts['by'] == 'competition' else ''}{names_list(facts['played_in'])}."
+
+
+def record_card(request, found, question):
+    name, total = found["facts"]["team"], found["facts"]["total"]
+    results, goals, sheets = record_parts(total)
+    made = {"tab": f"{name}, season", "chips": ["And in their last 5 games?" if "this season" in request._scope else "What about this season?"]}
+    if re.search(r"clean[- ]sheet", question, re.I):
+        n = total["clean sheets"]
+        return {**made, "number": n, "unit": "clean sheet" if n == 1 else "clean sheets", "say": natural(f"{name} have kept {sheets}{request._scope}"), "line": natural(results)}
+    won = total["won"]
+    return {**made, "number": won, "unit": "win" if won == 1 else "wins", "say": natural(f"{name} have {results}{request._scope}"), "line": natural(f"{goals}, {sheets}")}
+
+
+TEAM_SEASON_RECORD = Definition(
+    label="Team season record",
+    blanks=("team", "competition", "season", "venue"),
+    stats=(),
+    defaults={},
+    every_season=False,
+    needed=("team",),
+    without=UNSUPPORTED,
+    prompt="""one team's wins, draws, losses, goals and clean sheets in a season, or added up over every season, such as "What's Barcelona's win/loss record this season?", "Arsenal's home record" or "How many clean sheets has Liverpool kept?".
+- team: the team's name exactly as written in the question.
+- competition, season and venue.""",
+    rules_out=lambda request, question: False,
+    find=find_record,
+    headline=lambda request, found: f"{found['facts']['team']}: {record_text(found['facts']['total'])}{request._scope}",
+    summary=record_summary,
+    card=record_card,
+    # The last row is the total.
+    score=lambda request, rows: [{k.replace(" ", "_"): v for k, v in rows[-1].items() if k not in ("competition", "season")}],
+    any_columns=True,
+)
+
+
+def meeting(r):
+    result = "Draw"
+    if r["home_score"] != r["away_score"]:
+        result = f"{r['home'] if r['home_score'] > r['away_score'] else r['away']} win"
+    elif r["home_shootout"] is not None and r["away_shootout"] is not None:
+        high, low = sorted((r["home_shootout"], r["away_shootout"]), reverse=True)
+        result = f"Draw ({r['home'] if r['home_shootout'] == high else r['away']} won {high}-{low} on penalties)"
+    return {
+        "date": r["kickoff"].date().isoformat(),
+        "competition": COMPETITIONS.get(r["competition"], r["competition"]),
+        "home": r["home"],
+        "score": f'{r["home_score"]}-{r["away_score"]}',
+        "away": r["away"],
+        "result": result,
+        "url": match_url(r),
+    }
+
+
+def find_meetings(conn, request):
+    first, second = request._named["team"], request._named["opponent"]
+    if first["id"] == second["id"]:
+        return {"message": "Please name two different teams."}
+    if request.venue:
+        # Home and away depend on which of the two teams is meant.
+        plain, place = {"home": (" at home", "at home"), "away": (" away from home", "away")}[request.venue]
+        request._scope = f" with {first['name']} {place}{request._scope.removeprefix(plain)}"
+    rows = db.head_to_head(conn, first["id"], second["id"], request.games, request.only())
+    if not rows and request._scope:
+        return nothing(request, db.current_season(conn), f"{first['name']} and {second['name']} have not met")
+    if not rows:
+        return {"message": f"{first['name']} and {second['name']} have not met in the covered competitions over the last five seasons."}
+    decided = [r["home_score"] > r["away_score"] if r["home_team_id"] == first["id"] else r["away_score"] > r["home_score"] for r in rows if r["home_score"] != r["away_score"]]
+    return {
+        "proof": [meeting(r) for r in rows], "seasons": sorted({r["season"] for r in rows}),
+        "facts": {
+            "teams": (first["name"], second["name"]), "wins": (sum(decided), len(decided) - sum(decided)), "draws": len(rows) - len(decided),
+            "meetings": len(rows), "short": bool(request.games and len(rows) < request.games and not request._seasons),
+        },
+    }
+
+
+def meetings_headline(request, found):
+    facts = found["facts"]
+    (one, two), (won, lost), n = facts["teams"], facts["wins"], facts["meetings"]
+    return (
+        f"{one} {plural(won, 'win')}, {two} {plural(lost, 'win')} and {plural(facts['draws'], 'draw')}"
+        f" in their {'last ' if request.games else ''}{plural(n, 'meeting')}{request._scope}" + (f" ({only_found(n)})" if facts["short"] else "")
+    )
+
+
+def meetings_summary(request, found):
+    latest = found["proof"][0]
+    return f"Latest meeting: {latest['home']} {latest['score']} {latest['away']} on {latest['date']}."
+
+
+def meetings_card(request, found, question):
+    facts = found["facts"]
+    (one, two), (won, lost), n = facts["teams"], facts["wins"], facts["meetings"]
+    if n == 1:
+        which = f"{'last' if request.games else 'only'} meeting{request._scope}"
+        say = f"They drew their {which}." if won == lost else f"{one if won else two} won their {which}."
+    else:
+        ahead = f"{one} and {two} are level" if won == lost else f"{one if won > lost else two} have the edge over {two if won > lost else one}"
+        say = natural(f"{ahead} in their {'last ' if request.games else ''}{n} meetings{request._scope}")
+    made = {
+        "tab": f"{one} v {two}", "versus": [{"name": one, "value": won}, {"name": two, "value": lost}], "say": say,
+        "line": f"{one} {count(won, 'win')}, {two} {count(lost, 'win')}, {count(facts['draws'], 'draw')}." + (f" {only_found(n).capitalize()}." if facts["short"] else ""),
+        "chips": [f"{one} last 5 games", f"{two} last 5 games"],
+    }
+    if n <= STRIP_GAMES:
+        made["strip"] = [{"value": r["score"], "name": f"{r['home']} v {r['away']}", "note": r["date"][:4], "hit": False} for r in found["proof"]][::-1]
+    return made
+
+
+HEAD_TO_HEAD = Definition(
+    label="Head-to-head",
+    blanks=("team", "opponent", "games", "competition", "season", "venue"),
+    stats=(),
+    defaults={},
+    every_season=False,
+    needed=("team", "opponent"),
+    without='Please name two teams, for example "Show the last 5 Liverpool vs Manchester City results".',
+    prompt="""the matches between two teams, such as "Show the last 5 Liverpool vs Manchester City results" or "Arsenal's home record against Chelsea".
+- team: the first team's name exactly as written in the question. If venue is not null, the team that was at home or away.
+- opponent: the second team's name exactly as written in the question.
+- games: N. If the question gives no number, use 5.
+- competition, season and venue.""",
+    rules_out=lambda request, question: False,
+    find=find_meetings,
+    headline=meetings_headline,
+    summary=meetings_summary,
+    card=meetings_card,
+    score=every_row,
+    any_columns=False,
+)
 
 
 TEAMS_HAVE = {
@@ -104,6 +324,7 @@ TEAM_RANKING = Definition(
     summary=ranking_summary,
     card=ranking_card,
     score=every_row,
+    any_columns=False,
 )
 
 
@@ -153,6 +374,7 @@ TEAM_BY_SEASON = Definition(
     summary=lambda request, found: f"Played in {names_list(found['facts']['played_in'])}.",
     card=team_by_season_card,
     score=lambda request, rows: [r for r in rows if r["games"] != "n/a"],
+    any_columns=False,
 )
 
 # What each list of matches is called: its first, any of them, and in the Card's tab.
@@ -229,6 +451,7 @@ BIGGEST_RESULTS = Definition(
     summary=biggest_summary,
     card=biggest_card,
     score=every_row,
+    any_columns=False,
 )
 
 # Each run's name, which matches keep it going, and what one or more of them are called.
@@ -310,6 +533,7 @@ TEAM_STREAK = Definition(
     summary=streak_summary,
     card=streak_card,
     score=every_row,
+    any_columns=False,
 )
 
 
@@ -377,4 +601,5 @@ TEAM_COMPARISON = Definition(
     summary=comparison_summary,
     card=comparison_card,
     score=every_row,
+    any_columns=False,
 )

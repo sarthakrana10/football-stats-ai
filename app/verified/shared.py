@@ -13,6 +13,7 @@ COMPETITIONS = {
     "fra.1": "Ligue 1",
     "uefa.champions": "Champions League",
 }
+UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in his last 5 games\"."
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -37,6 +38,7 @@ class Definition:
     summary: Callable  # (request, found), called only if there is Proof.
     card: Callable  # (request, found, question)
     score: Callable  # (request as a dict, Proof without links): the rows a Test run compares.
+    any_columns: bool  # Whether a Computed Answer with only some of those columns can be right.
 
 
 LEAST = r"\b(?:fewest|(?<!at )least|lowest|smallest|narrowest|shortest)\b"

@@ -95,29 +95,6 @@ def team_strip(proof):
     ][::-1]
 
 
-def team_form_card(request, result, question):
-    name, rest = result["headline"].split(": ", 1)
-    rest, note = split_note(rest)
-    made = {"tab": name, "say": natural(f"{name} have {rest}"), "line": note, "chips": ["What about this season?", "How many clean sheets this season?"]}
-    won = sum(r["result"] == "Win" for r in result["proof"])
-    made["number"], made["unit"] = won, "win" if won == 1 else "wins"
-    if len(result["proof"]) <= STRIP_GAMES:
-        made["strip"] = team_strip(result["proof"])
-    return made
-
-
-def team_season_card(request, result, question):
-    name, rest = result["headline"].split(": ", 1)
-    record, goals, sheets = rest.rsplit(", ", 2)
-    sheets, season = re.match(r"(\d+ clean sheets?) (.*)", sheets).groups()
-    made = {"tab": f"{name}, season", "chips": ["And in their last 5 games?" if "this season" in season else "What about this season?"]}
-    if re.search(r"clean[- ]sheet", question, re.I):
-        number, unit = sheets.split(" ", 1)
-        return {**made, "number": int(number), "unit": unit, "say": natural(f"{name} have kept {sheets} {season}"), "line": natural(f"{record[0].upper()}{record[1:]}")}
-    won = result["proof"][-1]["won"]
-    return {**made, "number": won, "unit": "win" if won == 1 else "wins", "say": natural(f"{name} have {record} {season}"), "line": natural(f"{goals}, {sheets}")}
-
-
 def names_list(names):
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
@@ -150,24 +127,6 @@ def table_card(request, result, question):
         **made, "number": int(points[0]), "unit": "points", "say": f"{first} are top of {the(competition)}, {lead}.",
         "bars": [{"name": r["team"], "value": int(p)} for r, p in zip(rows, points)],
     }
-
-
-def meetings_card(request, result, question):
-    text, note = split_note(result["headline"])
-    one, won, two, lost, draws, last = re.match(r"(.*) (\d+) wins?, (.*) (\d+) wins? and (\d+) draws? in their (.*)", text).groups()
-    won, lost = int(won), int(lost)
-    if len(result["proof"]) == 1:
-        last = re.sub(r"^(last )?1 meeting", lambda m: "last meeting" if m[1] else "only meeting", last)
-    ahead = f"{one} and {two} are level" if won == lost else f"{one if won > lost else two} have the edge over {two if won > lost else one}"
-    made = {
-        "tab": f"{one} v {two}", "versus": [{"name": one, "value": won}, {"name": two, "value": lost}],
-        "say": natural(f"{ahead} in their {last}") if len(result["proof"]) > 1 else f"{one if won else two} won their {last}." if won != lost else f"They drew their {last}.",
-        "line": f"{one} {count(won, 'win')}, {two} {count(lost, 'win')}, {count(int(draws), 'draw')}." + (f" {note}" if note else ""),
-        "chips": [f"{one} last 5 games", f"{two} last 5 games"],
-    }
-    if len(result["proof"]) <= STRIP_GAMES:
-        made["strip"] = [{"value": r["score"], "name": f"{r['home']} v {r['away']}", "note": r["date"][:4], "hit": False} for r in result["proof"]][::-1]
-    return made
 
 
 def comparison_card(request, result, question):
@@ -256,9 +215,8 @@ def opponents_card(request, result, question):
 
 
 CARDS = {
-    "player_recent_form": player_card, "player_season_stat": player_card, "team_recent_form": team_form_card,
-    "team_season_record": team_season_card, "top_players": top_card, "competition_table": table_card,
-    "head_to_head": meetings_card, "player_comparison": comparison_card,
+    "player_recent_form": player_card, "player_season_stat": player_card,
+    "top_players": top_card, "competition_table": table_card, "player_comparison": comparison_card,
     "player_by_season": player_by_season_card, "rate_ranking": rate_card, "big_games": big_games_card, "favourite_opponents": opponents_card,
 }
 

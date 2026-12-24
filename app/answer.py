@@ -15,8 +15,7 @@ from app import db, names, rules, sql_checks
 from app.card import card, computed_card, names_list, the, whose
 from app.rules import season_name, season_names
 from app.verified import library
-from app.verified.shared import AGAINST, AVERAGES, COMPETITIONS, WORST, match_url, nothing, plural, results_url, season_lines, split, team_match
-from app.verified.teams import record_lines, record_text
+from app.verified.shared import AGAINST, AVERAGES, COMPETITIONS, UNSUPPORTED, WORST, match_url, nothing, plural, results_url, season_lines, split
 
 MODEL = "anthropic:claude@haiku-5.5"
 USD_PER_MILLION_TOKENS = {"input": 0.10, "output": 0.50, "cached": 0.01, "cache_write": 0.125}
@@ -32,18 +31,14 @@ DETAILED_STATS = {
 
 OPINION = "I can't answer that yet. Try one of these instead:"
 NO_PENALTIES = "I don't have penalty goals or misses, only total goals."
-UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in his last 5 games\"."
 
 
 # The Verified queries that have no definition yet are described here. The rest come from the library.
 VERIFIED = library.in_order({
     "player_recent_form": ("Player recent form", ("player", "stat", "games", "competition", "venue", "against")),
     "player_season_stat": ("Player season stat", ("player", "stat", "competition", "season", "venue", "against")),
-    "team_recent_form": ("Team recent form", ("team", "games", "competition", "venue")),
-    "team_season_record": ("Team season record", ("team", "competition", "season", "venue")),
     "top_players": ("Top players", ("stat", "team", "competition", "limit", "season", "venue")),
     "competition_table": ("Competition table", ("competition",)),
-    "head_to_head": ("Head-to-head", ("team", "opponent", "games", "competition", "season", "venue")),
     "player_comparison": ("Player comparison", ("player", "opponent", "stat", "competition", "season", "venue", "against")),
     "player_by_season": ("Player season by season", ("player", "stat", "competition", "season")),
     "rate_ranking": ("Rate ranking", ("stat", "competition", "limit", "season")),
@@ -124,14 +119,9 @@ player_season_stat: one player's goals, assists, or goals and assists in a seaso
 - stat: "goals", "assists" or, if the question asks for both, "goals_and_assists". If the question names no stat, use "goals". For minutes played use "minutes", for xG or expected goals "xg", for xA or expected assists "xa", for chances created or key passes "chances_created", for shots "shots" and for shots on target "shots_on_target".
 - competition, season, venue and against.
 
-team_recent_form: one team's results over its last N matches, such as "How has Arsenal performed in their last 5 games?" or "Barcelona's last 5 Champions League games".
-- team: the team's name exactly as written in the question.
-- games: N. If the question gives no number, use 5.
-- competition and venue.
+{library.prompt("team_recent_form")}
 
-team_season_record: one team's wins, draws, losses, goals and clean sheets in a season, or added up over every season, such as "What's Barcelona's win/loss record this season?", "Arsenal's home record" or "How many clean sheets has Liverpool kept?".
-- team: the team's name exactly as written in the question.
-- competition, season and venue.
+{library.prompt("team_season_record")}
 
 top_players: the players ranked by goals or assists, in one competition or in all of them, for every team or for one team, such as "Top 5 scorers in the Premier League" or "Arsenal's top scorer".
 - stat: "goals" for scorers, "assists" for assist providers.
@@ -142,11 +132,7 @@ top_players: the players ranked by goals or assists, in one competition or in al
 competition_table: a competition's league table or standings this season, such as "Show me the Premier League table".
 - competition.
 
-head_to_head: the matches between two teams, such as "Show the last 5 Liverpool vs Manchester City results" or "Arsenal's home record against Chelsea".
-- team: the first team's name exactly as written in the question. If venue is not null, the team that was at home or away.
-- opponent: the second team's name exactly as written in the question.
-- games: N. If the question gives no number, use 5.
-- competition, season and venue.
+{library.prompt("head_to_head")}
 
 player_comparison: two players' goals, assists, or goals and assists side by side, such as "Compare Saka and Foden in goals and assists".
 - player: the first player's name exactly as written in the question.
@@ -710,7 +696,7 @@ def fill_seasons(request, question, current):
     covered = range(current - 4, current + 1)
     asked = rules.asked_seasons(question, current)
     season = next(iter(asked)) if asked else {"this": current, "last": current - 1, "before last": current - 2}.get(request.season, request.season)
-    if request.query == "head_to_head":
+    if {"games", "season"} <= set(VERIFIED[request.query][1]):
         # 5 is only the default, and a named season has all its meetings.
         if season is not None and request.games == 5 and "5" not in numbers_in(question):
             request.games = None
@@ -733,8 +719,6 @@ def scope(request, current):
     """Which matches count, in words: the venue, the opponent, the season and the competition."""
     seasons, team = request._seasons, request.team and request._named["team"]["name"]
     place = {"home": "at home", "away": "away from home"}.get(request.venue)
-    if place and request.query == "head_to_head":
-        place = team and f"with {team} {'at home' if request.venue == 'home' else 'away'}"
     parts = (
         place,
         request.against and f"against {request._named['against']['name']}",
@@ -790,19 +774,11 @@ def summary_text(request, rows):
         if not best[column]:
             return f"No {column} in these games."
         return f"Most {column} in a game: {best[column]}, against {best['opponent']} on {best['date']}."
-    if request.query == "team_recent_form":
-        return f"Latest: {first['result']} against {first['opponent']} ({first['venue']}), {first['score']}, on {first['date']}."
-    if request.query == "head_to_head":
-        return f"Latest meeting: {first['home']} {first['score']} {first['away']} on {first['date']}."
     if request.query == "top_players":
         leaders = [r["player"] for r in rows if r["rank"] == 1]
         return f"{names_list(leaders)} {'leads' if len(leaders) == 1 else 'lead'} with {first['total']}."
     if request.query == "competition_table":
         return f"{first['team']} top {first.get('group', 'the table')} on {first['points']} points."
-    if request.query == "team_season_record":
-        if "season" in first:
-            return f"Played in {names_list([r['season'] for r in rows if r['season'] != 'All seasons'])}."
-        return f"Played in the {names_list([r['competition'] for r in rows if r['competition'] != 'All competitions'])}."
     if request.query == "player_by_season":
         return f"Played in {names_list([r['season'] for r in rows if r['games'] != 'n/a'])}."
     if request.query == "rate_ranking":
@@ -825,16 +801,10 @@ def run_query(conn, request):
         return SEARCHES[request.query](conn, request)
     if request.query == "top_players":
         return top_players(conn, request)
-    if request.query == "team_recent_form" and request.team:
-        return team_recent_form(conn, request)
-    if request.query == "team_season_record" and request.team:
-        return team_season_record(conn, request)
     if request.query == "competition_table":
         return competition_table(conn, request)
     if request.query == "player_season_stat" and request.player:
         return player_season_stat(conn, request)
-    if request.query == "head_to_head":
-        return head_to_head(conn, request)
     if request.query == "player_comparison":
         return player_comparison(conn, request)
     if request.query == "none" and len(request.rephrasings or []) >= 2:
@@ -991,80 +961,6 @@ def player_comparison(conn, request):
 
 def player_url(player_id):
     return f"https://www.espn.com/soccer/player/_/id/{player_id}"
-
-
-def team_recent_form(conn, request):
-    games = request.games
-    team = request._named["team"]
-    rows = db.recent_team_matches(conn, team["id"], games, request.only())
-    if not rows:
-        return {"message": f"{team['name']} has no matches{request._scope} in the last five seasons."}
-    proof = [team_match(r) for r in rows]
-    counts = [sum(p["result"].startswith(k) for p in proof) for k in ("Win", "Draw", "Loss")]
-    record = f'{plural(counts[0], "win")}, {plural(counts[1], "draw")} and {counts[2]} {"loss" if counts[2] == 1 else "losses"}'
-    headline = f"{team['name']}: {record} in their last {plural(len(rows), 'match')}{request._scope}"
-    if len(rows) < games:
-        headline += f" (only {len(rows)} in the last five seasons)"
-    return with_season(conn, {"headline": headline, "proof": proof}, rows)
-
-
-def team_season_record(conn, request):
-    team = request._named["team"]
-    current = db.current_season(conn)
-    rows = db.team_season_record(conn, team["id"], request.only())
-    if not rows:
-        return nothing(request, current, f"{team['name']} has no matches")
-    proof = record_lines(request, team, rows, current)
-    return {"headline": f"{team['name']}: {record_text(proof[-1])}{request._scope}", "proof": proof, "season": season_range(request._seasons, current)}
-
-
-def head_to_head(conn, request):
-    if not request.team or not request.opponent:
-        return {"message": 'Please name two teams, for example "Show the last 5 Liverpool vs Manchester City results".'}
-    games = request.games
-    pair = [request._named["team"], request._named["opponent"]]
-    first, second = pair
-    if first["id"] == second["id"]:
-        return {"message": "Please name two different teams."}
-    rows = db.head_to_head(conn, first["id"], second["id"], games, request.only())
-    if not rows and request._scope:
-        return nothing(request, db.current_season(conn), f"{first['name']} and {second['name']} have not met")
-    if not rows:
-        return {"message": f"{first['name']} and {second['name']} have not met in the covered competitions over the last five seasons."}
-    wins = {first["id"]: 0, second["id"]: 0}
-    draws = 0
-    proof = []
-    for r in rows:
-        away_id = second["id"] if r["home_team_id"] == first["id"] else first["id"]
-        home = (r["home_team_id"], r["home"], r["home_score"], r["home_shootout"])
-        away = (away_id, r["away"], r["away_score"], r["away_shootout"])
-        result = "Draw"
-        if home[2] != away[2]:
-            winner = max(home, away, key=lambda side: side[2])
-            wins[winner[0]] += 1
-            result = f"{winner[1]} win"
-        else:
-            draws += 1
-            if home[3] is not None and away[3] is not None:
-                winner = max(home, away, key=lambda side: side[3])
-                high, low = sorted((home[3], away[3]), reverse=True)
-                result = f"Draw ({winner[1]} won {high}-{low} on penalties)"
-        proof.append({
-            "date": r["kickoff"].date().isoformat(),
-            "competition": COMPETITIONS.get(r["competition"], r["competition"]),
-            "home": home[1],
-            "score": f'{home[2]}-{away[2]}',
-            "away": away[1],
-            "result": result,
-            "url": match_url(r),
-        })
-    headline = (
-        f"{first['name']} {plural(wins[first['id']], 'win')}, {second['name']} {plural(wins[second['id']], 'win')}"
-        f" and {plural(draws, 'draw')} in their {'last ' if games else ''}{plural(len(rows), 'meeting')}{request._scope}"
-    )
-    if games and len(rows) < games and not request._seasons:
-        headline += f" (only {len(rows)} in the last five seasons)"
-    return with_season(conn, {"headline": headline, "proof": proof}, rows)
 
 
 def recent_form(player_name, rows, stat, games, where):

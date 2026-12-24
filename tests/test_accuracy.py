@@ -357,7 +357,7 @@ def test_lists_of_a_teams_matches_are_scored_by_every_row(request_, proof):
         assert accuracy.is_correct(want, given)
         assert not accuracy.is_correct(want, {**given, "proof": proof[:1]})
         assert not accuracy.is_correct(want, {**given, "proof": [proof[0], {**proof[1], "result": "Draw"}]})
-    # Only these columns count for nothing less than all of them.
+    # Unlike for a Team season record, every column is needed.
     assert not accuracy.is_correct(want, computed([{"result": r["result"]} for r in proof]))
 
 
