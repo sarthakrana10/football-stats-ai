@@ -118,7 +118,7 @@ VERIFIED = [
     (["In how many games has {player} got an assist this season?"], {**GAMES, "stat": "assists", "at_least": 1}, players(8, 1)),
     (["Who does {player} score against most?"], {"query": "favourite_opponents", "player": "{player}", "stat": "goals"}, players(0, 2)),
     (["Which teams has {player} got the most assists against?"], {"query": "favourite_opponents", "player": "{player}", "stat": "assists"}, players(21, 2)),
-    # Their hand-written SQL checks the Answer without the app's own code.
+    # The cases below have hand-written SQL, which checks the Answer without the app's own code.
     (["How many goals has {player} scored away from home this season?", "{player}'s away goals this season"], f"select sum(goals) as goals {HIS} and not at_home", players(0, 10)),
     (["How many assists has {player} got in home games this season?"], f"select sum(assists) as assists {HIS} and at_home", players(10, 6)),
     (["How many goals did {player} score last season?", "{player} goals last season"],

@@ -198,11 +198,11 @@ def test_a_verified_case_can_have_sql_as_its_expected_answer(ai, monkeypatch):
 def test_the_report_names_the_cases_answered_the_other_way(ai, monkeypatch, capsys):
     accuracy.main(["--spend", "1"])
     out = capsys.readouterr().out
-    assert "0 Verified cases got a Computed Answer" in out and "0 Computed cases got a Verified Answer" in out
+    assert "Verified cases that got a Computed Answer: 0" in out and "Computed cases that got a Verified Answer: 0" in out
     monkeypatch.setattr(accuracy, "questions", lambda season: [{**AWAY_CASE, "answer_type": "verified"}, {**SEASON_CASE, "answer_type": "computed"}])
     accuracy.main(["--spend", "1"])
     out = capsys.readouterr().out
-    assert f"1 Verified cases got a Computed Answer\n  {AWAY}\n1 Computed cases got a Verified Answer\n  {SEASON}\n" in out
+    assert f"Verified cases that got a Computed Answer: 1\n  {AWAY}\nComputed cases that got a Verified Answer: 1\n  {SEASON}\n" in out
     assert [(r["verified_correct_pct"], r["computed_correct_pct"]) for r in saved()] == [(100, 100)] * 2
 
 
@@ -217,7 +217,7 @@ def test_every_verified_query_has_a_verified_case_with_a_request():
 def test_no_verified_case_is_sent_to_a_computed_answer(schema):
     with db.connect() as conn:
         conn.execute(f"set search_path to {schema}")
-        sent = [c["question"] for c in verified_requests() if answer.another_way(conn, answer.Request(**{**accuracy.BLANKS, **accuracy.wanted(c)}), c["question"])]
+        sent = [c["question"] for c in verified_requests() if answer.another_way(conn, answer.Request(**{**accuracy.BLANKS, **accuracy.filled_request(c)}), c["question"])]
     assert sent == []
 
 
