@@ -16,7 +16,7 @@ COMPETITIONS = {
 }
 # "league" in the competition blank: every domestic League, and never the Champions League.
 LEAGUES = [code for code in COMPETITIONS if code != "uefa.champions"]
-COMPETITION_BLANK = {**COMPETITIONS, "league": "league"}
+COMPETITION_BLANK = {**COMPETITIONS, "league": "the league"}
 STAT_KEYS = {"goals": "totalGoals", "assists": "goalAssists"}
 
 

@@ -22,7 +22,7 @@ from app.db import DETAILED_FROM_SEASON
 from app.sync import COMPETITIONS
 from app.answer import (
     COMPUTE, COULDNT_VERIFY, FIX, MODEL, NOBODY, NO_PENALTIES, OUTSIDE_DATA, OUT_OF_TIME, PROMPT_VERSION, REWRITE, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, another_way,
-    as_found, build_answer, computed_answer, in_full, interpret, names_shown, nobody, settle, unpicked_in_sql, who_was_meant,
+    build_answer, computed_answer, in_full, interpret, names_shown, nobody, settle, unpicked_in_sql, who_was_meant,
 )
 
 MAX_QUESTION = 300
@@ -517,7 +517,7 @@ def answer_question(body, conn, ai, state, run_sql):
         request = state["request"] = request.model_copy(update={"query": "none", "rephrasings": None})
     if request.query == "none" and len(request.rephrasings or []) < 2:
         state["step"] = "compute"
-        answer = computed_answer(conn, question, ai, lambda sql: state["sql"].append(sql) or timed(sql), timed, as_found(conn, read), read.named)
+        answer = computed_answer(conn, question, ai, lambda sql: state["sql"].append(sql) or timed(sql), timed, read)
         if (missing := [n for n, i in {**body.known, **body.chosen}.items() if i is None and n in read.unknown]) and answer.get("message") == OUTSIDE_DATA:
             answer = {"message": nobody(missing[0])}
         elif state["sql"]:

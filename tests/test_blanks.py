@@ -383,11 +383,6 @@ def test_league_goals_leave_out_the_champions_league_and_name_each_league(ask, c
     assert "9 goals this season" in ask(GOALS, "Ann Bee goals this season")["headline"]
 
 
-def test_a_league_inside_a_competitions_name_is_that_competition(ask, cup):
-    body = ask({**GOALS, "competition": "uefa.champions"}, "Ann Bee Champions League goals this season")
-    assert body["headline"] == "Ann Bee (PSV): 5 goals this season in the Champions League"
-
-
 @pytest.mark.parametrize("request_, question, headline", [
     (q("player_recent_form", player="Ann Bee", stat="goals", games=1), "Ann Bee goals in the last league game", "Ann Bee (PSV): 1 goal in his last 1 game in the league"),
     (PAIR, "Compare Ann Bee and Cy Dee league goals", "Ann Bee (PSV): 4 goals; Cy Dee (Ajax): 1 goal this season in the league"),

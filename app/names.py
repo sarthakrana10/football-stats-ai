@@ -296,7 +296,7 @@ def read(conn, question, settled=None, shown=None):
                 result.unknown.append(name)
         if row:
             picked.append(row)
-    for start, end, code in list(competitions("".join(text), names)):
+    for start, end, code in competitions("".join(text), names):
         text[start:end] = "," * (end - start)
         if code:
             result.competitions[question[start:end]] = code

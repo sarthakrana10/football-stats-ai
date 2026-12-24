@@ -22,6 +22,9 @@ SCHEMA = {view: dict.fromkeys(columns, "text") for view, columns in {
     MATCHES: [*LABELS, "goals_for", "goals_against", *db.MATCH_STATS],
     SEASONS: [*LABELS - {"match_id", "match_date", "at_home", "opponent", "started"}, *GAMES, *db.MATCH_STATS, *RATES, *db.QUALIFIED]}.items()}
 UNITS = {"minutes": "min", "shots": "shots", "shots_on_target": "shots on target"}
+COUNT_ONCE = ("Count matches with count(distinct match_id), players with count(distinct player_id), and single-match performances such as hat-tricks with "
+              "count(distinct (match_id, player_id)). To add up or average goals_for or goals_against, first take one row per match and team in a subquery: "
+              "select distinct match_id, team, goals_for, goals_against.")
 MAX_ROWS = 20
 NAME_ALL_TIED = 5
 TOP_N = re.compile(r"^(?:show me |who are )?(?:the )?top (\d+)\b(?! (?:leagues|teams|clubs))(?!.*\b(?:each|every|(?:by|per) (?:season|league|competition|team|club))\b)", re.I)
@@ -101,9 +104,9 @@ class Query:
 
     def level(self, scope):
         if group := scope.expression.args.get("group"):
-            names = set().union(*(columns_in(self.expand(g, scope)) for g in group.expressions))
+            names = self.labels(group.expressions, scope)
             return "match" if names & MATCH else "player" if names & PLAYER else "other"
-        if any(a.find_ancestor(exp.Window, exp.Select) is scope.expression for e in scope.expression.selects for a in e.find_all(exp.AggFunc)):
+        if self.totals(scope):
             return "other"
         return self.rows_level(scope)
 
@@ -212,7 +215,7 @@ class Query:
         select, group, distinct = scope.expression, scope.expression.args.get("group"), scope.expression.args.get("distinct")
         if not self.repeats_matches(scope) or not group and self.totals(scope):
             return False
-        if any(self.labels(w.args.get("partition_by") or [], scope) & MATCH and not self.labels(w.args.get("partition_by"), scope) & PLAYER
+        if any((by := self.labels(w.args.get("partition_by") or [], scope)) & MATCH and not by & PLAYER
                for w in scope.find_all(exp.Window) if isinstance(w.this, exp.RowNumber)):
             return False
         on = distinct and distinct.args.get("on")
@@ -347,9 +350,7 @@ def team_problem(query):
 
 def match_problem(query):
     if query.counts_matches_twice():
-        return (f"{MATCHES} has a row for every player in a match, so this counts each match many times. Count matches with count(distinct match_id), players with "
-                "count(distinct player_id), and single-match performances such as hat-tricks with count(distinct (match_id, player_id)). To add up or average team goals, "
-                "first take one row per match and team: select distinct match_id, team, goals_for, goals_against in a subquery.")
+        return f"{MATCHES} has a row for every player in a match, so this counts each match many times. {COUNT_ONCE}"
     return None
 
 

@@ -98,7 +98,7 @@ season is the year a season starts: 2026 is 2026/27. The message's "current_seas
 
 Coverage: these columns have values only from the season given: {json.dumps(rules.COVERAGE)}. All other columns cover every season. If the question asks for one of them in an earlier season, answer with the same stat for its first season instead, and do not name the earlier season in the headline. Leave them out of a query about an earlier season that does not ask for them. They can also be null in a covered match; never count null as zero, and leave nulls out of a ranking, as they sort first.
 player_seasons_ai counts a player's whole season under his latest team, so for totals by team, or a team's top scorer, use player_matches_ai.
-player_matches_ai repeats a match for every player in it, also when at_home or team is filtered. Unless the query is about one player, never count its rows: count matches with count(distinct match_id), players with count(distinct player_id), and single-match performances such as hat-tricks with count(distinct (match_id, player_id)). To add up or average goals_for or goals_against, first take one row per match and team in a subquery: select distinct match_id, team, goals_for, goals_against.
+player_matches_ai repeats a match for every player in it, also when at_home or team is filtered. Unless the query is about one player, never count its rows. {sql_checks.COUNT_ONCE}
 
 Per 90 is a stat divided by minutes played, times 90, over matches with known minutes only.
 Qualified: {", ".join(f"{flag} is true for {rate}+ {stat} per match the player's team has played in that competition" for flag, (stat, rate) in db.QUALIFIED.items())}.
@@ -120,7 +120,7 @@ Rankings by a total such as most goals, questions about named players, team rank
 
 Keep ties: use fetch first n rows with ties, never limit, and order by the ranked number only. "Top n" returns n rows, and a question for each season returns one row per season. Never return the same player twice unless a column such as season or competition tells the rows apart: add his rows up with group by player_id, player.
 
-"seasons" is which seasons the fan meant, and the query covers those: a list of the years they start, such as [2024, 2025], if the question names them, also as "last season"; "every" if {EVERY}; or null if the question doesn't say. Null is not a guess at this season.
+"seasons" is which seasons the fan meant, and the query covers those: a list of the years they start, such as [2024, 2025], if the question names them, also as "last season"; "every" for every season, as explained above; or null if the question doesn't say. Null is not a guess at this season.
 
 "headline" is one sentence that answers the question. Never type a number in it: quote every value from the rows as {{1.column}}, where 1 is the row number, such as {{1.goals}} for the goals column of the first row. "per 90" is the one number you may write. Rows count from 1.
 
@@ -179,23 +179,23 @@ def seasons_meant(conn, question, reply, named, current, covered):
         return set(reply.seasons) & set(covered) or None, True
     if rules.names_one_season(question):
         return None, False
-    if reply.seasons == "every" or re.search(r"\bopponent\s*=", reply.sql, re.I) or has_left(conn, named):
+    if reply.seasons == "every" or re.search(r"\bopponent\s*=", reply.sql, re.I) or has_left(conn, named, current):
         return set(covered), True
     return None if asked is None else {current}, False
 
 
-def has_left(conn, named):
+def has_left(conn, named, current):
     """Whether the question names a player and a team he played for before this season, and nobody else who plays for it now."""
     players, teams = ([row["id"] for row in named[kind].values()] for kind in ("players", "teams"))
-    return any(season < db.current_season(conn) for season in db.last_seasons_for(conn, players, teams).values())
+    return any(season < current for season in db.last_seasons_for(conn, players, teams).values())
 
 
-def computed_answer(conn, question, client, run_sql, probe, found, named):
+def computed_answer(conn, question, client, run_sql, probe, read):
     current = db.current_season(conn)
-    context = {"current_season": current}
-    context.update({k: v for k, v in found.items() if k != "found"})
-    if known := {k: v for k, v in found["found"].items() if v}:
-        context["found"] = known
+    context = {"current_season": current, **as_found(conn, read)}
+    context["found"] = {k: v for k, v in context["found"].items() if v}
+    if not context["found"]:
+        del context["found"]
     sent = {"question": question, **context}
     covered = range(current - 4, current + 1)
     word = rules.everyday_word(question)
@@ -210,7 +210,7 @@ def computed_answer(conn, question, client, run_sql, probe, found, named):
         else:
             rows = [{k: shown(v) for k, v in r.items()} for r in raw]
             seasons = seasons_in(reply, rows)
-            meant, said = seasons_meant(conn, question, reply, named, current, covered)
+            meant, said = seasons_meant(conn, question, reply, read.named, current, covered)
             problem, note = check_computed(reply, rows, seasons, covered), None
             if not problem:
                 problem, note = sql_checks.check_query(reply.sql, raw, question, probe)
@@ -660,7 +660,7 @@ def read_as(request):
         elif blank == "stat":
             parts.append(rules.stat_name(value))
         elif blank == "competition":
-            parts.append("the league" if value == "league" else COMPETITIONS.get(value, "all competitions"))
+            parts.append(COMPETITION_BLANK.get(value, "all competitions"))
         elif blank == "games":
             parts.append(f"last {plural(value, 'game' if library.takes_a_player(request.query) else 'match')}")
         elif blank == "season":
