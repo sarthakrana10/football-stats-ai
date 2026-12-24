@@ -37,8 +37,32 @@ def pairs(first, second, *found):
 EVERYWHERE = [{"competition": c} for c in COMPETITIONS]
 EACH_LEAGUE = [{"competition": c} for c in LEAGUES]
 
+THIS = "season = %(season)s"
+HIS = f"from player_matches_ai where player_id = %(player)s and {THIS}"
+IN = "competition = %(competition)s"
+
+
+def most(value, column, where, n=1):
+    return (f"select player, {value} as {column} from player_matches_ai where {where} group by player_id, player "
+            f"having {value} is not null order by {column} desc fetch first {n} rows with ties")
+
+
+def best_rate(column, flag):
+    return (f"select player, {column} from player_seasons_ai where {IN} and {THIS} and {flag} and {column} is not null "
+            f"order by {column} desc fetch first 1 rows with ties")
+
+
+def his_total(column):
+    return f"select sum({column}) as {column} {HIS}"
+
+
 FORM = {"query": "player_recent_form", "player": "{player}"}
 SEASON = {"query": "player_season_stat", "player": "{player}"}
+RANKED = {"query": "team_ranking", "competition": "{competition}", "limit": 5}
+EACH_SEASON = {"query": "team_by_season", "team": "{team}", "season": "every"}
+HIS_SEASONS = {"query": "player_by_season", "player": "{player}", "season": "every"}
+RATED = {"query": "rate_ranking", "competition": "{competition}", "limit": 5}
+GAMES = {"query": "big_games", "player": "{player}"}
 VERIFIED = [
     (["{player}'s goals in his last 5 games", "How many goals has {player} scored in his last 5 games?"], {**FORM, "stat": "goals", "games": 5}, players(0, 7)),
     (["How many assists does {player} have in his last 10 games?", "{player} assists, last 10 games"], {**FORM, "stat": "assists", "games": 10}, players(7, 5)),
@@ -70,28 +94,31 @@ VERIFIED = [
      {"query": "player_comparison", "player": "{player}", "opponent": "{opponent}", "stat": "goals_and_assists"},
      pairs("player", "opponent", ("Erling Haaland", "Harry Kane"), ("Bukayo Saka", "Lamine Yamal"), ("Kylian Mbappé", "Vinícius Júnior"),
            ("Phil Foden", "Cole Palmer"), ("Lautaro Martínez", "Marcus Thuram"), ("Florian Wirtz", "Jamal Musiala"), ("Raphinha", "Rafael Leão"))),
-]
-
-THIS = "season = %(season)s"
-HIS = f"from player_matches_ai where player_id = %(player)s and {THIS}"
-IN = "competition = %(competition)s"
-
-
-def most(value, column, where, n=1):
-    return (f"select player, {value} as {column} from player_matches_ai where {where} group by player_id, player "
-            f"having {value} is not null order by {column} desc fetch first {n} rows with ties")
-
-
-def best_rate(column, flag):
-    return (f"select player, {column} from player_seasons_ai where {IN} and {THIS} and {flag} and {column} is not null "
-            f"order by {column} desc fetch first 1 rows with ties")
-
-
-def his_total(column):
-    return f"select sum({column}) as {column} {HIS}"
-
-
-COMPUTED = [
+    (["Top 5 teams by clean sheets in the {competition} this season"], {**RANKED, "stat": "clean_sheets"}, EACH_LEAGUE[:2]),
+    (["Top 5 best defences in the {competition} last season"], {**RANKED, "stat": "goals_conceded", "season": "last"}, EACH_LEAGUE[2:3]),
+    (["Top 5 teams by away wins in the {competition} this season"], {**RANKED, "stat": "wins", "venue": "away"}, EACH_LEAGUE[3:4]),
+    (["{team}'s goals in each season"], {**EACH_SEASON, "stat": "goals"}, teams(2, 2)),
+    (["How many clean sheets has {team} kept in each season?"], {**EACH_SEASON, "stat": "clean_sheets"}, teams(4, 2)),
+    (["{team}'s 3 biggest wins this season"], {"query": "biggest_results", "team": "{team}", "stat": "wins", "limit": 3}, teams(0, 2)),
+    (["Top 3 biggest defeats for {team} last season"], {"query": "biggest_results", "team": "{team}", "stat": "losses", "limit": 3, "season": "last"}, teams(14, 1)),
+    (["Top 5 highest-scoring matches in the {competition} this season"], {"query": "biggest_results", "stat": "goals", "competition": "{competition}", "limit": 5}, EACH_LEAGUE[4:]),
+    (["What is {team}'s longest unbeaten run this season?"], {"query": "team_streak", "team": "{team}", "stat": "unbeaten"}, teams(2, 2)),
+    (["{team}'s longest winning run last season"], {"query": "team_streak", "team": "{team}", "stat": "wins", "season": "last"}, teams(10, 2)),
+    (["Compare {team} and {opponent} this season"], {"query": "team_comparison", "team": "{team}", "opponent": "{opponent}"},
+     pairs("team", "opponent", ("Arsenal", "Liverpool"), ("Real Madrid", "Atlético Madrid"))),
+    (["Who won more games last season, {team} or {opponent}?"], {"query": "team_comparison", "team": "{team}", "opponent": "{opponent}", "season": "last"},
+     pairs("team", "opponent", ("Inter", "Napoli"), ("Chelsea", "Aston Villa"))),
+    (["{player}'s assists in each season"], {**HIS_SEASONS, "stat": "assists"}, players(6, 2)),
+    (["How many goals and assists has {player} got in each season?"], {**HIS_SEASONS, "stat": "goals_and_assists"}, players(12, 2)),
+    (["Top 5 players by xG per 90 in the {competition} this season"], {**RATED, "stat": "xg_per90"}, EACH_LEAGUE[:2]),
+    (["Top 5 best finishers in the {competition} this season"], {**RATED, "stat": "goals_per_shot"}, EACH_LEAGUE[2:3]),
+    (["Top 5 players by assists per 90 in the {competition} this season"], {**RATED, "stat": "assists_per90"}, EACH_LEAGUE[3:4]),
+    (["How many hat-tricks has {player} scored in the last five seasons?"], {**GAMES, "stat": "goals", "at_least": 3, "season": "every"}, [{"player": "Erling Haaland"}, {"player": "Harry Kane"}]),
+    (["In how many games has {player} had at least 3 shots this season?"], {**GAMES, "stat": "shots", "at_least": 3}, players(2, 1)),
+    (["In how many games has {player} got an assist this season?"], {**GAMES, "stat": "assists", "at_least": 1}, players(8, 1)),
+    (["Who does {player} score against most?"], {"query": "favourite_opponents", "player": "{player}", "stat": "goals"}, players(0, 2)),
+    (["Which teams has {player} got the most assists against?"], {"query": "favourite_opponents", "player": "{player}", "stat": "assists"}, players(21, 2)),
+    # The cases below have hand-written SQL, which checks the Answer without the app's own code.
     (["How many goals has {player} scored away from home this season?", "{player}'s away goals this season"], f"select sum(goals) as goals {HIS} and not at_home", players(0, 10)),
     (["How many assists has {player} got in home games this season?"], f"select sum(assists) as assists {HIS} and at_home", players(10, 6)),
     (["How many goals did {player} score last season?", "{player} goals last season"],
@@ -103,11 +130,31 @@ COMPUTED = [
      pairs("player", "opponent", ("Erling Haaland", "Arsenal"), ("Bukayo Saka", "Chelsea"), ("Harry Kane", "Borussia Dortmund"), ("Lautaro Martínez", "Juventus"),
            ("Ousmane Dembélé", "Marseille"), ("Vinícius Júnior", "Barcelona"), ("Lamine Yamal", "Real Madrid"), ("Phil Foden", "Manchester United"),
            ("Rafael Leão", "Inter"))),
-    (["How many goals has {player} scored in games he started this season?"], f"select sum(goals) as goals {HIS} and started", players(7, 6)),
     (["In how many games has {player} scored this season?", "How many matches has {player} scored in this season?"],
      f"select count(*) filter (where goals > 0) as games_scored_in {HIS} having count(*) > 0", players(13, 8)),
     (["How many times has {player} scored two or more goals in a game this season?"],
      f"select count(*) filter (where goals >= 2) as games_with_two {HIS} having count(*) > 0", players(0, 6)),
+    (["Who has the highest goals per 90 in the {competition} this season?"], best_rate("goals_per90", "qualified_minutes"), EACH_LEAGUE),
+    (["Who is the best finisher in the {competition} this season?", "Who is the most clinical player in the {competition} this season?"],
+     best_rate("goals_per_shot", "qualified_shots"), EACH_LEAGUE),
+    (["Which player has the highest pass completion percentage in the {competition} this season?"], best_rate("pass_completion_pct", "qualified_minutes"), EACH_LEAGUE),
+    (["Who has scored the most goals for {team} this season in all competitions?"], most("sum(goals)", "goals", f"team_id = %(team)s and {THIS}"), teams(0, 9)),
+    (["Who has the most assists for {team} this season in all competitions?"], most("sum(assists)", "assists", f"team_id = %(team)s and {THIS}"), teams(9, 7)),
+    (["Who scored the most goals in the {competition} last season?", "Which player had the most {competition} goals last season?"],
+     most("sum(goals)", "goals", f"{IN} and season = %(season)s - 1"), EVERYWHERE),
+    (["Top 3 scorers in the {competition} in {two_seasons_ago}"], most("sum(goals)", "goals", f"{IN} and season = %(season)s - 2", 3), EACH_LEAGUE),
+    (["Who has scored the most goals across all competitions this season?"], most("sum(goals)", "goals", THIS), [{}]),
+    (["Who scored the most goals across all competitions last season?"], most("sum(goals)", "goals", "season = %(season)s - 1"), [{}]),
+    (["Show {player}'s goals by season", "How many goals has {player} scored in each season?"],
+     "select season, sum(goals) as goals from player_matches_ai where player_id = %(player)s group by season", players(0, 6)),
+    (["How many goals has {team} scored away from home this season in all competitions?"],
+     f"select sum(away_score) as away_goals from matches where away_team_id = %(team)s and {THIS}", teams(2, 4)),
+    (["How many away games has {team} won this season in all competitions?"],
+     f"select count(*) filter (where away_score > home_score) as away_wins from matches where away_team_id = %(team)s and {THIS} having count(*) > 0", teams(8, 4)),
+]
+
+COMPUTED = [
+    (["How many goals has {player} scored in games he started this season?"], f"select sum(goals) as goals {HIS} and started", players(7, 6)),
     (["What is {player}'s goals per 90 this season across all competitions?"],
      f"select 90 * sum(goals) / sum(minutes) as goals_per90 {HIS} and minutes is not null", players(4, 7)),
     (["What is {player}'s xG per 90 in the {competition} this season?"],
@@ -122,33 +169,16 @@ COMPUTED = [
     (["How many fouls has {player} committed this season?"], his_total("fouls_committed"), players(5, 3)),
     (["How many times has {player} been fouled this season?"], his_total("fouls_suffered"), players(11, 4)),
     (["How many big chances has {player} created this season?"], his_total("big_chances_created"), players(6, 4)),
-    (["Who has the highest goals per 90 in the {competition} this season?"], best_rate("goals_per90", "qualified_minutes"), EACH_LEAGUE),
-    (["Who is the best finisher in the {competition} this season?", "Who is the most clinical player in the {competition} this season?"],
-     best_rate("goals_per_shot", "qualified_shots"), EACH_LEAGUE),
-    (["Which player has the highest pass completion percentage in the {competition} this season?"], best_rate("pass_completion_pct", "qualified_minutes"), EACH_LEAGUE),
     (["Top 5 players by chances created in the {competition} this season"], most("sum(chances_created)", "chances_created", f"{IN} and {THIS}", 5), EVERYWHERE),
     (["Top 10 players by xG in the {competition} this season"], most("sum(xg)", "xg", f"{IN} and {THIS}", 10), EVERYWHERE),
     (["Who has the most yellow cards in the {competition} this season?"], most("sum(yellow_cards)", "yellow_cards", f"{IN} and {THIS}"), EVERYWHERE),
     (["Which player has had the most shots on target in the {competition} this season?"], most("sum(shots_on_target)", "shots_on_target", f"{IN} and {THIS}"), EVERYWHERE),
     (["Who has the most goals and assists combined in the {competition} this season?"], most("sum(goals + assists)", "goals_and_assists", f"{IN} and {THIS}"), EVERYWHERE),
-    (["Who has scored the most goals for {team} this season in all competitions?"], most("sum(goals)", "goals", f"team_id = %(team)s and {THIS}"), teams(0, 9)),
-    (["Who has the most assists for {team} this season in all competitions?"], most("sum(assists)", "assists", f"team_id = %(team)s and {THIS}"), teams(9, 7)),
-    (["Who scored the most goals in the {competition} last season?", "Which player had the most {competition} goals last season?"],
-     most("sum(goals)", "goals", f"{IN} and season = %(season)s - 1"), EVERYWHERE),
-    (["Top 3 scorers in the {competition} in {two_seasons_ago}"], most("sum(goals)", "goals", f"{IN} and season = %(season)s - 2", 3), EACH_LEAGUE),
-    (["Who has scored the most goals across all competitions this season?"], most("sum(goals)", "goals", THIS), [{}]),
-    (["Who scored the most goals across all competitions last season?"], most("sum(goals)", "goals", "season = %(season)s - 1"), [{}]),
-    (["Show {player}'s goals by season", "How many goals has {player} scored in each season?"],
-     "select season, sum(goals) as goals from player_matches_ai where player_id = %(player)s group by season", players(0, 6)),
     (["Who has scored the most goals this season: {player}, {second} or {third}?"],
      most("sum(goals)", "goals", f"player_id in (%(player)s, %(second)s, %(third)s) and {THIS}"),
      [{"player": a, "second": b, "third": c} for a, b, c in (
          ("Erling Haaland", "Harry Kane", "Kylian Mbappé"), ("Bukayo Saka", "Cole Palmer", "Phil Foden"), ("Lamine Yamal", "Raphinha", "Vinícius Júnior"))]),
     (["How many goals has {player} scored since 1 October {year}?"], f"select sum(goals) as goals {HIS} and match_date >= make_date(%(season)s, 10, 1)", players(1, 4)),
-    (["How many goals has {team} scored away from home this season in all competitions?"],
-     f"select sum(away_score) as away_goals from matches where away_team_id = %(team)s and {THIS}", teams(2, 4)),
-    (["How many away games has {team} won this season in all competitions?"],
-     f"select count(*) filter (where away_score > home_score) as away_wins from matches where away_team_id = %(team)s and {THIS} having count(*) > 0", teams(8, 4)),
 ]
 
 

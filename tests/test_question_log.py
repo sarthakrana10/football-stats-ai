@@ -88,6 +88,11 @@ def test_an_opinion_question_is_logged_as_declined_with_its_rephrasings(ask, con
     assert row["trace"]["answer"]["rephrasings"] == ["Top 10 assists", "Top 10 xA"]
 
 
+def test_a_penalty_question_is_logged_as_declined(ask, conn):
+    ask("How many penalties has Haaland scored?")
+    assert [(r["answer_status"], r["answer_type"]) for r in logged(conn)] == [("declined", "declined")]
+
+
 def test_a_question_with_nothing_found_is_logged_as_no_data(ask, conn):
     ask("Nobodyatall goals last 5")
     assert [(r["answer_status"], r["answer_type"], r["verified_query"]) for r in logged(conn)] == [("no data", None, None)]

@@ -75,10 +75,15 @@ class CappedAI:
                 return response
 
 
+def filled_request(case):
+    """The request that gives a case its expected answer."""
+    return {k: v.format(**case["names"]) if isinstance(v, str) else v for k, v in case["reference"].items()}
+
+
 def expected(conn, case):
     named = case["names"]
-    if case["answer_type"] == "verified":
-        fields = {k: v.format(**named) if isinstance(v, str) else v for k, v in case["reference"].items()}
+    if isinstance(case["reference"], dict):
+        fields = filled_request(case)
         request = answer.with_names(conn, answer.Request(**{**BLANKS, **fields}))
         result = request and answer.build_answer(conn, request, case["question"])
         return {"request": fields, "proof": result["proof"]} if result and "headline" in result else None
@@ -137,9 +142,14 @@ def same(column, want, got):
     return abs(wanted - given) <= 0.0051
 
 
+# What a Team season record calls the numbers that the test set's SQL returns.
+IN_RECORD = {"away_wins": "won", "away_goals": "goals_for"}
+
+
 def candidates(column, got):
-    if column in got:
-        return [got[column]]
+    for name in (column, IN_RECORD.get(column)):
+        if name in got:
+            return [got[name]]
     stat = column.removeprefix("away_")
     named = [v for k, v in got.items() if stat in db.MATCH_STATS and stat in k]
     return named or [v for k, v in got.items() if k != "rank"]
@@ -269,6 +279,10 @@ def report(results):
             print(f"  sql:      {r['given']['sql']}")
     held = [r for r in results if r["picked"]]
     print(f"\n{len(held)} of {len(results)} answers followed a first choice, {sum(r['verdict'] == 'wrong' for r in held)} of them wrong")
+    for expected_type, other in (("verified", "computed"), ("computed", "verified")):
+        switched = sorted({r["case"]["question"] for r in results
+                           if r["case"]["answer_type"] == expected_type and "headline" in r["given"] and r["given"]["answer_type"] == other})
+        print("\n  ".join([f"{expected_type.title()} cases that got a {other.title()} Answer: {len(switched)}", *switched]))
     for answer_type in BAR:
         if s := summarise(results, answer_type):
             print(f"{answer_type}: {s['correct_pct']}% correct, {s['wrong_pct']}% wrong, {s['questions']} questions, bar {'met' if s['bar_met'] else 'missed'}")

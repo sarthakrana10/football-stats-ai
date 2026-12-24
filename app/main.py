@@ -21,7 +21,7 @@ from app import ai_db, db, names as name_finder, rules
 from app.db import DETAILED_FROM_SEASON
 from app.sync import COMPETITIONS
 from app.answer import (
-    COMPUTE, COULDNT_VERIFY, FIX, MODEL, NO_PENALTIES, OUTSIDE_DATA, OUT_OF_TIME, PROMPT_VERSION, REWRITE, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, another_way,
+    COMPUTE, COULDNT_VERIFY, FIX, MODEL, NOBODY, NO_PENALTIES, OUTSIDE_DATA, OUT_OF_TIME, PROMPT_VERSION, REWRITE, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, another_way,
     as_found, build_answer, computed_answer, in_full, interpret, names_shown, nobody, settle, unpicked_in_sql, who_was_meant,
 )
 
@@ -155,11 +155,9 @@ class RecordingAI:
 def answer_status(request, answer):
     if "headline" in answer:
         return "answered"
-    if "candidates" in answer:
+    if "candidates" in answer or answer["message"].startswith(NOBODY):
         return "no data"
-    if request is None:
-        return "couldn't verify"
-    if answer.get("answer_type") == "computed":
+    if answer["message"] == COULDNT_VERIFY:
         return "couldn't verify"
     return "declined" if request.query == "none" else "no data"
 
