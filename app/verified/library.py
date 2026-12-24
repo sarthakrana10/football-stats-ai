@@ -15,7 +15,10 @@ DEFINITIONS = {
     "biggest_results": teams.BIGGEST_RESULTS,
     "team_streak": teams.TEAM_STREAK,
     "team_comparison": teams.TEAM_COMPARISON,
+    "player_by_season": players.PLAYER_BY_SEASON,
     "rate_ranking": competitions.RATE_RANKING,
+    "big_games": players.BIG_GAMES,
+    "favourite_opponents": players.FAVOURITE_OPPONENTS,
 }
 
 # The AI is sent them in this order. Once all 17 are in DEFINITIONS, its own order will do.

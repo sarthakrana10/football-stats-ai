@@ -16,8 +16,8 @@ def lacking(name, definition):
     if "stat" in definition.blanks and not definition.stats:
         parts.append("stats")
     parts += [f"blank for needed {blank}" for blank in definition.needed if blank not in definition.blanks]
-    # The app only looks up a default stat or limit.
-    parts += [f"{'use' if blank in definition.blanks else 'blank'} for default {blank}" for blank in definition.defaults if blank not in {"stat", "limit"}.intersection(definition.blanks)]
+    # The app only looks up a default stat, limit or season.
+    parts += [f"{'use' if blank in definition.blanks else 'blank'} for default {blank}" for blank in definition.defaults if blank not in {"stat", "limit", "season"}.intersection(definition.blanks)]
     prompt = [f"prompt for {blank}" for blank in definition.blanks if blank not in definition.prompt]
     if f"\n{name}: {definition.prompt}\n" not in PICK:
         prompt.append("its paragraph in PICK")

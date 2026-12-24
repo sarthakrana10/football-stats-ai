@@ -105,14 +105,7 @@ def without_links(rows):
 
 
 def totals(request, proof):
-    query, rows = request["query"], without_links(proof)
-    if query in library.DEFINITIONS:
-        return library.score(request, rows)
-    if query == "player_by_season":
-        return [r for r in rows if r["games"] != "n/a"]
-    if query == "big_games":
-        return [{"games": len(rows)}]
-    return rows
+    return library.score(request, without_links(proof))
 
 
 def as_number(value):

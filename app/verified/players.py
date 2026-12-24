@@ -2,9 +2,12 @@
 import re
 
 from app import db
-from app.card import STRIP_GAMES, count, natural, player_column, player_strip, surname, the
+from app.card import STRIP_GAMES, by_season_card, count, names_list, natural, surname, the, whose
 from app.rules import COVERAGE, season_name, stat_name, stats_note
-from app.verified.shared import COMPETITIONS, STAT_KEYS, UNSUPPORTED, Definition, match_url, nothing, number, only_found, player_label, player_url, plural, split
+from app.verified.shared import (
+    AGAINST, AVERAGES, COMPETITIONS, STAT_KEYS, UNSUPPORTED, WORST, Definition, every_row, match_url, nothing, number, only_found, player_label, player_url, plural, results_url,
+    season_lines, split, wants_else,
+)
 
 # What the source calls each stat that it doesn't have for every game.
 DETAILED_KEYS = {stat: db.MATCH_STATS[stat][1] for stat in ("xg", "xa", "minutes", "chances_created", "shots", "shots_on_target")}
@@ -30,6 +33,11 @@ def add_up(rows, stat):
     return {s: number(sum(values)) if values or s in STAT_KEYS else None for s, values in known.items()}
 
 
+def player_column(stat):
+    """What the Proof calls a stat."""
+    return {"xg": "expected goals", "xa": "expected assists"}.get(stat, stat_name(stat))
+
+
 def games_proof(request, rows, stat):
     """One row for each game, with its season when every season counts."""
     def shown(value):
@@ -44,6 +52,13 @@ def games_proof(request, rows, stat):
         **{player_column(s): shown(game_value(r, s)) for s in each_stat(stat)},
         "url": match_url(r),
     } for r in rows]
+
+
+def player_strip(proof, stat):
+    values = [r["goals"] + r["assists"] if stat == "goals_and_assists" else r[player_column(stat)] for r in proof]
+    return [
+        {"value": "–" if v == "n/a" else v, "name": r["opponent"][:-4], "note": r["score"] + (", not available" if v == "n/a" else ""), "hit": v not in (0, "n/a")} for v, r in zip(values, proof)
+    ][::-1]
 
 
 def unit(stat, n):
@@ -304,6 +319,206 @@ PLAYER_COMPARISON = Definition(
     summary=comparison_summary,
     card=comparison_card,
     score=score_comparison,
+    any_columns=False,
+    ranked=False,
+)
+
+
+def games_with_stat(conn, request):
+    """A player's games, those that have the stat, and a message if there are none of either."""
+    player = request._named["player"]
+    rows = db.appearances(conn, player["id"], request.only())
+    known = [r for r in rows if game_value(r, request.stat) is not None]
+    if not rows:
+        return rows, known, nothing(request, db.current_season(conn), f"{player['name']} has no appearances")
+    if not known:
+        return rows, known, {"message": f"{whose(player['name'])} {stat_name(request.stat)} {"isn't" if request.stat in ("xg", "xa") else "aren't"} available{request._scope}."}
+    return rows, known, None
+
+
+def stat_columns(totals):
+    return {stat_name(s): "n/a" if n is None else n for s, n in totals.items()}
+
+
+def find_by_season(conn, request):
+    player = request._named["player"]
+    rows, _, message = games_with_stat(conn, request)
+    if message:
+        return message
+    seasons = {season: player_facts(player, found, request.stat) for season, found in split(request, rows)[1].items()}
+    played = {
+        season: {"games": facts["games"], **stat_columns(facts["totals"]), **({"games counted": facts["known"]} if request.stat in DETAILED_KEYS else {})}
+        for season, facts in seasons.items()
+    }
+    proof = season_lines(request, played, next(iter(played.values())), lambda season: player_url(player["id"]))
+    return {"proof": proof, "seasons": request._seasons, "facts": {"player": player["name"], "label": player_label(player), "seasons": seasons}}
+
+
+def by_season_headline(request, found):
+    facts = found["facts"]
+
+    def text(season):
+        if season not in facts["seasons"]:
+            return f"{season} n/a"
+        played = facts["seasons"][season]
+        return f"{season} " + " and ".join("n/a" if n is None else str(n) for n in played["totals"].values()) + season_games(played)
+
+    return f"{facts['label']}: {stat_name(request.stat)}{request._scope}: " + ", ".join(text(season_name(season)) for season in request._seasons)
+
+
+def player_by_season_card(request, found, question):
+    name = found["facts"]["player"]
+    return by_season_card(request, found["proof"], name, surname(name), "has", "And assists?" if request.stat == "goals" else "And goals?")
+
+
+PLAYER_BY_SEASON = Definition(
+    label="Player season by season",
+    blanks=("player", "stat", "competition", "season"),
+    stats=PLAYER_STATS,
+    defaults={"stat": "goals_and_assists"},
+    every_season=True,
+    needed=("player",),
+    without=None,
+    prompt="""one player's stat with a number for each season, such as "Salah's goals each season" or "Is Saka getting more assists every year?".
+- player: the player's name exactly as written in the question.
+- stat: as for player_season_stat. If the question names no stat, use "goals_and_assists".
+- season: "every".
+- competition.""",
+    rules_out=lambda request, question: wants_else(request, question, rf"{WORST}|{AVERAGES}|{AGAINST}"),
+    find=find_by_season,
+    headline=by_season_headline,
+    summary=lambda request, found: f"Played in {names_list(list(found['facts']['seasons']))}.",
+    card=player_by_season_card,
+    score=lambda request, rows: [r for r in rows if r["games"] != "n/a"],
+    any_columns=False,
+    ranked=False,
+)
+
+
+def find_big_games(conn, request):
+    player = request._named["player"]
+    rows, known, message = games_with_stat(conn, request)
+    if message:
+        return message
+    big = [r for r in known if game_value(r, request.stat) >= request.at_least]
+    return {
+        "proof": games_proof(request, big, request.stat), "seasons": request._seasons,
+        "facts": {"player": player["name"], "label": player_label(player), "big": len(big), "known": len(known), "games": len(rows)},
+    }
+
+
+def hat_tricks(request):
+    return (request.stat, request.at_least) == ("goals", 3)
+
+
+def big_games_text(request, facts):
+    n = facts["big"]
+    what = plural(n, "hat-trick") if hat_tricks(request) else f"{plural(n, 'game')} with {request.at_least} or more {stat_name(request.stat)}"
+    return f"{what}{season_games(facts) or f' in {plural(facts['games'], 'game')}'}{request._scope}"
+
+
+def big_games_card(request, found, question):
+    facts = found["facts"]
+    name, n = facts["player"], facts["big"]
+    made = {
+        "tab": f"{surname(name)} {'hat-tricks' if hat_tricks(request) else 'big games'}", "number": n, "unit": ("hat-trick" if hat_tricks(request) else "game") + ("" if n == 1 else "s"),
+        "say": natural(f"{name} has {big_games_text(request, facts)}"), "chips": [f"{name} goals this season", f"{name} last 5 games"],
+    }
+    if n <= STRIP_GAMES:
+        made["strip"] = player_strip(found["proof"], request.stat)
+    return made
+
+
+BIG_GAMES = Definition(
+    label="Big games",
+    blanks=("player", "stat", "at_least", "competition", "season"),
+    stats=PLAYER_STATS,
+    defaults={"stat": "goals"},
+    every_season=False,
+    needed=("player", "at_least"),
+    without=None,
+    prompt="""how many games one player had with at least N of a stat, such as "How many hat-tricks has Kane scored?" or "In how many games has Salah scored?". For games in a row, or with exactly N or fewer than N, the query is "none".
+- player: the player's name exactly as written in the question.
+- stat: as for player_season_stat.
+- at_least: N. A hat-trick is 3 goals, a brace is 2, and a game he scored in is 1.
+- competition and season.""",
+    rules_out=lambda request, question: wants_else(
+        request, question, rf"{AGAINST}|\b(?:exactly|just|only|once|fewer|less|without|not|fail(?:ed|s)?|never|no (?:goals|assists)|in a row|consecutive|straight)\b|n[’']t\b",
+    ),
+    find=find_big_games,
+    headline=lambda request, found: f"{found['facts']['label']}: {big_games_text(request, found['facts'])}",
+    summary=lambda request, found: f"Latest: against {found['proof'][0]['opponent']} on {found['proof'][0]['date']}.",
+    card=big_games_card,
+    score=lambda request, rows: [{"games": len(rows)}],
+    any_columns=False,
+    ranked=False,
+)
+
+OPPONENTS = 10
+
+
+def find_opponents(conn, request):
+    player, stat, current = request._named["player"], request.stat, db.current_season(conn)
+    rows, known, message = games_with_stat(conn, request)
+    if message:
+        return message
+    faced = {}
+    for r in known:
+        faced.setdefault(r["opponent_id"], []).append(r)
+    totals = {team: total for team, games in faced.items() if (total := sum(game_value(r, stat) for r in games))}
+    if not totals:
+        return nothing(request, current, f"{player['name']} has no {stat_name(stat)}")
+    ranks = {team: 1 + sum(other > total for other in totals.values()) for team, total in totals.items()}
+    name = lambda team: faced[team][0]["opponent"]
+    top = sorted((team for team in totals if ranks[team] <= OPPONENTS), key=lambda team: (ranks[team], name(team)))
+    return {
+        "proof": [
+            {"rank": ranks[team], "opponent": name(team), "games": len(faced[team]), **stat_columns(add_up(faced[team], stat)), "url": results_url(team, current)}
+            for team in top
+        ],
+        "seasons": request._seasons,
+        "facts": {
+            "player": player["name"], "label": player_label(player), "known": len(known), "games": len(rows),
+            "opponents": [(name(team), number(totals[team])) for team in top], "first": [name(team) for team in top if ranks[team] == 1],
+        },
+    }
+
+
+def opponents_headline(request, found):
+    facts = found["facts"]
+    return f"{facts['label']}: most {stat_name(request.stat)}{request._scope}: {facts['opponents'][0][1]} against {names_list(facts['first'])}{season_games(facts)}"
+
+
+def opponents_card(request, found, question):
+    facts, word = found["facts"], stat_name(request.stat)
+    name, first, best = facts["player"], facts["first"], facts["opponents"][0][1]
+    who = names_list(first) if len(first) < 4 else f"{len(first)} clubs"
+    return {
+        "tab": f"{surname(name)}, favourite opponents", "number": best, "unit": word[:-1] if best == 1 and word in ("goals", "assists", "shots", "minutes") else word,
+        "say": f"{whose(name)} most {word} against one club{request._scope}: {best}, against {who}.",
+        "bars": [{"name": opponent, "value": total} for opponent, total in facts["opponents"]],
+        "chips": [f"{name} goals against {first[0]}", f"{name} last 5 games"],
+    }
+
+
+FAVOURITE_OPPONENTS = Definition(
+    label="Favourite opponents",
+    blanks=("player", "stat", "competition", "season"),
+    stats=PLAYER_STATS,
+    defaults={"stat": "goals", "season": "every"},
+    every_season=False,
+    needed=("player",),
+    without=None,
+    prompt="""the teams one player has the most of a stat against, such as "Who does Haaland score against most?".
+- player: the player's name exactly as written in the question.
+- stat: as for player_season_stat.
+- competition and season.""",
+    rules_out=lambda request, question: wants_else(request, question, rf"{WORST}|{AVERAGES}|\b(?:never|not)\b|n[’']t\b"),
+    find=find_opponents,
+    headline=opponents_headline,
+    summary=lambda request, found: f"{plural(found['proof'][0]['games'], 'game')} against {found['proof'][0]['opponent']}.",
+    card=opponents_card,
+    score=every_row,
     any_columns=False,
     ranked=False,
 )

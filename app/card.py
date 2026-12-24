@@ -35,22 +35,6 @@ def natural(text):
     return re.sub(r"^no\b", "No", text) + "."
 
 
-def card(request, result, question=""):
-    return CARDS[request.query](request, result, question)
-
-
-def player_column(stat):
-    """What the Proof calls a stat."""
-    return {"xg": "expected goals", "xa": "expected assists"}.get(stat, stat_name(stat))
-
-
-def player_strip(proof, stat):
-    values = [r["goals"] + r["assists"] if stat == "goals_and_assists" else r[player_column(stat)] for r in proof]
-    return [
-        {"value": "–" if v == "n/a" else v, "name": r["opponent"][:-4], "note": r["score"] + (", not available" if v == "n/a" else ""), "hit": v not in (0, "n/a")} for v, r in zip(values, proof)
-    ][::-1]
-
-
 def team_strip(proof):
     words = {"Win": "Won", "Draw": "Drew", "Loss": "Lost"}
     return [
@@ -84,41 +68,6 @@ def by_season_card(request, rows, name, tab, have, chip):
         "strip": [{"value": "–" if value(r) == "n/a" else value(r), "name": r["season"], "note": note(r), "hit": value(r) == best > 0} for r in rows],
         "chips": [chip, f"{name} last 5 games"],
     }
-
-
-def player_by_season_card(request, result, question):
-    name = request._named["player"]["name"]
-    return by_season_card(request, result["proof"], name, surname(name), "has", "And assists?" if request.stat == "goals" else "And goals?")
-
-
-def big_games_card(request, result, question):
-    name, rest = re.match(r"(.*?) \([^()]*\): (.*)", result["headline"]).groups()
-    n, unit = rest.split(" ")[:2]
-    made = {
-        "tab": f"{surname(name)} {'hat-tricks' if unit.startswith('hat') else 'big games'}", "number": int(n), "unit": unit,
-        "say": natural(f"{name} has {rest}"), "chips": [f"{name} goals this season", f"{name} last 5 games"],
-    }
-    if len(result["proof"]) <= STRIP_GAMES:
-        made["strip"] = player_strip(result["proof"], request.stat)
-    return made
-
-
-def opponents_card(request, result, question):
-    rows, name, word = result["proof"], request._named["player"]["name"], stat_name(request.stat)
-    value = lambda r: r[word] if word in r else r["goals"] + r["assists"]
-    first, best = [r["opponent"] for r in rows if r["rank"] == 1], value(rows[0])
-    who = names_list(first) if len(first) < 4 else f"{len(first)} clubs"
-    return {
-        "tab": f"{surname(name)}, favourite opponents", "number": best, "unit": word[:-1] if best == 1 and word in ("goals", "assists", "shots", "minutes") else word,
-        "say": f"{whose(name)} most {word} against one club{request._scope}: {best}, against {who}.",
-        "bars": [{"name": r["opponent"], "value": value(r)} for r in rows],
-        "chips": [f"{name} goals against {first[0]}", f"{name} last 5 games"],
-    }
-
-
-CARDS = {
-    "player_by_season": player_by_season_card, "big_games": big_games_card, "favourite_opponents": opponents_card,
-}
 
 
 def computed_card(template, headline, rows):
