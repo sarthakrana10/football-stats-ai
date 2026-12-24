@@ -677,12 +677,11 @@ def build_answer(conn, request, question=""):
             result["summary"] = summary_text(request, result["proof"]) if result["proof"] else None
             result["card"] = card(request, result, question)
     if "headline" in result:
-        text, drawn = result.pop("summary"), result.pop("card")
         result["answer_type"] = "verified"
         result["read_as"] = read_as(request)
         result["assumptions"] = verified_assumptions(request, question, result.get("season"))
-        result["summary"] = checked_summary(text, result["proof"])
-        result["card"] = drawn
+        result["summary"] = checked_summary(result.pop("summary"), result["proof"])
+        result["card"] = result.pop("card")
         if note:
             result["coverage_note"] = " ".join(n for n in (result.get("coverage_note"), note) if n)
     elif note and "outside the data" in note:

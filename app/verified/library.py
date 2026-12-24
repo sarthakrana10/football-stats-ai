@@ -1,6 +1,5 @@
 """The Verified queries. The rest of the app asks here, and never needs to know which one it has."""
 from app.verified import teams
-from app.verified.shared import Definition  # noqa: F401
 
 DEFINITIONS = {
     "team_recent_form": teams.TEAM_RECENT_FORM,

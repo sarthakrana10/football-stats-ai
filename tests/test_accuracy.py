@@ -217,17 +217,6 @@ def test_a_streak_is_scored_by_every_match_in_it(ai, monkeypatch):
     assert [(r["verified_correct_pct"], r["verified_wrong_pct"]) for r in saved()] == [(100, 0), (0, 100)]
 
 
-def test_a_streak_worked_out_another_way_needs_the_same_matches():
-    matches = [{"date": f"2026-11-0{day}", "opponent": "Ajax", "result": "Win"} for day in (3, 2, 1)]
-    request = {"query": "team_streak", "stat": "wins"}
-    want, given = {"request": request, "proof": [{**m, "url": "x"} for m in matches]}, {"answer_type": "computed", "headline": "3 matches"}
-    assert accuracy.is_correct(want, {**given, "proof": matches})
-    assert not accuracy.is_correct(want, {**given, "proof": matches[1:]})
-    verified = {"answer_type": "verified", "request": request, "headline": "3 matches", "proof": want["proof"]}
-    assert accuracy.is_correct({"rows": [{"date": m["date"]} for m in matches]}, verified)
-    assert not accuracy.is_correct({"rows": [{"date": m["date"]} for m in matches[1:]]}, verified)
-
-
 def verified_requests():
     return [c for c in questions(2026) if c["answer_type"] == "verified" and isinstance(c["reference"], dict)]
 
@@ -314,6 +303,9 @@ def test_the_new_searches_are_judged_by_their_own_numbers(request_, proof, right
     (req("team_ranking", stat="wins"), [{"rank": 1, "team": "A", "played": 9, "wins": 7}, {"rank": 2, "team": "B", "played": 9, "wins": 6}]),
     (req("biggest_results", stat="goals"), [{"rank": 1, "home": "A", "score": "5-4", "away": "B", "goals": 9}, {"rank": 2, "home": "C", "score": "4-4", "away": "D", "goals": 8}]),
     (req("team_comparison", team="A", opponent="B"), [{"team": "A", "competition": "Serie A", "won": 7}, {"team": "B", "competition": "Serie A", "won": 6}]),
+    (req("team_recent_form", team="A", games=2), [{"date": "2026-12-12", "score": "3-3", "result": "Draw"}, {"date": "2026-12-08", "score": "1-1", "result": "Draw (won 4-3 on penalties)"}]),
+    (req("head_to_head", team="A", opponent="B", games=2), [{"date": "2026-12-12", "score": "3-3", "result": "Draw"}, {"date": "2026-12-08", "score": "1-1", "result": "Draw (A won 4-3 on penalties)"}]),
+    (req("team_streak", team="A", stat="wins"), [{"date": "2026-11-03", "opponent": "Ajax", "result": "Win"}, {"date": "2026-11-02", "opponent": "Ajax", "result": "Win"}]),
 ])
 def test_the_team_searches_are_scored_by_every_row(request_, proof):
     linked = [{**r, "url": "x"} for r in proof]
@@ -323,6 +315,8 @@ def test_the_team_searches_are_scored_by_every_row(request_, proof):
             assert accuracy.is_correct(want, given)
             assert not accuracy.is_correct(want, {**given, "proof": linked[:1]})
             assert not accuracy.is_correct(want, {**given, "proof": [linked[0], {**linked[1], [*proof[1]][-1]: 1}]})
+    # Unlike for a Team season record, every column is needed.
+    assert not accuracy.is_correct({"request": request_, "proof": linked}, computed([{[*r][-1]: [*r.values()][-1]} for r in proof]))
 
 
 @pytest.mark.parametrize("column, right, others", [("away_wins", 6, (10, 3, 1, 20, 4, 5)), ("away_goals", 20, (4, 6, 10))])
@@ -345,20 +339,6 @@ def test_a_team_record_is_scored_by_its_total_and_the_columns_an_answer_shows():
     assert accuracy.is_correct({"rows": [{"won": 7}]}, verified) and not accuracy.is_correct({"rows": [{"won": 6}]}, verified)
     assert accuracy.is_correct(want, computed([{"clean_sheets": 6}])) and not accuracy.is_correct(want, computed([{"clean_sheets": 5}]))
     assert accuracy.is_correct(want, computed([{"team": "A", "won": 7, "lost": 1}])) and not accuracy.is_correct(want, computed([{"team": "A", "won": 7, "lost": 2}]))
-
-
-@pytest.mark.parametrize("request_, proof", [
-    (req("team_recent_form", team="A", games=2), [{"date": "2026-12-12", "score": "3-3", "result": "Draw"}, {"date": "2026-12-08", "score": "1-1", "result": "Draw (won 4-3 on penalties)"}]),
-    (req("head_to_head", team="A", opponent="B", games=2), [{"date": "2026-12-12", "score": "3-3", "result": "Draw"}, {"date": "2026-12-08", "score": "1-1", "result": "Draw (A won 4-3 on penalties)"}]),
-])
-def test_lists_of_a_teams_matches_are_scored_by_every_row(request_, proof):
-    want = {"request": request_, "proof": proof}
-    for given in ({"answer_type": "verified", "headline": "x", "request": request_, "proof": proof}, computed(proof)):
-        assert accuracy.is_correct(want, given)
-        assert not accuracy.is_correct(want, {**given, "proof": proof[:1]})
-        assert not accuracy.is_correct(want, {**given, "proof": [proof[0], {**proof[1], "result": "Draw"}]})
-    # Unlike for a Team season record, every column is needed.
-    assert not accuracy.is_correct(want, computed([{"result": r["result"]} for r in proof]))
 
 
 def test_a_rate_ranking_is_judged_by_the_player_and_the_rate():

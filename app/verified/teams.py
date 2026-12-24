@@ -27,7 +27,7 @@ def record_lines(request, team, rows, current):
 
 
 def results_text(won, drawn, lost):
-    return f"{plural(won, 'win')}, {plural(drawn, 'draw')} and {lost} {'loss' if lost == 1 else 'losses'}"
+    return f"{plural(won, 'win')}, {plural(drawn, 'draw')} and {plural(lost, 'loss')}"
 
 
 def record_parts(total):
@@ -157,6 +157,16 @@ TEAM_SEASON_RECORD = Definition(
 )
 
 
+def fixture(r):
+    return {
+        "date": r["kickoff"].date().isoformat(),
+        "competition": COMPETITIONS.get(r["competition"], r["competition"]),
+        "home": r["home"],
+        "score": f'{r["home_score"]}-{r["away_score"]}',
+        "away": r["away"],
+    }
+
+
 def meeting(r):
     result = "Draw"
     if r["home_score"] != r["away_score"]:
@@ -164,15 +174,7 @@ def meeting(r):
     elif r["home_shootout"] is not None and r["away_shootout"] is not None:
         high, low = sorted((r["home_shootout"], r["away_shootout"]), reverse=True)
         result = f"Draw ({r['home'] if r['home_shootout'] == high else r['away']} won {high}-{low} on penalties)"
-    return {
-        "date": r["kickoff"].date().isoformat(),
-        "competition": COMPETITIONS.get(r["competition"], r["competition"]),
-        "home": r["home"],
-        "score": f'{r["home_score"]}-{r["away_score"]}',
-        "away": r["away"],
-        "result": result,
-        "url": match_url(r),
-    }
+    return {**fixture(r), "result": result, "url": match_url(r)}
 
 
 def find_meetings(conn, request):
@@ -391,16 +393,8 @@ def find_biggest(conn, request):
     if not rows:
         what = RESULTS[request.stat][1]
         return nothing(request, current, f"{team['name']} has no {what}" if team else f"No {what} recorded")
-    proof = [{
-        "rank": r["pos"],
-        "date": r["kickoff"].date().isoformat(),
-        "competition": COMPETITIONS.get(r["competition"], r["competition"]),
-        "home": r["home"],
-        "score": f'{r["home_score"]}-{r["away_score"]}',
-        "away": r["away"],
-        "goals" if request.stat == "goals" else "goal difference": r["size"],
-        "url": match_url(r),
-    } for r in rows]
+    size = "goals" if request.stat == "goals" else "goal difference"
+    proof = [{"rank": r["pos"], **fixture(r), size: r["size"], "url": match_url(r)} for r in rows]
     top = [f"{r['home']} {r['score']} {r['away']}" for r in proof if r["rank"] == 1]
     return {"proof": proof, "seasons": request._seasons, "facts": {"team": team and team["name"], "top": top}}
 

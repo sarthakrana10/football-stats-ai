@@ -6,6 +6,7 @@ import pytest
 from app.accuracy_set import questions
 from app.check_ai import CASES
 from app.verified import library
+from app.verified.shared import Definition
 
 
 def lacking(name, definition):
@@ -28,9 +29,5 @@ def test_what_is_missing_is_named():
     assert lacking("new_query", definition) == ["a case in the free pick check", "a Verified case in the paid test set"]
 
 
-@pytest.mark.parametrize("part", [f.name for f in dataclasses.fields(library.Definition)])
-def test_a_definition_cannot_be_written_without_a_part(part):
-    parts = {**vars(library.DEFINITIONS["team_streak"])}
-    del parts[part]
-    with pytest.raises(TypeError, match=f"'{part}'"):
-        library.Definition(**parts)
+def test_no_part_has_a_default():
+    assert all(f.default is f.default_factory is dataclasses.MISSING for f in dataclasses.fields(Definition))

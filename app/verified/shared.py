@@ -58,7 +58,7 @@ def every_row(request, rows):
 
 
 def plural(n, word):
-    return f"{n} {word}" if n == 1 else f"{n} {word}{'es' if word.endswith('ch') else 's'}"
+    return f"{n} {word}" if n == 1 else f"{n} {word}{'es' if word.endswith(('ch', 'ss')) else 's'}"
 
 
 def nothing(request, current, text):
