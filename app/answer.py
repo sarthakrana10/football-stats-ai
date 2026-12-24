@@ -5,7 +5,6 @@ import os
 import re
 from datetime import date, timezone
 from decimal import Decimal
-from itertools import groupby
 from typing import Literal
 
 import anthropic
@@ -15,18 +14,11 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 from app import db, names, rules, sql_checks
 from app.card import card, computed_card, names_list, the, whose
 from app.rules import season_name, season_names
+from app.verified import library
+from app.verified.shared import AGAINST, AVERAGES, COMPETITIONS, LEAST, WORST, match_url, nothing, plural, team_match
 
 MODEL = "anthropic:claude@haiku-5.5"
 USD_PER_MILLION_TOKENS = {"input": 0.10, "output": 0.50, "cached": 0.01, "cache_write": 0.125}
-
-COMPETITIONS = {
-    "eng.1": "Premier League",
-    "esp.1": "La Liga",
-    "ger.1": "Bundesliga",
-    "ita.1": "Serie A",
-    "fra.1": "Ligue 1",
-    "uefa.champions": "Champions League",
-}
 
 DETAILED_STATS = {
     "xg": ("expectedGoals", "xG", "expected goals"),
@@ -42,7 +34,8 @@ NO_PENALTIES = "I don't have penalty goals or misses, only total goals."
 UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in his last 5 games\"."
 
 
-VERIFIED = {
+# The Verified queries that have no definition yet are described here. The rest come from the library.
+VERIFIED = library.in_order({
     "player_recent_form": ("Player recent form", ("player", "stat", "games", "competition", "venue", "against")),
     "player_season_stat": ("Player season stat", ("player", "stat", "competition", "season", "venue", "against")),
     "team_recent_form": ("Team recent form", ("team", "games", "competition", "venue")),
@@ -54,23 +47,24 @@ VERIFIED = {
     "team_ranking": ("Team ranking", ("stat", "competition", "limit", "season", "venue")),
     "team_by_season": ("Team season by season", ("team", "stat", "competition", "season", "venue")),
     "biggest_results": ("Biggest results", ("team", "stat", "competition", "limit", "season", "venue")),
-    "team_streak": ("Team streak", ("team", "stat", "competition", "season")),
     "team_comparison": ("Team comparison", ("team", "opponent", "competition", "season", "venue")),
     "player_by_season": ("Player season by season", ("player", "stat", "competition", "season")),
     "rate_ranking": ("Rate ranking", ("stat", "competition", "limit", "season")),
     "big_games": ("Big games", ("player", "stat", "at_least", "competition", "season")),
     "favourite_opponents": ("Favourite opponents", ("player", "stat", "competition", "season")),
-}
+    **{name: (d.label, d.blanks) for name, d in library.DEFINITIONS.items()},
+})
 PLAYER_STATS = ("goals", "assists", "goals_and_assists", *DETAILED_STATS)
 TEAM_STATS = tuple(db.TEAM_COUNTS)
-STATS = {
+STATS = library.in_order({
     "player_recent_form": PLAYER_STATS, "player_season_stat": PLAYER_STATS, "top_players": ("goals", "assists"), "player_comparison": ("goals", "assists", "goals_and_assists"),
-    "team_ranking": TEAM_STATS, "team_by_season": TEAM_STATS, "biggest_results": ("wins", "losses", "goals"), "team_streak": ("wins", "unbeaten", "losses", "clean_sheets"),
+    "team_ranking": TEAM_STATS, "team_by_season": TEAM_STATS, "biggest_results": ("wins", "losses", "goals"),
     "player_by_season": PLAYER_STATS, "rate_ranking": (*(f"{c}_per90" for c in db.PER90), *db.RATIOS), "big_games": PLAYER_STATS, "favourite_opponents": PLAYER_STATS,
-}
+    **{name: d.stats for name, d in library.DEFINITIONS.items() if d.stats},
+})
 # The blanks a query can't do without. If one is empty, the question gets a Computed Answer.
 NEEDED = {
-    "team_ranking": ("stat",), "team_by_season": ("team",), "biggest_results": ("stat",), "team_streak": ("team", "stat"), "team_comparison": ("team", "opponent"),
+    "team_ranking": ("stat",), "team_by_season": ("team",), "biggest_results": ("stat",), "team_comparison": ("team", "opponent"),
     "player_by_season": ("player",), "rate_ranking": ("stat", "competition"), "big_games": ("player", "at_least"), "favourite_opponents": ("player",),
 }
 BY_SEASON = ("team_by_season", "player_by_season")
@@ -183,10 +177,7 @@ biggest_results: the biggest wins or defeats, or the matches with the most goals
 - limit: how many matches. If the question gives no number, use 5.
 - competition, season and venue.
 
-team_streak: one team's longest run of matches, such as "Leverkusen's longest unbeaten run in 2023/24". For the run a team is on now, or a run of another kind (such as games without a win), the query is "none".
-- team: the team's name exactly as written in the question.
-- stat: "wins" for a winning run, "unbeaten", "losses" for a losing run, "clean_sheets" for a run of clean sheets.
-- competition and season.
+{library.prompt("team_streak")}
 
 team_comparison: two teams' seasons side by side, such as "Compare Arsenal and Chelsea this season" or "Who has scored more goals, Arsenal or Chelsea?". Use it only if the question compares their seasons or a stat. For the matches between them, or if it isn't clear, as in "Arsenal vs Chelsea", use head_to_head.
 - team: the first team's name exactly as written in the question.
@@ -625,8 +616,8 @@ def player_label(player):
     return f'{player["name"]} ({player["club"]})'
 
 
-DEFAULT_STAT = {"player_recent_form": "goals_and_assists", "player_comparison": "goals_and_assists", "team_by_season": "wins", "player_by_season": "goals_and_assists", "big_games": "goals", "favourite_opponents": "goals"}
-DEFAULT_LIMIT = {"biggest_results": 5}
+DEFAULT_STAT = {"player_recent_form": "goals_and_assists", "player_comparison": "goals_and_assists", "team_by_season": "wins", "player_by_season": "goals_and_assists", "big_games": "goals", "favourite_opponents": "goals", **library.defaults("stat")}
+DEFAULT_LIMIT = {"biggest_results": 5, **library.defaults("limit")}
 TEAM_QUERIES = ("team_recent_form", "team_season_record", "head_to_head")
 
 
@@ -637,17 +628,11 @@ def kind_of(request, slot):
 AGAINST_A_GROUP = re.compile(r"\b(?:against|vs?|versus) (?:the )?(?:top|bottom|big) \w+", re.I)
 
 
-LEAST = r"\b(?:fewest|(?<!at )least|lowest|smallest|narrowest|shortest)\b"
-WORST = rf"{LEAST}|\b(?:worst|weakest|bottom)\b"
-AVERAGES = r"\b(?:per|a|each|every) (?:game|match)\b|\baverag|percent|%|\bratio\b|\bpoints?\b"
-# "Who was it against?" is about the match that was found.
-AGAINST = r"\b(?:against|versus|vs?)\b(?!\W*$)"
 # Words for something else than what each query finds, such as the fewest and not the most.
 NOT_ITS_QUESTION = {
     "team_ranking": rf"{WORST}|{AVERAGES}|goal difference",
     "team_by_season": rf"{WORST}|{AVERAGES}|{AGAINST}|goal difference",
     "biggest_results": rf"{LEAST}|{AGAINST}",
-    "team_streak": rf"{LEAST}|{AGAINST}|\b(?:current(?! season)|currently|right now|now|at the moment|still|ongoing|winless|without (?:a )?win(?:ning)?)\b",
     "team_comparison": rf"{AVERAGES}|goal difference",
     "player_by_season": rf"{WORST}|{AVERAGES}|{AGAINST}",
     "rate_ranking": rf"{WORST}|{AGAINST}|\b(?:at least|min|minimum)\b|\b(?:more than|over|under) \d|\b(?:defender|midfielder|striker|forward|winger|full-?back|goalkeeper|teenager)s?\b",
@@ -682,6 +667,8 @@ def another_way(conn, request, question):
         return False
     blanks = VERIFIED[request.query][1]
     if HAT_TRICK.search(question) and (request.query, request.at_least) != ("big_games", 3):
+        return True
+    if request.query in library.DEFINITIONS and not library.fits(request, question):
         return True
     if request.query == "rate_ranking" and request.season == "every":
         return True
@@ -732,13 +719,20 @@ def build_answer(conn, request, question=""):
     if request.query != "none" and "season" in VERIFIED[request.query][1]:
         note = fill_seasons(request, question, current)
     request._scope = scope(request, current)
-    result = run_query(conn, request)
+    if request.query in library.DEFINITIONS:
+        result = dict(("season", season_range(v, current)) if k == "seasons" else (k, v) for k, v in library.answer(conn, request, question).items())
+    else:
+        result = run_query(conn, request)
+        if "headline" in result:
+            result["summary"] = summary_text(request, result["proof"]) if result["proof"] else None
+            result["card"] = card(request, result, question)
     if "headline" in result:
+        text, drawn = result.pop("summary"), result.pop("card")
         result["answer_type"] = "verified"
         result["read_as"] = read_as(request)
         result["assumptions"] = verified_assumptions(request, question, result.get("season"))
-        result["summary"] = summary(request, result["proof"])
-        result["card"] = card(request, result, question)
+        result["summary"] = checked_summary(text, result["proof"])
+        result["card"] = drawn
         if note:
             result["coverage_note"] = " ".join(n for n in (result.get("coverage_note"), note) if n)
     elif note and "outside the data" in note:
@@ -815,9 +809,9 @@ def read_as(request):
     return f"{label}: {', '.join(parts)}"
 
 
-def summary(request, proof):
+def checked_summary(text, proof):
+    """The Summary, unless it has a number that isn't in the Proof."""
     rows = [{k: v for k, v in r.items() if k != "url"} for r in proof]
-    text = summary_text(request, rows) if rows else None
     return text if text and numbers_in(text) <= numbers_in(json.dumps(rows, ensure_ascii=False)) else None
 
 
@@ -851,8 +845,6 @@ def summary_text(request, rows):
         return f"Played in {names_list([r['season'] for r in rows if r['games'] != 'n/a'])}."
     if request.query == "biggest_results":
         return f"Top of the list: {first['home']} {first['score']} {first['away']} on {first['date']}."
-    if request.query == "team_streak":
-        return f"From {rows[-1]['date']} to {first['date']}."
     if request.query == "team_comparison":
         return " ".join(f"{name} won {r['won']} of {r['played']}." for name, r in {r["team"]: r for r in rows}.items())
     if request.query == "rate_ranking":
@@ -914,10 +906,6 @@ def with_season(conn, result, rows):
 def season_range(seasons, current):
     label = season_label(seasons[-1], current)
     return label if len(seasons) == 1 else f"{season_name(seasons[0])} to {label}"
-
-
-def nothing(request, current, text):
-    return {"message": f"{text}{request._scope}{' yet' if request._seasons == [current] else ''}."}
 
 
 def split(request, rows):
@@ -1053,27 +1041,6 @@ def player_comparison(conn, request):
     return result
 
 
-def team_match(r):
-    result = "Win" if r["goals_for"] > r["goals_against"] else "Loss" if r["goals_for"] < r["goals_against"] else "Draw"
-    if r["shootout_for"] is not None and r["shootout_against"] is not None:
-        won = "won" if r["shootout_for"] > r["shootout_against"] else "lost"
-        high, low = sorted((r["shootout_for"], r["shootout_against"]), reverse=True)
-        result = f"Draw ({won} {high}-{low} on penalties)"
-    return {
-        "date": r["kickoff"].date().isoformat(),
-        "competition": COMPETITIONS.get(r["competition"], r["competition"]),
-        "opponent": r["opponent"],
-        "venue": "Home" if r["at_home"] else "Away",
-        "score": f'{r["goals_for"]}-{r["goals_against"]}',
-        "result": result,
-        "url": match_url(r),
-    }
-
-
-def match_url(r):
-    return f'https://www.espn.com/soccer/match/_/gameId/{r["match_id"]}'
-
-
 def player_url(player_id):
     return f"https://www.espn.com/soccer/player/_/id/{player_id}"
 
@@ -1199,31 +1166,6 @@ def biggest_results(conn, request):
     shown = names_list(top) if len(top) < 4 else f"{len(top)} matches, such as {top[0]}"
     headline = f"{whose(team['name']) if team else 'The'} {what}{request._scope}: {shown}"
     return {"headline": headline, "proof": proof, "season": season_range(request._seasons, current)}
-
-
-RUNS = {
-    "wins": ("winning run", lambda r: r["goals_for"] > r["goals_against"]),
-    "unbeaten": ("unbeaten run", lambda r: r["goals_for"] >= r["goals_against"]),
-    "losses": ("losing run", lambda r: r["goals_for"] < r["goals_against"]),
-    "clean_sheets": ("run of clean sheets", lambda r: r["goals_against"] == 0),
-}
-
-
-def team_streak(conn, request):
-    team, current = request._named["team"], db.current_season(conn)
-    name, counts = RUNS[request.stat]
-    rows = db.recent_team_matches(conn, team["id"], None, request.only())
-    runs = [list(run) for kept, run in groupby(rows, key=counts) if kept]
-    if not runs:
-        return nothing(request, current, f"{team['name']} has no {name}" if rows else f"{team['name']} has no matches")
-    # The newest matches come first, so of runs as long as each other this is the latest.
-    run = max(runs, key=len)
-    going = run[0] is rows[0] and rows[0]["season"] == current
-    tied = sum(len(r) == len(run) for r in runs)
-    first, last = (f"{r['kickoff'].day} {r['kickoff']:%b %Y}" for r in (run[-1], run[0]))
-    headline = f"{whose(team['name'])} longest {name}{request._scope}: {plural(len(run), 'match')}, {f'from {first} to {last}' if len(run) > 1 else f'on {last}'}"
-    headline += (", and it is still going" if going else "") + (f" (the latest of {tied} runs this long)" if tied > 1 else "")
-    return {"headline": headline, "proof": [team_match(r) for r in run], "season": season_range(request._seasons, current)}
 
 
 def head_to_head(conn, request):
@@ -1473,13 +1415,9 @@ def favourite_opponents(conn, request):
 
 
 SEARCHES = {
-    "team_ranking": team_ranking, "team_by_season": team_by_season, "biggest_results": biggest_results, "team_streak": team_streak, "team_comparison": team_comparison,
+    "team_ranking": team_ranking, "team_by_season": team_by_season, "biggest_results": biggest_results, "team_comparison": team_comparison,
     "player_by_season": player_by_season, "rate_ranking": rate_ranking, "big_games": big_games, "favourite_opponents": favourite_opponents,
 }
-
-
-def plural(n, word):
-    return f"{n} {word}" if n == 1 else f"{n} {word}{'es' if word.endswith('ch') else 's'}"
 
 
 NUMBER_WORDS = {

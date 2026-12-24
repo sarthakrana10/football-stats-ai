@@ -206,6 +206,28 @@ def test_the_report_names_the_cases_answered_the_other_way(ai, monkeypatch, caps
     assert [(r["verified_correct_pct"], r["computed_correct_pct"]) for r in saved()] == [(100, 100)] * 2
 
 
+def test_a_streak_is_scored_by_every_match_in_it(ai, monkeypatch):
+    question = "Manchester City's longest unbeaten run this season"
+    pick = req("team_streak", team="Manchester City", stat="unbeaten")
+    monkeypatch.setattr(accuracy, "questions", lambda season: [AWAY_CASE, {"answer_type": "verified", "question": question, "names": {"team": "Manchester City"},
+                                                                 "reference": {"query": "team_streak", "team": "{team}", "stat": "unbeaten"}}])
+    for stat in ("unbeaten", "wins"):
+        ai.picks[question] = {**pick, "stat": stat}
+        accuracy.main(["--spend", "1"])
+    assert [(r["verified_correct_pct"], r["verified_wrong_pct"]) for r in saved()] == [(100, 0), (0, 100)]
+
+
+def test_a_streak_worked_out_another_way_needs_the_same_matches():
+    matches = [{"date": f"2026-11-0{day}", "opponent": "Ajax", "result": "Win"} for day in (3, 2, 1)]
+    request = {"query": "team_streak", "stat": "wins"}
+    want, given = {"request": request, "proof": [{**m, "url": "x"} for m in matches]}, {"answer_type": "computed", "headline": "3 matches"}
+    assert accuracy.is_correct(want, {**given, "proof": matches})
+    assert not accuracy.is_correct(want, {**given, "proof": matches[1:]})
+    verified = {"answer_type": "verified", "request": request, "headline": "3 matches", "proof": want["proof"]}
+    assert accuracy.is_correct({"rows": [{"date": m["date"]} for m in matches]}, verified)
+    assert not accuracy.is_correct({"rows": [{"date": m["date"]} for m in matches[1:]]}, verified)
+
+
 def verified_requests():
     return [c for c in questions(2026) if c["answer_type"] == "verified" and isinstance(c["reference"], dict)]
 

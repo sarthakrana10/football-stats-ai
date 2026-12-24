@@ -13,6 +13,7 @@ from app import ai_db, answer, db, names, rules
 from app.accuracy_set import questions
 from app.main import QUESTION_SECONDS, Ask, respond_picking
 from app.rules import season_name
+from app.verified import library
 
 PASSES = 3
 WORKERS = 4
@@ -105,6 +106,8 @@ def without_links(rows):
 
 def totals(request, proof):
     query, rows = request["query"], without_links(proof)
+    if query in library.DEFINITIONS:
+        return library.score(request, rows)
     if query in ("player_recent_form", "player_season_stat"):
         stat = request["stat"] or answer.DEFAULT_STAT.get(query, "goals")
         columns = [answer.DETAILED_STATS[stat][2]] if stat in answer.DETAILED_STATS else stat.split("_and_")

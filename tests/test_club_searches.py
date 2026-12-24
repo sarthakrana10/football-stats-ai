@@ -174,6 +174,7 @@ def test_the_longest_unbeaten_run_has_its_dates(ask):
     assert (card["number"], card["unit"], card["say"]) == (2, "games unbeaten", "PSV's longest unbeaten run this season: 2 matches.")
     assert card["line"] == "From 1 Nov 2026 to 5 Nov 2026."
     assert body["proof"][0]["url"].endswith("/gameId/85")
+    assert body["season"] == "2026/27" and not {"facts", "seasons"} & set(body)
 
 
 def test_a_run_that_has_not_ended_says_so(ask):

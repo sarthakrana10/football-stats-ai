@@ -282,20 +282,6 @@ def biggest_card(request, result, question):
     return made
 
 
-def streak_card(request, result, question):
-    say, when, note = re.match(r"(.*: \d+ match(?:es)?), ([^(]*?)(?: \((.*)\))?$", result["headline"]).groups()
-    n, name = len(result["proof"]), request._named["team"]["name"]
-    one, more = {"wins": ("win", "wins in a row"), "unbeaten": ("game unbeaten", "games unbeaten"), "losses": ("defeat", "defeats in a row"), "clean_sheets": ("clean sheet", "clean sheets in a row")}[request.stat]
-    made = {
-        "tab": f"{name}, longest run", "number": n, "unit": one if n == 1 else more, "say": say + ".",
-        "line": f"{when[0].upper()}{when[1:]}." + (f" It is {note}." if note else ""),
-        "chips": [f"{name} longest {'unbeaten' if request.stat != 'unbeaten' else 'winning'} run", f"{name} last 5 games"],
-    }
-    if n <= STRIP_GAMES:
-        made["strip"] = team_strip(result["proof"])
-    return made
-
-
 def team_comparison_card(request, result, question):
     totals = {r["team"]: r for r in result["proof"]}
     column, word, have = next(
@@ -319,7 +305,7 @@ CARDS = {
     "player_recent_form": player_card, "player_season_stat": player_card, "team_recent_form": team_form_card,
     "team_season_record": team_season_card, "top_players": top_card, "competition_table": table_card,
     "head_to_head": meetings_card, "player_comparison": comparison_card, "team_ranking": team_ranking_card, "team_by_season": by_season_card,
-    "biggest_results": biggest_card, "team_streak": streak_card, "team_comparison": team_comparison_card,
+    "biggest_results": biggest_card, "team_comparison": team_comparison_card,
     "player_by_season": by_season_card, "rate_ranking": rate_card, "big_games": big_games_card, "favourite_opponents": opponents_card,
 }
 
