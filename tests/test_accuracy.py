@@ -306,8 +306,9 @@ def test_the_new_searches_are_judged_by_their_own_numbers(request_, proof, right
     (req("team_recent_form", team="A", games=2), [{"date": "2026-12-12", "score": "3-3", "result": "Draw"}, {"date": "2026-12-08", "score": "1-1", "result": "Draw (won 4-3 on penalties)"}]),
     (req("head_to_head", team="A", opponent="B", games=2), [{"date": "2026-12-12", "score": "3-3", "result": "Draw"}, {"date": "2026-12-08", "score": "1-1", "result": "Draw (A won 4-3 on penalties)"}]),
     (req("team_streak", team="A", stat="wins"), [{"date": "2026-11-03", "opponent": "Ajax", "result": "Win"}, {"date": "2026-11-02", "opponent": "Ajax", "result": "Win"}]),
+    (req("favourite_opponents", player="A", stat="goals"), [{"rank": 1, "opponent": "Ajax", "games": 3, "goals": 6}, {"rank": 2, "opponent": "PSV", "games": 4, "goals": 5}]),
 ])
-def test_the_team_queries_are_scored_by_every_row(request_, proof):
+def test_queries_with_a_row_for_each_result_are_scored_by_every_row(request_, proof):
     linked = [{**r, "url": "x"} for r in proof]
     verified = {"answer_type": "verified", "headline": "x", "request": request_, "proof": linked}
     for want in ({"rows": proof}, {"request": request_, "proof": linked}):
