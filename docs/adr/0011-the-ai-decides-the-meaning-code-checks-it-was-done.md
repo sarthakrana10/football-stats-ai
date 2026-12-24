@@ -2,7 +2,7 @@
 
 Some Answers were right for a different question: a named club was ignored, or "how many matches" counted players. Nothing compared what was asked with what the query did, and some code checks guessed the meaning from lists of words and overruled the AI when it was right. So the AI decides what a question means, and code checks that the Answer did it.
 
-This narrows ADR 0004. Its code checks may test facts: a picked player or team, a competition from a fixed list, "league", a season written out, home or away, and whether a query counts each match once. They may not work out meaning from lists of words. Word lists stay only for fixed names, such as "prem". ADR 0002's rule stays as it is: code produces every number.
+This narrows ADR 0004. Its code checks may test facts: a picked player or team, a competition from a fixed list, "league", a season written out, home or away, and whether a query counts each match once. They may not work out meaning from lists of words. Word lists stay only for fixed names, such as "prem". "Against" is also a checked condition, and a written range, such as "since 2019/20", is a season fact. Words such as "outside" may only make code step back: it fills no blank from them, and it turns down an Answer that counts the competition named right after them. They never decide what the Answer is. ADR 0002's rule stays as it is: code produces every number.
 
 ## Considered Options
 

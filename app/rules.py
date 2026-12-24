@@ -18,8 +18,8 @@ EVERYDAY = re.compile(rf"\b(?:(?:best|worst|most|least) )?({'|'.join(GLOSSARY)})
 OWN_STAT = re.compile(r"\b(?:by|using|based on|in terms of)\b(?! (?:season|league|competition|team|club)\b)", re.I)
 ALL_TIME = re.compile(r"\b(?:career|ever|history|all[- ]time)\b", re.I)
 MANY_SEASONS = re.compile(r"\b(?:seasons|(?:by|each|every|per) season|career|ever|history|all[- ]time)\b", re.I)
-SEASON = r"(?:(?:19|20)\d\d[/-](?:19|20)?\d\d|\d\d/\d\d)\b"
-WRITTEN_SEASON = re.compile(r"(?<![\d/-])(?:((?:19|20)\d\d)[/-](?:19|20)?|(\d\d)/)(\d\d)\b(?![/-]\d)")
+# "His last 10/11 games" counts games.
+WRITTEN_SEASON = re.compile(r"(?<![\d/-])(?!\d\d/\d\d (?:games?|match(?:es)?)\b)(?:((?:19|20)\d\d)[/-](?:19|20)?|(\d\d)/)(\d\d)\b(?![/-]\d)")
 MONTHS = "january|february|april|june|july|august|september|october|november|december"
 # "On 10/11" and "on Saturday 10/11" are dates.
 ON_A_DATE = re.compile(r"\bon (?:the |\w+day,? )?\d\d/(?:0\d|1[0-2])\b(?!/)", re.I)
@@ -33,7 +33,8 @@ BARE_YEAR = re.compile(
     r"|\b((?:19|20)\d\d)(?= season)|(?<![/-])\b(20\d\d)(?=\W*$)", re.I)
 # Words that ask for a season the data has, next to one it may not have.
 HELD_SEASON = re.compile(r"\b(?:(?:this|last|previous|current) (?:season|year|term|campaign)|season before last|(?:two|2) seasons ago|(?:last|past) \w+ seasons|(?:and|or|vs?|versus|than|to|until|with) now)\b", re.I)
-SEASON_RANGE = re.compile(rf"\b(?:since|from|between|before|after|until) (?:the |start of |beginning of |seasons? )*{SEASON}|{SEASON} (?:up )?(?:to|through|until|-|–) ", re.I)
+# In the text season_text gives, where "#" is a season.
+SEASON_RANGE = re.compile(r"\b(?:since|from|between|before|after|until|starting(?: in)?) (?:the |start of |beginning of |seasons? )*#|# (?:up )?(?:to|through|until|-|–) |# seasons? (?:onwards?|to date)\b", re.I)
 
 # What SEASON_RANGE misses: ranges in words or bare years, several seasons but not all five, months and dates.
 PART_OF_SEASONS = re.compile(
@@ -54,11 +55,15 @@ DECIDED_ON_PENALTIES = re.compile(
     r"|\b(?:need(?:ed|s)?|extra[- ]time (?:and|or)) (?:penalties|pens)\b", re.I)
 
 
-# "Given away" and "5 points away from Arsenal" are not about where a match was, and "home country" isn't either.
-NOT_AWAY = re.compile(r"\b(?:giv(?:e|es|en|ing)|gave|throw(?:s|n|ing)?|threw) away\b|\baway from\b", re.I)
+# "Given away", "5 points away from Arsenal" and "how many goals away is he from 10" are not about where a match was, and "home country" isn't either.
+NOT_AWAY = re.compile(r"\b(?:giv(?:e|es|en|ing)|gave|throw(?:s|n|ing)?|threw) away\b|\baway (?:from|(?:is|are|was|were)\b.+? from)\b", re.I)
 HOME = re.compile(r"\bhome\b(?![- ](?:town|country|nation|grown)s?\b)", re.I)
-# What a question leaves out, such as "outside the Premier League". Code can't tell what, so it fills no blank from it.
-LEAVES_OUT = re.compile(r"\b(?:except|excluding|exclude|without|outside|not|non|other than|apart from|besides|ignoring|minus)\b|n['’]t\b", re.I)
+# Words by which a question leaves something out. Code can't always tell what, so it fills no blank from such a question.
+OUTSIDE = "except|excluding|exclude|without|outside|other than|apart from|besides|ignoring|minus|not (?:counting|including)"
+LEAVES_OUT = re.compile(rf"\b(?:{OUTSIDE}|not|non|away from(?! home))\b|n['’]t\b", re.I)
+# The text before a competition that is left out, with the ones named before it as commas: "outside the ,,, and ".
+JUST_OUTSIDE = re.compile(rf"\b(?:{OUTSIDE})(?: (?:for|in|the))* (?:,+ (?:and|or) (?:the )?)*$", re.I)
+ALL_COMPETITIONS = re.compile(r"\b(?:all|every) (?:the )?comp(?:etition)?s?\b", re.I)
 
 
 def venue(question):
@@ -104,7 +109,7 @@ def limited_stats(sql):
     return [c for c in COVERAGE if re.search(rf"\b{c}\b", sql, re.I)]
 
 
-def first_season(sql):
+def first_covered(sql):
     return max((COVERAGE[c] for c in limited_stats(sql)), default=0)
 
 
@@ -140,7 +145,7 @@ def seasons_not_held(question, covered, read=(), bare=False):
     named = written or bare and bare_years(text) or set(read)
     if read and re.search(r"\bbefore (?:the )?#", text, re.I):
         named = set(read)  # "The season before 2022/23" names a season it doesn't ask for.
-    if not named or named & set(covered) or names_a_held_season(question, text, covered) or reaches_the_data(text, named, covered, read):
+    if not named or named & set(covered) or names_a_held_season(question, text, covered) or reaches_the_data(text, named, covered, () if set(read) & set(covered) else read):
         return set()
     return named
 
@@ -154,7 +159,7 @@ def reaches_the_data(text, named, covered, read=()):
     if min(named) > covered[-1]:
         return bool(re.search(rf"\b(?:before|until|till|up to) {start}", text, re.I))
     # "From 2007/08" can also mean that one season, so the AI's reading of it wins.
-    opens = rf"\b(?:after|between{'' if read else '|from'}) {start}|# ?(?:to|through|until|till|onwards?|-|–)(?!\w)"
+    opens = rf"\b(?:after|between{'' if read else '|from|starting(?: in)?'}) {start}|# ?(?:to|through|until|till|onwards?|-|–)(?!\w)|# seasons? (?:onwards?|to date)\b"
     return bool(re.search(r"\bsince\b", text, re.I) or len(named) == 1 and re.search(opens, text, re.I))
 
 
@@ -167,8 +172,9 @@ def since_before_the_data(question, covered):
 
 def asked_seasons(question, current):
     """The seasons a question names: none if it names none, or None if it covers several that it doesn't list."""
-    asked = season_text(question)[1] | {meant_season(w, current) for w in SEASON_WORDS.findall(question)}
-    if SEASON_RANGE.search(question):
+    text, written = season_text(question)
+    asked = written | {meant_season(w, current) for w in SEASON_WORDS.findall(question)}
+    if SEASON_RANGE.search(text):
         return None
     if not asked and re.search(r"\b(?:seasons?|career|ever|history|all[- ]time|since|last|first|20\d\d)\b", question, re.I):
         return None
@@ -177,7 +183,7 @@ def asked_seasons(question, current):
 
 def part_of_seasons(question):
     """Whether a question is about a range of seasons, a month or a date, which no season blank can hold."""
-    return bool(SEASON_RANGE.search(question) or ON_A_DATE.search(question) or PART_OF_SEASONS.search(question))
+    return bool(SEASON_RANGE.search(season_text(question)[0]) or ON_A_DATE.search(question) or PART_OF_SEASONS.search(question))
 
 
 def names_one_season(question):

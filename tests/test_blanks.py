@@ -675,9 +675,22 @@ def test_only_the_seasons_the_app_has_are_answered_with_a_note(ask_sql, question
     assert (body["headline"], body["coverage_note"]) == ("3 goals in 2025/26", "The data covers 2022/23 to 2026/27 only.")
 
 
-@pytest.mark.parametrize("question", ["Ann Bee goals from 2019/20 to 2025/26", "Ann Bee goals from 2019/20 onwards", "Ann Bee goals between 2019/20 and now", "Ann Bee goals until 2030/31", "Ann Bee goals after 2019/20"])
+@pytest.mark.parametrize("question", ["Ann Bee goals from 2019/20 to 2025/26", "Ann Bee goals from 2019/20 onwards", "Ann Bee goals between 2019/20 and now", "Ann Bee goals until 2030/31", "Ann Bee goals after 2019/20",
+                                      "Ann Bee goals 2021/22 season to date"])
 def test_a_range_that_reaches_the_data_is_still_answered(ask_sql, question):
     assert ask_sql(question, (None, HERS.format("")))["headline"] == "11 goals"
+
+
+@pytest.mark.parametrize("question", ["Ann Bee goals from the 2019/20 season onwards", "Ann Bee goals from the 2019/20 season", "Ann Bee goals starting in 2019/20"])
+@pytest.mark.parametrize("seasons", [list(range(2019, 2027)), list(range(2022, 2027)), "every"])
+def test_a_range_is_answered_when_the_ai_lists_a_season_the_app_has(ask_sql, question, seasons):
+    body = ask_sql(question, (seasons, HERS.format("")))
+    assert (body["headline"], body["coverage_note"]) == ("11 goals", "The data covers 2022/23 to 2026/27 only.")
+
+
+def test_a_number_of_games_is_not_a_season(ask):
+    assert "11 goals in his last 7 games" in ask(q("player_recent_form", player="Ann Bee", stat="goals", games=11), "Ann Bee goals in his last 10/11 games")["headline"]
+    assert "3 goals in 2025/26" in ask(GOALS, "Ann Bee goals in 2025/26 games")["headline"]
 
 
 def test_a_verified_query_never_gets_a_season_the_app_does_not_have(ask):

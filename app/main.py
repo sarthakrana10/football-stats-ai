@@ -152,14 +152,14 @@ class RecordingAI:
         return response
 
 
-def answer_status(request, answer):
+def answer_status(request, answer, no_data=False):
     if "headline" in answer:
         return "answered"
-    if "candidates" in answer or answer["message"].startswith(NOBODY):
+    if no_data or "candidates" in answer or answer["message"].startswith(NOBODY):
         return "no data"
     if answer["message"] == COULDNT_VERIFY:
         return "couldn't verify"
-    return "declined" if request and request.query == "none" and "My data covers" not in answer["message"] else "no data"
+    return "declined" if request and request.query == "none" else "no data"
 
 
 def ms_since(started):
@@ -276,7 +276,7 @@ def ask(body: Ask, http: Request, arrived_at=Depends(arrived), conn=Depends(get_
     except Exception as e:
         log_question(conn, body, ai, started, "errored", state, state["step"] or ai.step, error=repr(e))
         raise
-    status = answer_status(state["request"], answer)
+    status = answer_status(state["request"], answer, answer.pop("no_data", False))
     step = ai.step if status == "couldn't verify" else None
     answer["question_id"] = log_question(conn, body, ai, started, status, state, step, answer)
     return answer
@@ -525,9 +525,11 @@ def answer_question(body, conn, ai, state, run_sql):
         request = state["request"] = request.model_copy(update={"query": "none", "rephrasings": None})
     elif request.query != "none":
         given = settle(conn, request, read, question)
-        if not given and (unused := left_out(request, read, question)):
-            state["rejected"].append({"check": "everything used", "reason": f"Not used: {', '.join(unused)}", "query": request.query})
-            request = state["request"] = request.model_copy(update={"query": "none", "rephrasings": None})
+        if not given:
+            given = build_answer(conn, request, question)
+            if unused := left_out(request, read, question, given.get("proof", [])):
+                state["rejected"].append({"check": "everything used", "reason": f"Not used: {', '.join(unused)}", "query": request.query})
+                request = state["request"] = request.model_copy(update={"query": "none", "rephrasings": None})
     if request.query == "none" and len(request.rephrasings or []) < 2:
         state["step"] = "compute"
         answer = computed_answer(conn, question, ai, lambda sql: state["sql"].append(sql) or timed(sql), timed, read, state["rejected"])

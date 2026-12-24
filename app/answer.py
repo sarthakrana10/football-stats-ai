@@ -195,7 +195,7 @@ def not_held(conn, question, read=(), bare=False):
     current = db.current_season(conn)
     covered = range(current - 4, current + 1)
     seasons = rules.seasons_not_held(question, covered, read, bare)
-    return {"message": f"I don't have {season_names(seasons)}. My data covers {season_name(covered[0])} to {season_name(current)}."} if seasons else None
+    return {"message": f"I don't have {season_names(seasons)}. My data covers {season_name(covered[0])} to {season_name(current)}.", "no_data": True} if seasons else None
 
 
 def absent(conn, players, teams, current):
@@ -242,13 +242,13 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
                 (problem, note), check = sql_checks.check_query(reply.sql, raw, question, probe), "query"
             # A query for the wrong seasons or names often finds nothing, so all are told.
             told = [("season", sql_checks.season_problem(reply.sql, seasons, question, meant, named, current, covered)),
-                    ("everything used", " ".join(sql_checks.left_out(reply.sql, raw, read, rules.venue(question)))), (check, problem)]
+                    ("everything used", " ".join(sql_checks.unused(reply.sql, raw, read, question))), (check, problem)]
             check, problem = (" and ".join(c for c, p in told if p), " ".join(p for _, p in told if p))
             if not problem and word and not sql_checks.reads_stat(reply.sql, word[1]):
                 check, problem = "everyday word", f'"{word[0]}" means {word[1]}. Answer with {word[1]}.'
             if not problem:
                 rows = [{k: quoted(v) if k == "season" or v is None else COMPETITIONS.get(v, v) if k == "competition" else v for k, v in r.items()} for r in rows]
-                usable = {s for s in covered if s >= rules.first_season(reply.sql) or s in seasons}
+                usable = {s for s in covered if s >= rules.first_covered(reply.sql) or s in seasons}
                 wrong = lambda: headline_fault(reply, raw, rows, question, seasons, usable, current)
                 season = one_season(reply.sql, seasons)
                 reply.headline = tidy_headline(reply.headline, season, current)
@@ -263,7 +263,8 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
                 result["card"] = computed_card(reply.headline, headline, rows)
                 first = max(covered[0], sql_checks.first_season(reply.sql))
                 seen = sql_checks.seasons_read(reply.sql, covered)
-                counted = {s for s in seen or seasons if s >= first}
+                taken = seen and sql_checks.seasons_by_date(reply.sql, probe)
+                counted = {s for s in (seen if taken is None else taken) or seasons if s >= first}
                 if counted and (line := seasons_line(headline, counted, covered)):
                     result["card"]["line"] = line
                 if note:
@@ -371,7 +372,7 @@ def check_computed(reply, rows, seasons, covered):
     """What is wrong with the query. headline_fault holds the checks on the headline, which keep the rows."""
     if any(s not in covered for s in seasons):
         return f"The data covers the seasons {covered[0]} to {covered[-1]} only. Use a season in that range."
-    first = rules.first_season(reply.sql)
+    first = rules.first_covered(reply.sql)
     if seasons and max(seasons) < first:
         limited = ", ".join(rules.limited_stats(reply.sql))
         return f"These columns have no values before season {first}: {limited}. If the question asks for them, answer for season {first} instead. If not, leave them out."
@@ -579,21 +580,38 @@ def fill_left_out(request, read, question):
     return request.model_copy(update=filled)
 
 
-def left_out(request, read, question):
-    """What the question names that a Verified query doesn't use."""
+def left_out(request, read, question, rows):
+    """What the question names that a Verified query doesn't use. "rows" is its Proof."""
     used = {row["id"] for row in request._named.values()}
-    found = [row["name"] for rows in read.named.values() for row in rows.values() if row["id"] not in used]
+    # A ranking that isn't limited to a player, or to a team, is about them all.
+    ranked = "players" if any("player" in r for r in rows) else "teams" if any("team" in r for r in rows) else None
+    if ranked and not (ranked == "teams" and library.takes_a_player(request.query)) and all(kind_of(request, slot) != ranked for slot in request._named):
+        used |= {row["id"] for row in read.named[ranked].values() if not names.named_after("against", row, question)}
+    found = [row["name"] for _, row in read.unused(question, used)]
     only = read.only_competitions()
     counted = set(LEAGUES if request.competition == "league" else [request.competition] if request.competition else COMPETITIONS)
     table_of_none = "competition" in library.DEFINITIONS[request.query].needed and request.competition in (None, "league")  # The fan is asked for one.
-    if only and not table_of_none and not set(read.competitions.values()) <= counted <= only:
+    if read.excluded:
+        if counted != set(COMPETITIONS) - read.excluded:
+            found.append("a competition it leaves out")
+    elif only and not table_of_none and not set(read.competitions.values()) <= counted <= only:
         found.append(" and ".join([*read.competitions, *(["league"] if read.league else [])]))
     venue = rules.venue(question)
-    if venue and request.venue != venue and not (request.query == "head_to_head" and request.venue):
+    if venue and request.venue != (venue_of_team(request, question, venue) or request.venue or venue):
         found.append(venue)
     if library.takes_a_player(request.query) and re.search(r"\bagainst\b", question, re.I) and not (request.against or request.opponent or request.query == "favourite_opponents"):
         found.append("against")
     return found
+
+
+def venue_of_team(request, question, venue):
+    """Where the request's team has to play. In a match between two teams that is only clear if the question says it between them, as in "PSV home record against Ajax"."""
+    if request.query != "head_to_head" or len(request._named) < 2:
+        return venue
+    text = " ".join(names.word_list(question))
+    team, opponent = (" ".join(request._named[slot]["words"]) for slot in ("team", "opponent"))
+    between = lambda first, second: re.search(rf"(?<!against )(?<!\bv )(?<!\bvs )\b{first}\b.*\b{venue}\b.*\b{second}\b", text)
+    return venue if between(team, opponent) else {"home": "away", "away": "home"}[venue] if between(opponent, team) else None
 
 
 def another_way(conn, request, question):

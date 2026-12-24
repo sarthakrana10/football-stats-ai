@@ -7,6 +7,7 @@ from tests.stand_in import StandInAI
 from tests.test_blanks import AJAX, GOALS, HERS, MEETINGS, PAIR, RECORD, TOP, ask, ask_sql, computed, play, q  # noqa: F401
 
 ALL_FIVE, THIS_ONE = "What about all five seasons?", "What about this season?"
+LAST = "select sum(goals) as goals from (select goals from player_matches_ai where player = 'Ann Bee' and started order by match_date desc fetch first {} rows only) m"
 SWITCHES = {ALL_FIVE, THIS_ONE}
 
 
@@ -84,6 +85,9 @@ def test_all_five_seasons_of_two_teams_are_not_their_last_five_meetings(press, a
     ("Ann Bee goals in 2024/25 and 2025/26", [2024, 2025], HERS.format(" and season in (2024, 2025)"), "Ann Bee has {1.goals} goals", "In 2024/25 and 2025/26."),
     ("Which season did Ann Bee score most in?", "every", "select season, sum(goals) as goals from player_matches_ai where player = 'Ann Bee' group by season order by goals desc fetch first 1 rows with ties",
      "Ann Bee scored most in {1.season} and {2.season}, with {1.goals} goals", "In the last five seasons."),
+    ("Ann Bee goals in the last 3 games she started", None, LAST.format(3), "{1.goals} goals", "In 2026/27."),
+    ("Ann Bee goals in the last 5 games she started", None, LAST.format(5), "{1.goals} goals", "In 2025/26 and 2026/27."),
+    ("Ann Bee goals this season", None, "select sum(goals) as goals from player_matches_ai where player = 'Ann Bee' and (competition, season) = ('eng.1', 2026)", "{1.goals} goals", None),
 ])
 def test_a_computed_card_names_its_seasons(ask_sql, question, seasons, sql, headline, line):  # noqa: F811
     card = ask_sql(question, (seasons, sql), headline=headline)["card"]
