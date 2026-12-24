@@ -341,6 +341,26 @@ def test_a_team_record_is_scored_by_its_total_and_the_columns_an_answer_shows():
     assert accuracy.is_correct(want, computed([{"team": "A", "won": 7, "lost": 1}])) and not accuracy.is_correct(want, computed([{"team": "A", "won": 7, "lost": 2}]))
 
 
+@pytest.mark.parametrize("request_, proof, right, wrong", [
+    (req("player_recent_form", player="A", stat="xg", games=2), [{"score": "1-0", "expected goals": 0.5}, {"score": "2-0", "expected goals": "n/a"}, {"score": "2-0", "expected goals": 1.25}], {"xg": 1.75}, {"xg": 1.25}),
+    (req("player_recent_form", player="A", games=2), [{"goals": 2, "assists": 0}, {"goals": 1, "assists": 1}], {"goals": 3, "assists": 1}, {"goals": 3, "assists": 0}),
+    (req("player_season_stat", player="A", stat="assists"), [{"assists": 2}, {"assists": 1}], {"assists": 3}, {"assists": 2}),
+    (req("player_season_stat", player="A", stat="shots_on_target"), [{"shots on target": 2}, {"shots on target": 1}], {"shots_on_target": 3}, {"shots_on_target": 2}),
+])
+def test_a_players_games_are_scored_by_their_total(request_, proof, right, wrong):
+    given = {"answer_type": "verified", "headline": "x", "request": request_, "proof": [{**r, "url": "x"} for r in proof]}
+    assert accuracy.is_correct({"rows": [right]}, given)
+    assert not accuracy.is_correct({"rows": [wrong]}, given)
+
+
+def test_a_player_comparison_is_scored_by_each_players_total():
+    row = lambda player, competition, goals: {"player": player, "competition": competition, "goals": goals, "url": "x"}
+    given = {"answer_type": "verified", "headline": "x", "request": req("player_comparison", player="A", opponent="B", stat="goals"),
+             "proof": [row("A", "Serie A", 3), row("A", "Champions League", 2), row("A", "All competitions", 5), row("B", "Serie A", 4)]}
+    assert accuracy.is_correct({"rows": [{"player": "A", "goals": 5}, {"player": "B", "goals": 4}]}, given)
+    assert not accuracy.is_correct({"rows": [{"player": "A", "goals": 3}, {"player": "B", "goals": 4}]}, given)
+
+
 def test_a_rate_ranking_is_judged_by_the_player_and_the_rate():
     given = {"answer_type": "verified", "headline": "Best goals per 90: A with 0.8", "request": req("rate_ranking", stat="goals_per90", competition="eng.1"),
              "proof": [{"rank": 1, "player": "A", "goals": 4, "minutes": 450, "goals per 90": 0.8}, {"rank": 2, "player": "B", "goals": 3, "minutes": 450, "goals per 90": 0.6}]}

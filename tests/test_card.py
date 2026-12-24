@@ -119,6 +119,45 @@ def test_a_missing_value_is_never_shown_as_a_code(ask, conn):
     assert "n/a" not in json.dumps(recent)
 
 
+def test_fewer_games_than_asked_for_is_said_in_the_headline_and_the_card(ask):
+    body = ask(q("player_recent_form", player="Ann Bee", stat="goals", games=5))
+    assert body["headline"] == "Ann Bee (PSV): 3 goals in his last 3 games (only 3 in the last five seasons)"
+    card = body["card"]
+    assert (card["tab"], card["say"], card["line"]) == ("Bee goals, last 3", "Ann Bee has 3 goals in his last 3 games.", "Only 3 in the last five seasons.")
+
+
+def test_a_stat_known_for_only_some_games_says_how_many(ask, conn):
+    db.save_detailed(conn, "81", {"x1": {"totalShots": 1}})
+    recent = ask(q("player_recent_form", player="Ann Bee", stat="shots", games=3))
+    assert recent["headline"] == "Ann Bee (PSV): 1 shots from 1 of his last 3 games"
+    assert recent["summary"] == "Most shots in a game: 1, against Ajax (H) on 2026-11-01."
+    assert (recent["card"]["number"], recent["card"]["unit"], recent["card"]["say"]) == (1, "shot", "Ann Bee has 1 shot from 1 of his last 3 games.")
+    season = ask(q("player_season_stat", player="Ann Bee", stat="shots"))
+    assert season["headline"] == "Ann Bee (PSV): 1 shots from 1 of 3 games this season (1 Premier League, n/a La Liga)"
+    assert (season["card"]["say"], season["card"]["line"]) == ("Ann Bee has 1 shot from 1 of 3 games this season.", "In 3 games. 1 in the Premier League, not available in La Liga.")
+
+
+def test_recent_games_without_the_stat_show_no_number(ask):
+    body = ask(q("player_recent_form", player="Ann Bee", stat="xg", games=5))
+    assert body["headline"] == "Ann Bee (PSV): xG is n/a for his last 3 games (only 3 in the last five seasons)"
+    assert body["summary"] is None
+    card = body["card"]
+    assert (card["say"], card["line"]) == ("Ann Bee's xG isn't available for his last 3 games.", "Only 3 in the last five seasons.")
+    assert "number" not in card and "strip" not in card
+
+
+def test_a_player_comparison_over_every_season_adds_up_each_player(ask, conn):
+    play(conn, 4, 1, PSV, AJAX, (5, 0), [("x1", "Ann Bee", PSV, 5, 0), ("x2", "Cy Dee", AJAX, 0, 0)], season=2025)
+    pair = ask(q("player_comparison", player="Ann Bee", opponent="Cy Dee", stat="goals_and_assists", season="every"))
+    assert pair["headline"] == "Ann Bee (PSV): 8 goals and 1 assist; Cy Dee (Ajax): 1 goal and 2 assists in the last five seasons"
+    assert pair["summary"] == "Ann Bee has more goals; Cy Dee has more assists."
+    assert [(r["player"], r["season"], r["goals"], r["assists"]) for r in pair["proof"]] == [
+        ("Ann Bee", "2025/26", 5, 0), ("Ann Bee", "2026/27", 3, 1), ("Ann Bee", "All seasons", 8, 1),
+        ("Cy Dee", "2025/26", 0, 0), ("Cy Dee", "2026/27", 1, 2), ("Cy Dee", "All seasons", 1, 2),
+    ]
+    assert (pair["card"]["say"], pair["card"]["versus"]) == ("Ann Bee has more goals and assists in the last five seasons.", [{"name": "Ann Bee", "value": 9}, {"name": "Cy Dee", "value": 3}])
+
+
 def test_an_empty_table_says_it_is_not_available(ask, conn):
     db.save_standings(conn, "esp.1", {"season": 2026, "groups": []})
     assert ask(q("competition_table", competition="esp.1"))["message"] == "No table for La Liga has been loaded yet."
