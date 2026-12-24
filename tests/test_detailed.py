@@ -50,13 +50,13 @@ def ask(conn):
 def test_xg_over_recent_games_says_how_many_games_it_covers(ask):
     body = ask("Haaland xG last 5")
     assert body["headline"] == "Erling Haaland (Manchester City): 4.39 xG from 4 of his last 5 games"
-    assert [r["expected goals"] for r in body["proof"]] == [1.98, 0.79, 0.62, "n/a", 1.0]
+    assert [r["xG"] for r in body["proof"]] == [1.98, 0.79, 0.62, "n/a", 1.0]
 
 
 def test_a_game_with_no_xg_is_na_and_not_zero_in_every_total(ask):
     body = ask("Haaland xA last 5")
     assert body["headline"] == "Erling Haaland (Manchester City): 0.12 xA from 4 of his last 5 games"
-    assert [r["expected assists"] for r in body["proof"]][3] == "n/a"
+    assert [r["xA"] for r in body["proof"]][3] == "n/a"
 
 
 def test_stat_the_source_gives_for_every_game_has_no_coverage_note(ask):
@@ -73,13 +73,13 @@ def test_a_real_zero_is_shown_as_zero(ask):
 def test_player_without_detailed_stats_is_na_throughout(ask):
     body = ask("Foden xG last 3")
     assert body["headline"] == "Phil Foden (Manchester City): xG is n/a for his last 3 games"
-    assert {r["expected goals"] for r in body["proof"]} == {"n/a"}
+    assert {r["xG"] for r in body["proof"]} == {"n/a"}
 
 
 def test_season_xg_says_how_many_games_it_covers(ask):
     body = ask("Haaland xG season")
     assert body["headline"] == "Erling Haaland (Manchester City): 4.39 xG from 4 of 5 games this season"
-    assert [r["expected goals"] for r in body["proof"]] == [1.98, 0.79, 0.62, "n/a", 1.0]
+    assert [r["xG"] for r in body["proof"]] == [1.98, 0.79, 0.62, "n/a", 1.0]
 
 
 def test_season_minutes_cover_every_game(ask):
@@ -91,7 +91,7 @@ def test_season_stat_with_no_detailed_stats_is_na(ask):
 
 
 def test_summary_quotes_the_best_known_row(ask):
-    assert ask("Haaland xG last 5")["summary"] == "Most expected goals in a game: 1.98, against Chelsea (H) on 2026-12-12."
+    assert ask("Haaland xG last 5")["summary"] == "Most xG in a game: 1.98, against Chelsea (H) on 2026-12-12."
 
 
 def test_recent_games_reaching_before_detailed_stats_get_a_coverage_note(ask, conn):

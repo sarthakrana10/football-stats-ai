@@ -344,7 +344,7 @@ def test_a_team_record_is_scored_by_its_total_and_the_columns_an_answer_shows():
 
 
 @pytest.mark.parametrize("request_, proof, right, wrong", [
-    (req("player_recent_form", player="A", stat="xg", games=2), [{"score": "1-0", "expected goals": 0.5}, {"score": "2-0", "expected goals": "n/a"}, {"score": "2-0", "expected goals": 1.25}], {"xg": 1.75}, {"xg": 1.25}),
+    (req("player_recent_form", player="A", stat="xg", games=2), [{"score": "1-0", "xG": 0.5}, {"score": "2-0", "xG": "n/a"}, {"score": "2-0", "xG": 1.25}], {"xg": 1.75}, {"xg": 1.25}),
     (req("player_recent_form", player="A", games=2), [{"goals": 2, "assists": 0}, {"goals": 1, "assists": 1}], {"goals": 3, "assists": 1}, {"goals": 3, "assists": 0}),
     (req("player_season_stat", player="A", stat="assists"), [{"assists": 2}, {"assists": 1}], {"assists": 3}, {"assists": 2}),
     (req("player_season_stat", player="A", stat="shots_on_target"), [{"shots on target": 2}, {"shots on target": 1}], {"shots_on_target": 3}, {"shots_on_target": 2}),

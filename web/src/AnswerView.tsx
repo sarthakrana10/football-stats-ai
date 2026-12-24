@@ -66,13 +66,19 @@ function WhoWasMeant({ groups, onPick }: { groups: Group[]; onPick: (picks: (Opt
   )
 }
 
+function heading(column: string) {
+  // The AI names a Computed Answer's columns, so "xg" and "expected_goals" both occur.
+  const text = column.replaceAll('_', ' ').replace(/\b(?:x|expected )([ga])(?:oals|ssists)?\b/gi, (_, stat) => `x${stat.toUpperCase()}`)
+  return /^x[GA]\b/.test(text) ? text : text[0].toUpperCase() + text.slice(1)
+}
+
 function Numbers({ rows }: { rows: Row[] }) {
   const columns = Object.keys(rows[0]).filter((key) => key !== 'url')
   const linked = columns.find((key) => typeof rows[0][key] === 'string')
   return (
     <div className="numbers" role="region" aria-label="The numbers" tabIndex={0}>
       <table>
-        <thead><tr>{columns.map((key) => <th key={key}>{(key[0].toUpperCase() + key.slice(1)).replaceAll('_', ' ')}</th>)}</tr></thead>
+        <thead><tr>{columns.map((key) => <th key={key}>{heading(key)}</th>)}</tr></thead>
         <tbody>
           {rows.map((row, i) => (
             <tr key={i}>

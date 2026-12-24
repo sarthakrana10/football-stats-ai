@@ -33,11 +33,6 @@ def add_up(stat, *parts):
     return {s: number(sum(map(sum, values))) if any(values) or s in STAT_KEYS else None for s, values in known.items()}
 
 
-def player_column(stat):
-    """What the Proof calls a stat."""
-    return {"xg": "expected goals", "xa": "expected assists"}.get(stat, stat_name(stat))
-
-
 def games_proof(request, rows, stat):
     """One row for each game, with its season when every season counts."""
     def shown(value):
@@ -49,13 +44,13 @@ def games_proof(request, rows, stat):
         "competition": COMPETITIONS.get(r["competition"], r["competition"]),
         "opponent": r["opponent"] + (" (H)" if r["at_home"] else " (A)"),
         "score": f'{r["goals_for"]}-{r["goals_against"]}',
-        **{player_column(s): shown(game_value(r, s)) for s in each_stat(stat)},
+        **{stat_name(s): shown(game_value(r, s)) for s in each_stat(stat)},
         "url": match_url(r),
     } for r in rows]
 
 
 def player_strip(proof, stat):
-    values = [r["goals"] + r["assists"] if stat == "goals_and_assists" else r[player_column(stat)] for r in proof]
+    values = [r["goals"] + r["assists"] if stat == "goals_and_assists" else r[stat_name(stat)] for r in proof]
     return [
         {"value": "–" if v == "n/a" else v, "name": r["opponent"][:-4], "note": r["score"] + (", not available" if v == "n/a" else ""), "hit": v not in (0, "n/a")} for v, r in zip(values, proof)
     ][::-1]
@@ -98,7 +93,7 @@ def player_headline(request, facts, games):
 
 
 def player_summary(request, found):
-    column = player_column(each_stat(request.stat)[0])
+    column = stat_name(each_stat(request.stat)[0])
     known = [r for r in found["proof"] if r[column] != "n/a"]
     if not known:
         return None
@@ -128,7 +123,7 @@ def player_card(request, facts, games, line, last=""):
 
 
 def score_total(stat, rows):
-    return [{column.replace(" ", "_"): sum(r[column] for r in rows if r[column] != "n/a") for column in map(player_column, each_stat(stat))}]
+    return [{column.replace(" ", "_"): sum(r[column] for r in rows if r[column] != "n/a") for column in map(stat_name, each_stat(stat))}]
 
 
 def find_recent(conn, request):

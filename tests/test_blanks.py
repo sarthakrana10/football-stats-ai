@@ -177,7 +177,7 @@ def test_a_season_outside_the_data_gets_a_coverage_note(ask):
 def test_detailed_stats_before_they_start_are_not_available(ask):
     body = ask({**GOALS, "stat": "xg", "season": "last"}, "Ann Bee xG last season")
     assert body["headline"] == "Ann Bee (PSV): xG is n/a in 2025/26"
-    assert {r["expected goals"] for r in body["proof"]} == {"n/a"}
+    assert {r["xG"] for r in body["proof"]} == {"n/a"}
     assert body["card"]["say"] == "Ann Bee's xG isn't available in 2025/26."
     assert body["coverage_note"] == "The data has xG from 2026/27 on, so this has none for earlier seasons."
 
