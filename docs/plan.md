@@ -1,6 +1,6 @@
 # Build plan
 
-Each step ends with something that works in the browser and is checked by tests. Terms are defined in [CONTEXT.md](../CONTEXT.md); decisions are in [docs/adr](adr/).
+Each step ends with something that works in the browser and is checked by tests. Terms are defined in [GLOSSARY.md](../GLOSSARY.md); decisions are in [docs/adr](adr/).
 
 ## 1. One question, end to end
 
