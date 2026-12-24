@@ -174,6 +174,7 @@ def test_the_longest_unbeaten_run_has_its_dates(ask):
     assert (card["number"], card["unit"], card["say"]) == (2, "games unbeaten", "PSV's longest unbeaten run this season: 2 matches.")
     assert card["line"] == "From 1 Nov 2026 to 5 Nov 2026."
     assert body["proof"][0]["url"].endswith("/gameId/85")
+    assert body["season"] == "2026/27" and not {"facts", "seasons"} & set(body)
 
 
 def test_a_run_that_has_not_ended_says_so(ask):
@@ -262,3 +263,8 @@ def test_every_club_search_works_without_any_matches(ask, conn):
                              {"player_id": "x9", "player_name": "Gil Roe", "team_id": "804", "started": True, "stats": {}}])
     for request in (RUN, BIGGEST, q("team_by_season", stat="goals", competition="eng.1")):
         assert ask({**request, "team": "Genk"}, "Genk")["message"].startswith("Genk has no ")
+
+
+def test_a_comparison_ignores_a_stat_the_ai_gave(ask):
+    body = ask({**PAIR, "stat": "goals_conceded"}, "Who has conceded more goals, PSV or Ajax?")
+    assert body["card"]["say"] == "PSV and Ajax are level on goals conceded this season."
