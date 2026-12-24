@@ -288,17 +288,17 @@ def test_two_clubs_points_are_their_league_points_and_not_those_of_their_meeting
     assert body["read_as"] == "Team comparison: PSV, Ajax, points, the league, 2025/26"
 
 
-@pytest.mark.parametrize("blanks, question, points", [
-    ({}, "Who has more points, PSV or Ajax?", [5, 5]),
-    ({}, "Who has more pts, PSV or Ajax?", [5, 5]),
-    ({}, "Who has more points in the last five seasons, PSV or Ajax?", [11, 8]),
-    ({}, "Who has more points at home, PSV or Ajax?", [3, 1]),
-    ({}, "Who has more points away from home this season, PSV or Ajax?", [2, 4]),
-    ({}, "Who has more points in the Premier League, PSV or Ajax?", [4, 2]),
-    ({}, "Who has more points excluding the Champions League, PSV or Ajax?", [5, 5]),
+@pytest.mark.parametrize("question, points", [
+    ("Who has more points, PSV or Ajax?", [5, 5]),
+    ("Who has more pts, PSV or Ajax?", [5, 5]),
+    ("Who has more points in the last five seasons, PSV or Ajax?", [11, 8]),
+    ("Who has more points at home, PSV or Ajax?", [3, 1]),
+    ("Who has more points away from home this season, PSV or Ajax?", [2, 4]),
+    ("Who has more points in the Premier League, PSV or Ajax?", [4, 2]),
+    ("Who has more points excluding the Champions League, PSV or Ajax?", [5, 5]),
 ])
-def test_points_take_a_season_a_venue_and_a_league(ask, cup_win, blanks, question, points):
-    body = ask({**PAIR, "season": "every" if "five" in question else None, **blanks}, question)
+def test_points_take_a_season_a_venue_and_a_league(ask, cup_win, question, points):
+    body = ask({**PAIR, "season": "every" if "five" in question else None}, question)
     assert [v["value"] for v in body["card"]["versus"]] == points
     assert "before any points deductions" in body["headline"] and "before any points deductions" in body["card"]["say"]
     totals = {r["team"]: r["points"] for r in body["proof"]}
@@ -313,7 +313,7 @@ def test_a_shootout_gives_one_point_each(ask, conn):
 @pytest.mark.parametrize("stat", [None, "points"])
 @pytest.mark.parametrize("question", [
     "Who gets more points per game, PSV or Ajax?", "Who has the better points-per-game, PSV or Ajax?", "Who has more points in the Champions League, PSV or Ajax?",
-    "Who has more points in all competitions, PSV or Ajax?", "Who has more points in the games against each other, PSV or Ajax?", "Who dropped more points, PSV or Ajax?",
+    "Who has more points in all competitions, PSV or Ajax?", "Who has more points in the games against each other, PSV or Ajax?", "Points in PSV head to head with Ajax", "Who dropped more points, PSV or Ajax?",
     "Who had more points after 10 games, PSV or Ajax?", "Who has won more games at this point, PSV or Ajax?", "Who has more points after deductions, PSV or Ajax?",
 ])
 def test_other_points_get_a_computed_answer(ask, cup_win, stat, question):

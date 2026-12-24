@@ -613,7 +613,7 @@ TEAM_COMPARISON = Definition(
     every_season=False,
     needed=("team", "opponent"),
     without='Please name two teams, for example "Compare Arsenal and Chelsea this season".',
-    prompt="""two teams' seasons side by side, such as "Compare Arsenal and Chelsea this season" "Who has scored more goals, Arsenal or Chelsea?" or "Milan or Juventus, who got more points last season?". Use it only if the question compares their seasons or a stat. For the matches between them, or if it isn't clear, as in "Arsenal vs Chelsea", use head_to_head.
+    prompt="""two teams' seasons side by side, such as "Compare Arsenal and Chelsea this season", "Who has scored more goals, Arsenal or Chelsea?" or "Milan or Juventus, who got more points last season?". Use it only if the question compares their seasons or a stat. For the matches between them, or if it isn't clear, as in "Arsenal vs Chelsea", use head_to_head.
 - team: the first team's name exactly as written in the question.
 - opponent: the second team's name exactly as written in the question.
 - stat: "points" if the question asks for their points, over League matches only. Null for anything else, also for goals or wins. For points per game or points in the Champions League, the query is "none".

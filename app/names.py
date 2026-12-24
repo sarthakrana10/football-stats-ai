@@ -93,7 +93,7 @@ class Index:
         self.rows = [{**row, "kind": "players" if row["club"] else "teams", "words": word_list(row["name"])} for row in db.names(conn, everyone=True)]
         self.by_id = {(row["id"], row["name"]): row for row in self.rows}
         self.with_word, self.with_nickname_word, self.nicknames = {}, {}, {}
-        self.spellings = {i: [row["words"]] for i, row in enumerate(self.rows) if row["kind"] == "teams"}  # Each club's name and nicknames, as words.
+        self.spellings = {row["id"]: [row["words"]] for row in self.rows if row["kind"] == "teams"}  # Each club's name and nicknames, as words, by its id.
         self.first_words = {row["words"][0] for row in self.rows if len(row["words"]) > 1}
         for i, row in enumerate(self.rows):
             for word in row["words"]:
@@ -102,7 +102,7 @@ class Index:
         for nickname, club in db.NICKNAMES.items():
             if club in team:
                 self.nicknames[nickname] = team[club]
-                self.spellings[team[club]].append(word_list(nickname))
+                self.spellings[self.rows[team[club]]["id"]].append(word_list(nickname))
                 for word in nickname.split():
                     self.with_nickname_word.setdefault(word, set()).add(team[club])
 
@@ -411,7 +411,7 @@ def read(conn, question, settled=None, shown=None):
                 continue
         options = names.options(run)
         start, end = widened(result.free, text, start, end, options)
-        clubs = [i for row in options if row["kind"] == "teams" for i in names.spellings if names.rows[i] is row]
+        clubs = [row["id"] for row in options if row["kind"] == "teams"]
         # Two ways to write one club, such as "atleti" and "atletico madird", are one thing to pick.
         key = clubs[0] if len(clubs) == 1 and options[0]["kind"] == "teams" and names.spells(run, clubs[0]) else run
         if key in asked:

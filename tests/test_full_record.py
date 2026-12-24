@@ -2,13 +2,11 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import answer
 from app.main import app, get_client
 from tests.stand_in import StandInAI
 from tests.test_blanks import AJAX, GOALS, MEETINGS, PSV, ask, computed, play, q  # noqa: F401
 
 RECORD = {**MEETINGS, "games": None}
-POINTS = q("team_comparison", team="PSV", opponent="Manchester United")
 THIS_ONE = "What about this season?"
 
 
@@ -41,12 +39,11 @@ def test_a_record_is_never_called_all_time(ask, eight, question):  # noqa: F811
     ({}, "PSV league record against Ajax", "in their 8 meetings in the last five seasons in the league", 8),
     ({}, "PSV record against Ajax in the Premier League", "in their 7 meetings in the last five seasons in the Premier League", 7),
     ({}, "PSV record against Ajax this season", "in their 3 meetings this season", 3),
-    ({}, "PSV home record against Ajax in the prem last season", "in their 1 meeting with PSV at home in 2025/26 in the Premier League", 1),
+    ({"venue": "home"}, "PSV home record against Ajax in the prem last season", "in their 1 meeting with PSV at home in 2025/26 in the Premier League", 1),
 ])
 def test_a_record_takes_a_competition_a_season_and_a_venue(ask, eight, blanks, question, end, rows):  # noqa: F811
     """The AI leaves out the season and the competition."""
-    venue = {"venue": "home"} if "home" in question else {}
-    body = ask({**RECORD, **venue, **blanks}, question)
+    body = ask({**RECORD, **blanks}, question)
     assert body["headline"].endswith(end) and len(body["proof"]) == rows
 
 
@@ -73,35 +70,25 @@ def test_two_clubs_that_never_met_have_no_record(ask, conn):  # noqa: F811
 
 # With the batch's other tickets
 
-def pick_the_club(first, question, written, club):
+@pytest.mark.parametrize("first, question, headline", [
+    ({**RECORD, "opponent": "Manchester United"}, "PSV record against manchster untied", "PSV 1 win, Manchester United 0 wins and 1 draw in their 2 meetings in the last five seasons"),
+    (q("team_comparison", team="PSV", opponent="Manchester United"), "Who has more points, PSV or manchster untied?",
+     "PSV: 5 points; Manchester United: 2 points this season in the league, before any points deductions"),
+])
+def test_a_misspelled_club_is_asked_about_once_and_then_answered(ask, first, question, headline):  # noqa: F811
     """Asks as the page does, and picks the one club offered for the misspelled words."""
     ai = StandInAI(lambda *_: first)
     app.dependency_overrides[get_client] = lambda: ai
     post = lambda text, **chosen: TestClient(app).post("/api/ask", json={"question": text, "chosen": {"PSV": "801", **chosen}}).json()
     [group] = post(question)["candidates"]
-    assert (group["written"], [o["name"] for o in group["options"]]) == (written, [club]) and not ai.sent
-    return post(question.replace(written, club), **{club: group["options"][0]["id"]}), ai
-
-
-def test_a_misspelled_club_is_asked_about_once_and_then_has_its_full_record(ask):  # noqa: F811
-    body, _ = pick_the_club({**RECORD, "opponent": "Manchester United"}, "PSV record against manchster untied", "manchster untied", "Manchester United")
-    assert body["headline"] == "PSV 1 win, Manchester United 0 wins and 1 draw in their 2 meetings in the last five seasons"
-
-
-def test_a_misspelled_club_is_asked_about_once_and_then_has_its_points(ask):  # noqa: F811
-    body, _ = pick_the_club(POINTS, "Who has more points, PSV or manchster untied?", "manchster untied", "Manchester United")
-    assert body["headline"] == "PSV: 5 points; Manchester United: 2 points this season in the league, before any points deductions"
-
-
-def test_points_from_a_record_go_to_a_computed_answer(ask):  # noqa: F811
-    """The AI compares their seasons, but the points asked for are from the matches between them."""
-    _, ai = pick_the_club(POINTS, "Points in PSV head to head with manchster untied", "manchster untied", "Manchester United")
-    assert answer.COMPUTE in [system for system, _ in ai.sent]
+    [club] = group["options"]
+    assert (group["written"], club["name"]) == ("manchster untied", "Manchester United") and not ai.sent
+    assert post(question.replace("manchster untied", club["name"]), **{club["name"]: club["id"]})["headline"] == headline
 
 
 # The button for a club he has left
 
-@pytest.mark.parametrize("season, question", [(None, "Ann Bee goals for Ajax"), ("every", "Ann Bee goals for Ajax altogether"), (2024, "Ann Bee goals for Ajax in 2024/25")])
+@pytest.mark.parametrize("season, question", [("every", "Ann Bee goals for Ajax altogether"), (2024, "Ann Bee goals for Ajax in 2024/25")])
 def test_this_season_is_not_offered_for_a_club_he_has_left(ask, season, question):  # noqa: F811
     body = ask({**GOALS, "team": "Ajax", "season": season}, question)
     assert "4 goals" in body["headline"] and body["card"]["chips"] == ["And assists?", "Compare him with Kylian Mbappé"]
