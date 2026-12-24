@@ -370,7 +370,7 @@ def names(conn, everyone=False):
 def limits(side):
     """The WHERE conditions the Verified queries share. side is the SQL for the team the Answer is about, or the player's team in that match."""
     return f"""(%(seasons)s::int[] is null or m.season = any(%(seasons)s))
-             and (%(competition)s::text is null or m.competition = %(competition)s)
+             and (%(competitions)s::text[] is null or m.competition = any(%(competitions)s))
              and (%(at_home)s::boolean is null or (m.home_team_id = {side}) = %(at_home)s)
              and (%(against)s::text is null or %(against)s = case when m.home_team_id = {side} then m.away_team_id else m.home_team_id end)"""
 
@@ -487,8 +487,8 @@ def head_to_head(conn, team_a, team_b, n, only):
     ).fetchall()
 
 
-def appearances(conn, player_id, only, n=None):
-    """A player's Appearances, newest first: the last n, or all of them."""
+def appearances(conn, player_id, only, n=None, team_id=None):
+    """A player's Appearances, newest first: the last n, or all of them. team_id counts only those for that team."""
     return conn.execute(
         f"""select m.id as match_id, m.competition, m.season, m.kickoff,
                   (m.home_team_id = a.team_id) as at_home,
@@ -501,11 +501,20 @@ def appearances(conn, player_id, only, n=None):
            left join detailed_stats d on d.match_id = a.match_id and d.player_id = a.player_id
            join teams opp on opp.id = case when m.home_team_id = a.team_id
                                            then m.away_team_id else m.home_team_id end
-           where a.player_id = %(player)s and {limits("a.team_id")}
+           where a.player_id = %(player)s and (%(team)s::text is null or a.team_id = %(team)s) and {limits("a.team_id")}
            order by m.kickoff desc
            limit %(n)s""",
-        {"player": player_id, "n": n, **only},
+        {"player": player_id, "team": team_id, "n": n, **only},
     ).fetchall()
+
+
+def last_seasons_for(conn, players, teams):
+    """The last season in which each of these players had an Appearance for each of these teams, by player and team. A pair without one is left out."""
+    return {(r["player_id"], r["team_id"]): r["season"] for r in conn.execute(
+        """select a.player_id, a.team_id, max(m.season) as season from appearances a join matches m on m.id = a.match_id
+           where a.player_id = any(%s) and a.team_id = any(%s) group by a.player_id, a.team_id""",
+        (players, teams),
+    )}
 
 
 def top_players(conn, stat_key, n, team_id, only):

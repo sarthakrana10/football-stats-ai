@@ -265,7 +265,7 @@ TEAMS_HAVE = {
 def find_ranking(conn, request):
     word, current = stat_name(request.stat), db.current_season(conn)
     # Over several competitions or seasons, or in a cup, some clubs play far fewer matches, and would concede the fewest goals just by that.
-    uneven = request.stat == "goals_conceded" and (request.competition in (None, "uefa.champions") or len(request._seasons) > 1)
+    uneven = request.stat == "goals_conceded" and (request.competition in (None, "league", "uefa.champions") or len(request._seasons) > 1)
     rows = db.team_ranking(conn, request.stat, request.limit, uneven, request.only())
     if not rows:
         return nothing(request, current, f"No {word} recorded")

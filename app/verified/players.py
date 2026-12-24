@@ -94,13 +94,14 @@ def player_headline(request, facts, games):
 
 def player_summary(request, found):
     column = stat_name(each_stat(request.stat)[0])
+    club = f" for {request._named['team']['name']}" if request.team else ""
     known = [r for r in found["proof"] if r[column] != "n/a"]
     if not known:
         return None
     best = max(known, key=lambda r: r[column])
     if not best[column]:
-        return f"No {column} in these games."
-    return f"Most {column} in a game: {best[column]}, against {best['opponent']} on {best['date']}."
+        return f"No {column} in these games{club}."
+    return f"Most {column} in a game{club}: {best[column]}, against {best['opponent']} on {best['date']}."
 
 
 def player_card(request, facts, games, line, last=""):
@@ -179,7 +180,7 @@ PLAYER_RECENT_FORM = Definition(
 
 def find_season(conn, request):
     player = request._named["player"]
-    rows = db.appearances(conn, player["id"], request.only())
+    rows = db.appearances(conn, player["id"], request.only(), team_id=request._named["team"]["id"] if request.team else None)
     if not rows:
         return nothing(request, db.current_season(conn), f"{player['name']} has no appearances")
     groups = split(request, rows)[1]
@@ -221,14 +222,15 @@ def season_card(request, found, question):
 
 PLAYER_SEASON_STAT = Definition(
     label="Player season stat",
-    blanks=("player", "stat", "competition", "season", "venue", "against"),
+    blanks=("player", "team", "stat", "competition", "season", "venue", "against"),
     stats=PLAYER_STATS,
     defaults={},
     every_season=False,
     needed=("player", "stat"),
     without=None,
-    prompt="""one player's goals, assists, or goals and assists in a season, or added up over every season, such as "How many goals has Haaland scored this season?", "Salah's away goals last season" or "How many goals does Haaland have against Chelsea?".
+    prompt="""one player's goals, assists, or goals and assists in a season, or added up over every season, such as "How many goals has Haaland scored this season?", "Salah's away goals last season", "How many goals does Haaland have against Chelsea?" or "Rice's goals for West Ham".
 - player: the player's name exactly as written in the question.
+- team: the one team he played those games for, such as West Ham in "Rice's goals for West Ham", also if he has left it. Null if the question names no such team. The team he played against goes in "against", never here.
 - stat: "goals", "assists" or, if the question asks for both, "goals_and_assists". If the question names no stat, use "goals". For minutes played use "minutes", for xG or expected goals "xg", for xA or expected assists "xa", for chances created or key passes "chances_created", for shots "shots" and for shots on target "shots_on_target".
 - competition, season, venue and against.""",
     rules_out=lambda request, question: False,
@@ -255,7 +257,7 @@ def find_comparison(conn, request):
         column, groups = split(request, rows)
         lines = {part: add_up(request.stat, found) for part, found in groups.items()}
         if len(groups) > 1:
-            lines[f"All {column}s"] = add_up(request.stat, rows)
+            lines["All leagues" if column == "competition" and request.competition == "league" else f"All {column}s"] = add_up(request.stat, rows)
         proof += [{"player": player["name"], column: part, **totals, "url": player_url(player["id"])} for part, totals in lines.items()]
     found = {"proof": proof, "seasons": request._seasons, "facts": {"players": [player_facts(player, rows, request.stat) for player, rows in zip(pair, played)]}}
     if absent := [player["name"] for player, rows in zip(pair, played) if not rows]:
