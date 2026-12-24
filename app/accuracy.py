@@ -75,10 +75,15 @@ class CappedAI:
                 return response
 
 
+def wanted(case):
+    """The request that gives a case its expected answer."""
+    return {k: v.format(**case["names"]) if isinstance(v, str) else v for k, v in case["reference"].items()}
+
+
 def expected(conn, case):
     named = case["names"]
-    if case["answer_type"] == "verified":
-        fields = {k: v.format(**named) if isinstance(v, str) else v for k, v in case["reference"].items()}
+    if isinstance(case["reference"], dict):
+        fields = wanted(case)
         request = answer.with_names(conn, answer.Request(**{**BLANKS, **fields}))
         result = request and answer.build_answer(conn, request, case["question"])
         return {"request": fields, "proof": result["proof"]} if result and "headline" in result else None
@@ -269,6 +274,10 @@ def report(results):
             print(f"  sql:      {r['given']['sql']}")
     held = [r for r in results if r["picked"]]
     print(f"\n{len(held)} of {len(results)} answers followed a first choice, {sum(r['verdict'] == 'wrong' for r in held)} of them wrong")
+    for expected_type, other in (("verified", "computed"), ("computed", "verified")):
+        switched = sorted({r["case"]["question"] for r in results
+                           if r["case"]["answer_type"] == expected_type and "headline" in r["given"] and r["given"]["answer_type"] == other})
+        print("\n  ".join([f"{len(switched)} {expected_type.title()} cases got a {other.title()} Answer", *switched]))
     for answer_type in BAR:
         if s := summarise(results, answer_type):
             print(f"{answer_type}: {s['correct_pct']}% correct, {s['wrong_pct']}% wrong, {s['questions']} questions, bar {'met' if s['bar_met'] else 'missed'}")

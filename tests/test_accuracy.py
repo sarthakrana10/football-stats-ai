@@ -3,6 +3,7 @@ import os
 import pathlib
 import threading
 import uuid
+from collections import Counter
 from types import SimpleNamespace
 
 import anthropic
@@ -185,20 +186,54 @@ def test_a_provider_that_keeps_failing_stops_the_run_unsaved(ai, failures):
     assert saved() == []
 
 
+def test_a_verified_case_can_have_sql_as_its_expected_answer(ai, monkeypatch):
+    monkeypatch.setattr(accuracy, "questions", lambda season: [{**AWAY_CASE, "answer_type": "verified"}, {**SEASON_CASE, "answer_type": "computed"}])
+    ai.picks[AWAY] = {**GOOD_PICK, "venue": "away"}
+    accuracy.main(["--spend", "1"])
+    ai.picks[AWAY] = GOOD_PICK
+    accuracy.main(["--spend", "1"])
+    assert [(r["verified_correct_pct"], r["verified_wrong_pct"], r["computed_correct_pct"]) for r in saved()] == [(100, 0, 100), (0, 100, 100)]
+
+
+def test_the_report_names_the_cases_answered_the_other_way(ai, monkeypatch, capsys):
+    accuracy.main(["--spend", "1"])
+    out = capsys.readouterr().out
+    assert "0 Verified cases got a Computed Answer" in out and "0 Computed cases got a Verified Answer" in out
+    monkeypatch.setattr(accuracy, "questions", lambda season: [{**AWAY_CASE, "answer_type": "verified"}, {**SEASON_CASE, "answer_type": "computed"}])
+    accuracy.main(["--spend", "1"])
+    out = capsys.readouterr().out
+    assert f"1 Verified cases got a Computed Answer\n  {AWAY}\n1 Computed cases got a Verified Answer\n  {SEASON}\n" in out
+    assert [(r["verified_correct_pct"], r["computed_correct_pct"]) for r in saved()] == [(100, 100)] * 2
+
+
+def verified_requests():
+    return [c for c in questions(2026) if c["answer_type"] == "verified" and isinstance(c["reference"], dict)]
+
+
+def test_every_verified_query_has_a_verified_case_with_a_request():
+    assert {c["reference"]["query"] for c in verified_requests()} == set(answer.VERIFIED)
+
+
+def test_no_verified_case_is_sent_to_a_computed_answer(schema):
+    with db.connect() as conn:
+        conn.execute(f"set search_path to {schema}")
+        sent = [c["question"] for c in verified_requests() if answer.another_way(conn, answer.Request(**{**accuracy.BLANKS, **accuracy.wanted(c)}), c["question"])]
+    assert sent == []
+
+
 def test_every_reference_runs_on_the_local_schema(schema):
     with db.connect() as conn:
         conn.execute(f"set search_path to {schema}")
         found = [accuracy.expected(conn, case) is not None for case in questions(2026)]
-        for sql in {c["reference"] for c in questions(2026) if c["answer_type"] == "computed"}:
+        for sql in {c["reference"] for c in questions(2026) if isinstance(c["reference"], str)}:
             conn.execute(sql, {"season": 2026, "player": "1", "second": "2", "third": "3", "team": "1", "opponent": "x", "competition": "eng.1"})
     assert sum(found) > 20
 
 
-def test_the_set_has_about_100_verified_and_200_computed_questions():
+def test_the_set_has_258_verified_and_94_computed_questions():
     cases = list(questions(2026))
     assert len({c["question"] for c in cases}) == len(cases)
-    assert 95 <= sum(c["answer_type"] == "verified" for c in cases) <= 115
-    assert 190 <= sum(c["answer_type"] == "computed" for c in cases) <= 215
+    assert Counter(c["answer_type"] for c in cases) == {"verified": 258, "computed": 94}
 
 
 def computed(proof, headline="Done"):
