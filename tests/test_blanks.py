@@ -1,4 +1,6 @@
 """The season, venue, opponent, club and competition blanks, on a small league worked out by hand."""
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -432,3 +434,117 @@ def test_the_ai_is_told_what_league_means_on_both_routes(ask):
     told = {system for system, _ in ask.ai.sent}
     assert {answer.PICK, answer.COMPUTE} <= told
     assert all("five domestic leagues (eng.1, esp.1, ger.1, ita.1, fra.1) and never the Champions League" in system for system in told)
+
+
+# The seasons the fan meant. None of these wordings is in a word list in the code.
+
+WHOLE_TOTALS = [
+    "How many goals did Ann Bee score altogether for Ajax?", "Ann Bee goals over her whole spell at Ajax", "Ann Bee's complete goal tally for Ajax",
+    "Add up everything Ann Bee scored for Ajax",
+]
+HERS = "select player, sum(goals) as goals from player_matches_ai where player = 'Ann Bee'{} group by player_id, player"
+BOTH_CLUBS = "select team, sum(goals) as goals from player_matches_ai where player = 'Ann Bee'{} group by team order by goals desc"
+
+
+@pytest.fixture
+def ask_sql(ask, conn):
+    """Asks a question that gets a Computed Answer, with each reply as (what the AI says of the seasons, its query)."""
+    def post(question, *tries, headline="{1.goals} goals"):
+        for view in ("player_matches_ai", "player_seasons_ai"):
+            conn.execute(f"refresh materialized view {view}")
+        app.dependency_overrides[get_run_sql] = lambda: lambda sql, timeout_ms: conn.execute(sql).fetchall()
+        return ask({**q("none"), "computed": [{"seasons": seasons, "sql": sql, "headline": headline} for seasons, sql in tries]}, question)
+
+    post.problems = lambda: [json.loads(sent).get("problem") for system, sent in ask.ai.sent if system == answer.COMPUTE][1:]
+    return post
+
+
+@pytest.mark.parametrize("season", ["every", None, "this"])
+@pytest.mark.parametrize("question", WHOLE_TOTALS)
+def test_a_total_for_a_club_he_has_left_covers_every_season(ask, question, season):
+    body = ask({**GOALS, "team": "Ajax", "season": season}, question)
+    assert body["headline"] == "Ann Bee (PSV): 4 goals for Ajax in the last five seasons"
+    assert "Seasons: 2022/23 to 2026/27" in body["assumptions"] and not computed(ask)
+
+
+def test_a_whole_total_for_his_present_club_covers_every_season_and_a_plain_one_this_season(ask):
+    assert "7 goals for PSV in the last five seasons" in ask({**GOALS, "team": "PSV", "season": "every"}, "How many goals did Ann Bee score altogether for PSV?")["headline"]
+    assert "4 goals for PSV this season" in ask({**GOALS, "team": "PSV"}, "Ann Bee goals for PSV")["headline"]
+
+
+@pytest.mark.parametrize("season", ["every", "this", None])
+def test_a_season_the_question_names_wins_over_the_ai(ask, season):
+    assert "3 goals in 2025/26" in ask({**GOALS, "season": season}, "Ann Bee goals altogether in 2025/26")["headline"]
+    assert ask({**GOALS, "team": "Ajax", "season": season}, "Ann Bee goals for Ajax this season")["message"] == "Ann Bee has no appearances for Ajax this season yet."
+
+
+@pytest.mark.parametrize("seasons", ["every", None, [2026]])
+@pytest.mark.parametrize("question", WHOLE_TOTALS)
+def test_a_computed_total_for_a_club_he_has_left_covers_every_season(ask_sql, question, seasons):
+    body = ask_sql(question, (seasons, HERS.format(" and team = 'Ajax'")))
+    assert (body["headline"], ask_sql.problems()) == ("4 goals", [])
+    assert "Seasons: 2022/23 to 2026/27" in body["assumptions"]
+
+
+def test_a_computed_whole_total_is_never_this_seasons(ask_sql):
+    question, this, whole = "How many goals did Ann Bee score altogether for PSV?", HERS.format(" and team = 'PSV' and season = 2026"), HERS.format(" and team = 'PSV'")
+    assert ask_sql(question, ("every", whole))["headline"] == "7 goals" and not ask_sql.problems()
+    assert ask_sql(question, ("every", this), ("every", whole))["headline"] == "7 goals"
+    assert "leaves out 2022, 2023, 2024, 2025" in ask_sql.problems()[0]
+    assert ask_sql(question, ("every", this))["message"] == answer.COULDNT_VERIFY
+    # The AI wrongly says "not said": its query and that don't agree, so it is asked which it is.
+    assert ask_sql(question, (None, whole), ("every", whole))["headline"] == "7 goals"
+    assert 'set "seasons" to "every"' in ask_sql.problems()[0]
+    assert ask_sql("Ann Bee goals", (None, whole), (None, this))["headline"] == "4 goals"
+
+
+@pytest.mark.parametrize("seasons", ["every", None])
+def test_a_comparison_of_his_two_clubs_covers_every_season(ask_sql, seasons):
+    question = "Did Ann Bee score more for PSV or Ajax?"
+    body = ask_sql(question, (seasons, BOTH_CLUBS.format(" and season = 2026")), (seasons, BOTH_CLUBS.format("")))
+    assert [(r["team"], r["goals"]) for r in body["proof"]] == [("PSV", 7), ("Ajax", 4)]
+    assert "leaves out 2022, 2023, 2024, 2025" in ask_sql.problems()[0]
+
+
+def test_a_named_season_wins_over_the_ai_in_a_computed_answer(ask_sql):
+    last = HERS.format(" and season = 2025")
+    assert ask_sql("Ann Bee goals altogether in 2025/26", ("every", HERS.format("")), ("every", last))["headline"] == "3 goals"
+    assert "season 2025" in ask_sql.problems()[0]
+    assert ask_sql("Ann Bee goals in 2025", ([2025], HERS.format(" and season in (2024, 2026)")), ([2025], last))["headline"] == "3 goals"
+
+
+@pytest.mark.parametrize("where, whole", [
+    (" and season >= 2022", True), (" and season between 2022 and 2026", True), (" and season in (2022, 2023, 2024, 2025, 2026)", True),
+    (" and season > 2026 - 1", False), (" and season in (2025, 2026)", False), (" and season <> 2024", False), (" and not season = 2024", False),
+])
+def test_every_way_of_leaving_out_a_season_is_seen(ask_sql, where, whole):
+    ask_sql("Ann Bee's complete goal tally", ("every", HERS.format(where)))
+    assert bool(ask_sql.problems()) is not whole
+
+
+@pytest.mark.parametrize("sql, whole", [
+    ("select sum(goals) as goals from (select * from player_matches_ai where player = 'Ann Bee' and season = 2026) m", False),
+    ("with m as (select * from player_matches_ai where player = 'Ann Bee') select sum(goals) as goals from m where season = 2026", False),
+    ("select (select sum(goals) from player_matches_ai where player = 'Ann Bee' and season = 2026) as goals", False),
+    ("select 'PSV' as team, sum(goals) as goals from player_matches_ai where player = 'Ann Bee' and season = 2026 union all select 'Ajax', 4", False),
+    ("select season, sum(goals) as goals from player_matches_ai where player = 'Ann Bee' group by season order by goals desc fetch first 1 rows with ties", True),
+])
+def test_the_seasons_are_read_from_the_whole_query(ask_sql, sql, whole):
+    ask_sql("Ann Bee's complete goal tally", ("every", sql), headline="Done")
+    assert bool(ask_sql.problems()) is not whole
+
+
+def test_a_date_or_a_range_needs_no_season(ask_sql):
+    for question, where in (("Ann Bee goals since 2025/26", " and season >= 2025"), ("Ann Bee goals for Ajax in November", " and team = 'Ajax' and extract(month from match_date) = 11"),
+                            ("Ann Bee goals against Ajax the other day", " and opponent = 'Ajax' and season = 2026 and match_date >= '2026-11-05'")):
+        assert "headline" in ask_sql(question, (None, HERS.format(where))) and not ask_sql.problems()
+
+
+def test_someone_else_at_the_club_now_does_not_make_it_every_season(ask_sql):
+    sql = "select player, sum(goals) as goals from player_matches_ai where player in ('Ann Bee', 'Cy Dee') and season = 2026 group by player_id, player order by player"
+    assert "headline" in ask_sql("Ann Bee goals and those of Cy Dee at Ajax", (None, sql)) and not ask_sql.problems()
+
+
+def test_the_ai_is_told_what_every_season_means_on_both_routes():
+    assert answer.EVERY in answer.PICK and answer.EVERY in answer.COMPUTE
+    assert "seasons" in answer.Computed.model_json_schema()["required"]

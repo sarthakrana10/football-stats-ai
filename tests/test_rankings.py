@@ -465,8 +465,7 @@ def test_a_short_season_name_is_read_as_that_season(ask):
 def test_the_seasons_label_matches_what_ran(ask):
     body = accepted(ask, "Star's shots against Blues", STAR.format("shots", "shots", " and opponent = 'Blues'"))
     assert "Season: 2026/27" in body["assumptions"] and "from 2026/27 on" in body["coverage_note"]
-    body = accepted(ask, "Star's goals against Blues", STAR.format("goals", "goals", " and opponent = 'Blues' and season >= 2026"))
-    assert not [a for a in body["assumptions"] if a.startswith("Seasons")]
+    rejected(ask, "Star's goals against Blues", STAR.format("goals", "goals", " and opponent = 'Blues' and season >= 2026"), "leaves out 2022, 2023, 2024, 2025")
 
 
 @pytest.mark.parametrize("question", ["Star's career goals", "Star's goals since 2015"])

@@ -57,6 +57,8 @@ class Request(BaseModel):
 
 LEAGUE = f"""When the question says "league" on its own, such as "league goals" or "in the league", it means the five domestic leagues ({", ".join(LEAGUES)}) and never the Champions League. "League" inside a competition's name, such as Champions League or Premier League, means that competition."""
 
+EVERY = """the fan wants a whole total or an all-time answer and not one season's, however it is worded: everything a player or team has done, his whole spell at a club, the most there has ever been, the last five seasons, or a number for each season"""
+
 REWRITE = """You rewrite the latest question sent to a football stats app so that it makes sense on its own, as JSON: "question".
 
 The message is a JSON object with "earlier" (what was asked before and the answer shown, oldest first) and "latest".
@@ -72,7 +74,7 @@ found.competitions gives the code of each competition the question names, keyed 
 
 These blanks mean the same on every query that takes them. Each is null unless the question asks for it:
 - competition: one of {json.dumps(COMPETITIONS)} (code to name), written as the code, or "league". {LEAGUE} For those five the blank is "league", except on competition_table and rate_ranking, which need one competition: there it is null.
-- season: "this" for this season, "last" for last season (also "last term" or "the previous season"), "before last" for the season before last or two seasons ago, and "every" for ever, career, all time, the last five seasons, or in every or each season. For a season written as a year, the year it starts, such as 2023 for "2023/24" or "23/24". Never work out a year from words like "last season".
+- season: "this" for this season, "last" for last season (also "last term" or "the previous season"), "before last" for the season before last or two seasons ago, and "every" if {EVERY}. Null if the question doesn't say, as in "Salah goals". For a season written as a year, the year it starts, such as 2023 for "2023/24" or "23/24". Never work out a year from words like "last season".
 - venue: "home" or "away", for home games only or away games only.
 - against: the one team the matches were played against, such as Chelsea in "Haaland's goals against Chelsea".
 
@@ -92,7 +94,7 @@ player_seasons_ai: one row per player per competition per season. Columns: playe
 competition is one of {json.dumps(COMPETITIONS)} (code to name), written as the code. If the question names none, count every competition: player_seasons_ai has a row for each, so add them up with group by player_id, player, and show no competition column.
 {LEAGUE} Filter on those five codes then, and say "in the league" in the headline.
 
-season is the year a season starts: 2026 is 2026/27. The message's "current_season" is this season, so last season is one less, and the season before last or two seasons ago is two less. If the question names no season, use the current one, except for a question about matches against one opponent or one that says ever, history, career or all time, which covers every season. Write the season as a number, never look it up with max(season).
+season is the year a season starts: 2026 is 2026/27. The message's "current_season" is this season, so last season is one less, and the season before last or two seasons ago is two less. If {EVERY}, cover every season, with no season filter. If the question doesn't say which season, use the current one, except for matches against one opponent or what a player did for a club he has left: those cover every season too. Write the season as a number, never look it up with max(season).
 
 Coverage: these columns have values only from the season given: {json.dumps(rules.COVERAGE)}. All other columns cover every season. If the question asks for one of them in an earlier season, answer with the same stat for its first season instead, and do not name the earlier season in the headline. Leave them out of a query about an earlier season that does not ask for them. They can also be null in a covered match; never count null as zero, and leave nulls out of a ranking, as they sort first.
 player_seasons_ai counts a player's whole season under his latest team, so for totals by team, or a team's top scorer, use player_matches_ai.
@@ -103,7 +105,7 @@ Qualified: {", ".join(f"{flag} is true for {rate}+ {stat} per match the player's
 Own goals count in goals_for and goals_against but never in a player's goals; own_goals counts them. Penalty shootout kicks are never goals, and a match decided by a shootout is a draw.
 Everyday words and the stat each one means: {json.dumps(rules.GLOSSARY)}. Rank and answer by that stat, unless the question itself names another one."""
 
-COMPUTE = f"""You answer a football stats question that no Verified query fits by writing one PostgreSQL SELECT, as JSON: "sql" and "headline".
+COMPUTE = f"""You answer a football stats question that no Verified query fits by writing one PostgreSQL SELECT, as JSON: "seasons", "sql" and "headline".
 
 {RULES}
 
@@ -117,6 +119,8 @@ A rate is a per-90, a per-game average, a ratio or a percentage. A ranking of pl
 Rankings by a total such as most goals, questions about named players, team rankings and single matches have no qualified filter.
 
 Keep ties: use fetch first n rows with ties, never limit, and order by the ranked number only. "Top n" returns n rows, and a question for each season returns one row per season. Never return the same player twice unless a column such as season or competition tells the rows apart: add his rows up with group by player_id, player.
+
+"seasons" is which seasons the fan meant, and the query covers those: a list of the years they start, such as [2024, 2025], if the question names them, also as "last season"; "every" if {EVERY}; or null if the question doesn't say. Null is not a guess at this season.
 
 "headline" is one sentence that answers the question. Never type a number in it: quote every value from the rows as {{1.column}}, where 1 is the row number, such as {{1.goals}} for the goals column of the first row. "per 90" is the one number you may write. Rows count from 1.
 
@@ -147,7 +151,9 @@ class Rewritten(BaseModel):
 
 
 class Computed(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # Required of the AI, so that it always says which seasons were meant.
+    model_config = ConfigDict(extra="forbid", json_schema_extra=lambda schema: schema.update(required=list(schema["properties"])))
+    seasons: list[int] | Literal["every"] | None = None
     sql: str
     headline: str
 
@@ -162,13 +168,34 @@ PLACEHOLDER = re.compile(r"\{(\d+)\.(\w+)\}")
 REPEATABLE = re.compile(r"\b(?:top|last|first|at least|more than|minimum) \w+\b|\b\w+ or more\b|\bsince (?:\d+ )?[a-z]+ 20\d\d\b(?!/)|\b(?:20)?\d\d/\d\d\b|\b20\d\d\b|\b\d-\d\b", re.I)
 
 
-def computed_answer(conn, question, client, run_sql, probe, found=None):
+def seasons_meant(conn, question, reply, named, current, covered):
+    """The seasons a Computed Answer has to cover, and whether the fan or the AI said so. None for those code can't check: a range, a month or a date."""
+    asked = rules.asked_seasons(question, current)
+    if asked:
+        return asked, True
+    if rules.part_of_seasons(question):
+        return None, False
+    if isinstance(reply.seasons, list) and set(reply.seasons) - {current}:
+        return set(reply.seasons) & set(covered) or None, True
+    if rules.names_one_season(question):
+        return None, False
+    if reply.seasons == "every" or re.search(r"\bopponent\s*=", reply.sql, re.I) or has_left(conn, named):
+        return set(covered), True
+    return None if asked is None else {current}, False
+
+
+def has_left(conn, named):
+    """Whether the question names a player and a team he played for before this season, and nobody else who plays for it now."""
+    players, teams = ([row["id"] for row in named[kind].values()] for kind in ("players", "teams"))
+    return any(season < db.current_season(conn) for season in db.last_seasons_for(conn, players, teams).values())
+
+
+def computed_answer(conn, question, client, run_sql, probe, found, named):
     current = db.current_season(conn)
     context = {"current_season": current}
-    if found:
-        context.update({k: v for k, v in found.items() if k != "found"})
-        if named := {k: v for k, v in found["found"].items() if v}:
-            context["found"] = named
+    context.update({k: v for k, v in found.items() if k != "found"})
+    if known := {k: v for k, v in found["found"].items() if v}:
+        context["found"] = known
     sent = {"question": question, **context}
     covered = range(current - 4, current + 1)
     word = rules.everyday_word(question)
@@ -183,10 +210,12 @@ def computed_answer(conn, question, client, run_sql, probe, found=None):
         else:
             rows = [{k: shown(v) for k, v in r.items()} for r in raw]
             seasons = seasons_in(reply, rows)
-            every_season = not re.search(r"\bseason\b", reply.sql, re.I) and rules.asked_seasons(question, current) == set() and re.search(r"\bopponent\s*=", reply.sql, re.I)
+            meant, said = seasons_meant(conn, question, reply, named, current, covered)
             problem, note = check_computed(reply, rows, seasons, covered), None
             if not problem:
-                problem, note = sql_checks.check_query(reply.sql, raw, seasons, question, current, covered, probe, every_season)
+                problem, note = sql_checks.check_query(reply.sql, raw, question, probe)
+            # A query for the wrong seasons often finds nothing, so both are told.
+            problem = " ".join(filter(None, (sql_checks.season_problem(reply.sql, seasons, question, meant, said, current, covered), problem)))
             if not problem and word and not sql_checks.reads_stat(reply.sql, word[1]):
                 problem = f'"{word[0]}" means {word[1]}. Answer with {word[1]}.'
             if not problem:
@@ -205,10 +234,11 @@ def computed_answer(conn, question, client, run_sql, probe, found=None):
                 result["card"] = computed_card(reply.headline, headline, rows)
                 if note:
                     result["cutoff_note"] = note
-                result["assumptions"] = computed_assumptions(reply.sql, question, seasons, current, note)
+                every_season = meant == set(covered) and not rules.asked_seasons(question, current) and sql_checks.seasons_read(reply.sql, covered)
+                result["assumptions"] = computed_assumptions(reply.sql, question, () if every_season else seasons, current, note)
                 coverage = rules.coverage_note(reply.sql, question, seasons, covered)
                 if every_season:
-                    first = max(covered[0], rules.first_season(reply.sql))
+                    first = max(covered[0], sql_checks.first_season(reply.sql))
                     result["assumptions"].insert(0, f"Seasons: {season_name(first)} to {season_name(current)}" if first < current else f"Season: {season_name(current)}")
                     if first > covered[0]:
                         coverage = rules.stats_note(rules.limited_stats(reply.sql), first, {first})
@@ -254,7 +284,7 @@ def filled(headline, rows):
 
 def one_season(sql, seasons):
     """The season the rows cover, or None unless every season filter in the query names the same one."""
-    others = re.search(r"\bseason\s*(?:<|>|!|(?:not\s+)?(?:in|between)\b|=(?!\s*\d{4}\b(?!\s*[-+])))", sql, re.I)
+    others = sql_checks.OTHER_SEASONS.search(sql)
     return next(iter(seasons)) if len(seasons) == 1 and not others else None
 
 
@@ -553,7 +583,7 @@ def build_answer(conn, request, question=""):
     current = db.current_season(conn)
     note = None
     if "season" in library.blanks(request.query):
-        note = fill_seasons(request, question, current)
+        note = fill_seasons(conn, request, question, current)
     request._scope = scope(request, current)
     if request.query == "none":
         result = {"message": OPINION, "rephrasings": request.rephrasings[:2]}
@@ -573,12 +603,16 @@ def build_answer(conn, request, question=""):
     return result
 
 
-def fill_seasons(request, question, current):
+def fill_seasons(conn, request, question, current):
     """Turns the season words into the seasons that count. The question's own words win over the AI's reading of them.
     Returns a Coverage note if the data has only part of what was asked."""
     covered = range(current - 4, current + 1)
     asked = rules.asked_seasons(question, current)
     season = next(iter(asked)) if asked else {"this": current, "last": current - 1, "before last": current - 2}.get(request.season, request.season)
+    if not asked and request.season in (None, "this") and request.team and library.takes_a_player(request.query):
+        player, team = request._named["player"]["id"], request._named["team"]["id"]
+        if db.last_seasons_for(conn, [player], [team]).get(team) != current:
+            season = "every"  # He has left the club, so this season would be nothing.
     if {"games", "season"} <= set(library.blanks(request.query)):
         # 5 is only the default, and a named season has all its meetings.
         if season is not None and request.games == 5 and "5" not in numbers_in(question):

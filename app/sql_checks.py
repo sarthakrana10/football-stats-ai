@@ -6,6 +6,7 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 from sqlglot.optimizer.qualify import qualify
+from sqlglot.optimizer.simplify import simplify
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
 from app import db, rules
@@ -25,6 +26,8 @@ MAX_ROWS = 20
 NAME_ALL_TIED = 5
 TOP_N = re.compile(r"^(?:show me |who are )?(?:the )?top (\d+)\b(?! (?:leagues|teams|clubs))(?!.*\b(?:each|every|(?:by|per) (?:season|league|competition|team|club))\b)", re.I)
 SUPERLATIVE = re.compile(r"\b(?:most|best|highest|top|fewest|least|lowest|worst|longest|shortest|biggest|largest|greatest)\b(?! recent)", re.I)
+# A season filter that is more than "season = 2026".
+OTHER_SEASONS = re.compile(r"\bseason\s*(?:<|>|!|(?:not\s+)?(?:in|between)\b|=(?!\s*\d{4}\b(?!\s*[-+])))", re.I)
 WHO_MOST = re.compile(r"^(?:who|which player)\b.*\b(?:most|best|highest|fewest|lowest|worst)\b(?! recent)", re.I)
 
 
@@ -55,6 +58,17 @@ def rates(e):
                 flag = next((FLAG_FOR[c] for c in ("shots", "shots_on_target") if c in names), "qualified_minutes")
                 found.append((flag, columns_in(n) - LABELS - GAMES - set(RATES) | ({"apps"} if counted or names & GAMES else set())))
     return found
+
+
+def season_allowed(condition, season):
+    """Whether a condition on nothing but the season lets this one through. One that can't be worked out does."""
+    def filled_in(n):
+        if isinstance(n, exp.Column):
+            return exp.Literal.number(season)
+        if isinstance(n, exp.In) and n.expressions:
+            return exp.or_(*(exp.EQ(this=filled_in(n.this), expression=v) for v in n.expressions))
+        return n
+    return simplify(condition.transform(filled_in)) != exp.false()
 
 
 class Query:
@@ -151,11 +165,28 @@ class Query:
     def labels(self, expressions, scope):
         return set().union(*(columns_in(self.expand(e, scope)) for e in expressions))
 
+    def tests(self, scope):
+        """The conditions of a scope, with those of its joins."""
+        joins = [c for j in scope.expression.args.get("joins") or [] if (on := j.args.get("on")) for c in (on.flatten() if isinstance(on, exp.And) else [on])]
+        return [c.unnest() for c in (*self.conditions(scope), *joins)]
+
+    def seasons_read(self, scope, covered):
+        """The seasons whose rows a scope can read. Two sources side by side count together, as when two seasons are compared."""
+        read = set()
+        tests = [t for t in self.tests(scope) if self.labels([t], scope) == {"season"} and not t.find(exp.Select)]
+        for alias, (_, source) in scope.selected_sources.items():
+            inside = self.seasons_read(source, covered) if isinstance(source, Scope) else covered if source.name in SCHEMA else ()
+            own = [t for t in tests if {c.table for c in t.find_all(exp.Column)} == {alias}]
+            read |= {s for s in inside if all(season_allowed(t, s) for t in own)}
+        for inner in scope.subquery_scopes:
+            if not inner.expression.find_ancestor(exp.Where, exp.Join, exp.Having):
+                read |= self.seasons_read(inner, covered)
+        return read
+
     def several_players(self, scope):
         """The sources of a scope that are not limited to one player."""
         loose = {a for a, (_, s) in scope.selected_sources.items() if not isinstance(s, Scope) or self.limit(s) != 1 and self.several_players(s)}
-        joins = [c for j in scope.expression.args.get("joins") or [] if (on := j.args.get("on")) for c in (on.flatten() if isinstance(on, exp.And) else [on])]
-        tests = [c.unnest() for c in (*self.conditions(scope), *joins)]
+        tests = self.tests(scope)
         for _ in list(loose):
             for test in tests:
                 if isinstance(test, (exp.EQ, exp.Like, exp.ILike)):
@@ -231,16 +262,38 @@ class Query:
         return f"{self.root.sql('postgres')} fetch first {limit} rows with ties"
 
 
-def season_problem(sql, seasons, question, current, covered):
-    named = rules.asked_seasons(question, current)
-    if named is None:
-        narrowed = rules.ALL_TIME.search(question) and seasons == {current} and rules.first_season(sql) < current
+def seasons_read(sql, covered):
+    """The Covered seasons a query reads, or None if that can't be told, such as when it filters on dates."""
+    try:
+        query = Query(sql)
+        if any("match_date" in query.labels([t], s) for s in query.scopes for t in query.tests(s)):
+            return None
+        return query.seasons_read(query.outer, covered) or None
+    except SqlglotError:
+        if not re.search(r"\bseason\b|match_date", sql, re.I):
+            return set(covered)
+        return None if OTHER_SEASONS.search(sql) else {int(s) for s in re.findall(r"\bseason\s*=\s*(\d{4})\b", sql, re.I)} or None
+
+
+def season_problem(sql, seasons, question, meant, named, current, covered):
+    """What is wrong with the seasons a query covers. "meant" is None if the question doesn't say which it means in a way code can check,
+    and "named" is false if it names none."""
+    first = first_season(sql)
+    if meant is None:
+        narrowed = rules.ALL_TIME.search(question) and seasons == {current} and first < current
         return "The question covers every season. Remove the season filter." if narrowed else None
-    asked = {max(s, first_season(sql)) for s in named or {current}}
-    wrong = seasons and (not asked <= seasons if named else seasons != asked)
+    if not meant <= set(covered):
+        return None
+    wanted = {max(s, first) for s in meant}
+    read = seasons_read(sql, covered)
+    left_out = sorted(wanted - read) if read else []
+    if meant == set(covered):
+        return f"The question covers every season, and the query leaves out {', '.join(map(str, left_out))}. Remove the season filter." if left_out else None
+    wrong = seasons and (not wanted <= seasons if named else seasons != wanted)
     missing = not seasons and not re.search(r"season\b|match_date", sql.replace(SEASONS, ""), re.I)
-    if named <= set(covered) and (wrong or missing):
-        return f"The question is about season {' and '.join(map(str, sorted(asked)))}. Filter on that season."
+    if wrong or missing or left_out:
+        return (f"The question is about season {' and '.join(map(str, sorted(wanted)))}. Filter on {'those seasons' if len(wanted) > 1 else 'that season'}."
+                + ("" if named else ' If the fan meant every season, set "seasons" to "every" instead.'))
     return None
 
 
@@ -349,8 +402,8 @@ def leaves_out_a_tie(sql, raw, headline, question):
     return bool(named) and len(named) < len(tied) and not says_so
 
 
-def check_query(sql, raw, seasons, question, current, covered, probe, every_season=False):
-    problems = [] if every_season else [season_problem(sql, seasons, question, current, covered)]
+def check_query(sql, raw, question, probe):
+    problems = []
     try:
         query = Query(sql)
         rankings, names = list(query.rate_rankings()), list(raw[0])

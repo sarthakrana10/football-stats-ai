@@ -508,6 +508,15 @@ def appearances(conn, player_id, only, n=None, team_id=None):
     ).fetchall()
 
 
+def last_seasons_for(conn, players, teams):
+    """The last season in which one of these players had an Appearance for each of these teams. A team none of them played for is left out."""
+    return {r["team_id"]: r["season"] for r in conn.execute(
+        """select a.team_id, max(m.season) as season from appearances a join matches m on m.id = a.match_id
+           where a.player_id = any(%s) and a.team_id = any(%s) group by a.team_id""",
+        (players, teams),
+    )}
+
+
 def top_players(conn, stat_key, n, team_id, only):
     """team_id counts only what players did for that team, whichever team they are at now."""
     return conn.execute(
