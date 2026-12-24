@@ -226,6 +226,65 @@ def test_a_misspelled_name_lists_the_right_one_without_an_ai_call(ask, stars, ty
     assert ask.ai.sent == []
 
 
+# Misspelled clubs
+
+@pytest.fixture
+def clubs(conn, stars):
+    known = {row["name"]: row["id"] for row in conn.execute("select id, name from teams")}
+    people = {
+        "Atlético Madrid": "Julián Alvarez", "Bayer Leverkusen": "Patrik Schick", "Newcastle United": "Anthony Gordon", "Leeds United": "Brenden Aaronson", "Celtic": "James Forrest",
+        "Real Betis": "Isco Alarcón", "Nottingham Forest": "Chris Wood", "Stade Rennais": "Ludovic Blas", "Stade de Reims": "Keito Nakamura", "Brighton & Hove Albion": "Kaoru Mitoma",
+    }
+    for i, (club, player) in enumerate(people.items()):
+        play(conn, f"m{i}", 2026, 11 + i, (known.get(club, f"m{i}"), club), ("906", "Al Hilal"), [(f"m{i}", player, known.get(club, f"m{i}"))])
+
+
+# The AI is wrong here: it always reads another club.
+WRONG = {**BLANK, "query": "team_recent_form", "team": "Real Madrid"}
+
+
+@pytest.mark.parametrize("typed, club", [
+    ("atletico madird", "Atlético Madrid"), ("atletico de madird", "Atlético Madrid"), ("athletico madrid", "Atlético Madrid"), ("inter miln", "Internazionale"), ("real madird", "Real Madrid"),
+    ("nottingham forrest", "Nottingham Forest"), ("notingham forrest", "Nottingham Forest"), ("manchester untied", "Manchester United"), ("bayer munich", "Bayern Munich"),
+    ("newcaslte untied", "Newcastle United"), ("werder bremmen", "Werder Bremen"), ("stade rennes", "Stade Rennais"),
+])
+def test_a_misspelled_club_is_asked_about_as_one_name(ask, clubs, typed, club):
+    [(written, options)] = offered(ask(f"{typed} last 5", WRONG))
+    assert (written, options[0]) == (typed, club)
+    assert ask.ai.sent == []
+
+
+@pytest.mark.parametrize("question, names", [
+    ("arsenal atletico madird", {"arsenal": "Arsenal", "atletico madird": "Atlético Madrid"}), ("atletico real madird", {"atletico": "Atlético Madrid", "real madird": "Real Madrid"}),
+    ("inter juventsu", {"inter": "Internazionale", "juventsu": "Juventus"}), ("atletico, madird", {"atletico": "Atlético Madrid", "madird": "Atlético Madrid"}), ("atletico / madird", {"atletico": "Atlético Madrid", "madird": "Atlético Madrid"}),
+    ("bayern leverkusen", {"bayern": "Bayern Munich", "leverkusen": "Bayer Leverkusen"}), ("bayern leverkussen", {"bayern": "Bayern Munich", "leverkussen": "Bayer Leverkusen"}),
+    ("leeds newcastel", {"leeds": "Leeds United", "newcastel": "Newcastle United"}), ("newcastel brighton", {"newcastel": "Newcastle United", "brighton": "Brighton & Hove Albion"}),
+    ("manchester untied leeds untied", {"manchester untied": "Manchester United", "leeds untied": "Leeds United"}),
+    ("gordon newcastel", {"gordon": "Anthony Gordon", "newcastel": "Newcastle United"}), ("anthony gordon newcastel untied", {"anthony gordon": "Anthony Gordon", "newcastel untied": "Newcastle United"}),
+    ("james forrest celtic", {"james forrest": "James Forrest", "celtic": "Celtic"}), ("chris wood nottingham forrest", {"chris wood": "Chris Wood", "nottingham forrest": "Nottingham Forest"}),
+    ("forrest notingham", {"forrest": "James Forrest", "notingham": "Nottingham Forest"}), ("julian alvares atletico madird", {"julian alvares": "Julián Alvarez", "atletico madird": "Atlético Madrid"}),
+])
+def test_two_names_side_by_side_stay_two(ask, clubs, question, names):
+    assert {written: options[0] for written, options in offered(ask(f"{question} goals", WRONG))} == names
+
+
+def test_a_club_written_in_two_ways_is_asked_about_once(ask, clubs):
+    question = "atletico madird goals and atleti assists"
+    [group] = ask(question, WRONG)["candidates"]
+    assert [question[start:end] for start, end in group["at"]] == ["atletico madird", "atleti"]
+    assert [o["name"] for o in group["options"]] == ["Atlético Madrid"]
+
+
+def test_a_word_several_clubs_share_is_still_asked_about_beside_one_of_them(ask, clubs):
+    assert [w for w, _ in offered(ask("real madird v madrid", WRONG))] == ["real madird", "madrid"]
+
+
+def test_a_misspelled_club_is_answered_only_with_the_one_picked(ask, clubs, conn):
+    picked = conn.execute("select id from teams where name = 'Atlético Madrid'").fetchone()["id"]
+    assert "headline" not in ask("Atlético Madrid last 5", WRONG, chosen={"Atlético Madrid": picked})
+    assert ask("Atlético Madrid last 5", team("Atlético Madrid"), chosen={"Atlético Madrid": picked})["headline"].startswith("Atlético Madrid")
+
+
 # Names nobody picked that the AI still reads
 
 @pytest.mark.parametrize("question", ["who leads the golden boot race", "golden glove winner", "who should win the ballon d'or", "stoppage time winners", "Vinícius Júnior clasico goals", "Vinícius Júnior goals for brazil"])
