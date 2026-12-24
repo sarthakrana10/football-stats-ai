@@ -32,7 +32,6 @@ QUESTION_SECONDS = 20
 CALL_SECONDS = 15
 SQL_SECONDS = 10
 RETRY_WAIT = 0.5
-NOT_HELD = "My data covers"
 SYNC_MAX_AGE = timedelta(hours=3)
 DATABASE_LIMIT_BYTES = 500 * 1024 * 1024
 
@@ -160,7 +159,7 @@ def answer_status(request, answer):
         return "no data"
     if answer["message"] == COULDNT_VERIFY:
         return "couldn't verify"
-    return "declined" if request and request.query == "none" and NOT_HELD not in answer["message"] else "no data"
+    return "declined" if request and request.query == "none" and "My data covers" not in answer["message"] else "no data"
 
 
 def ms_since(started):
@@ -520,8 +519,7 @@ def answer_question(body, conn, ai, state, run_sql):
     state["step"] = "answer"
     if missing := not_held(conn, question, [request.season] if isinstance(request.season, int) else (), bare=request.query != "none"):
         return missing
-    if request.query != "none":
-        request = state["request"] = fill_left_out(request, read, question)
+    request = state["request"] = fill_left_out(request, read, question)
     given = None
     if another_way(conn, request, question):
         request = state["request"] = request.model_copy(update={"query": "none", "rephrasings": None})

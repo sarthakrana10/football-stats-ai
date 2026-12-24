@@ -20,11 +20,12 @@ ALL_TIME = re.compile(r"\b(?:career|ever|history|all[- ]time)\b", re.I)
 MANY_SEASONS = re.compile(r"\b(?:seasons|(?:by|each|every|per) season|career|ever|history|all[- ]time)\b", re.I)
 SEASON = r"(?:(?:19|20)\d\d[/-](?:19|20)?\d\d|\d\d/\d\d)\b"
 WRITTEN_SEASON = re.compile(r"(?<![\d/-])(?:((?:19|20)\d\d)[/-](?:19|20)?|(\d\d)/)(\d\d)\b(?![/-]\d)")
+MONTHS = "january|february|april|june|july|august|september|october|november|december"
 # "On 10/11" and "on Saturday 10/11" are dates.
 ON_A_DATE = re.compile(r"\bon (?:the |\w+day,? )?\d\d/(?:0\d|1[0-2])\b(?!/)", re.I)
 # A year that isn't a season: in a date, or a number such as "2000 minutes".
 NO_SEASON = re.compile(
-    r"\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec) (?:19|20)\d\d\b"
+    rf"\b(?:{MONTHS}|march|may|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec) (?:19|20)\d\d\b"
     r"|\b\d{1,2}/\d{1,2}/\d{2,4}\b|\b\d{4}-\d\d-\d\d\b|\b(?:than|over|under|least) \d{4}\b|\b\d{4}(?:\+| ?(?:min|pass|touch|or more|or fewer))", re.I)
 # A year that stands for a season, such as "in 2007" or "2007 season". Not every number like it: Como 1907 is a club.
 BARE_YEAR = re.compile(
@@ -34,7 +35,6 @@ BARE_YEAR = re.compile(
 HELD_SEASON = re.compile(r"\b(?:(?:this|last|previous|current) (?:season|year|term|campaign)|season before last|(?:two|2) seasons ago|(?:last|past) \w+ seasons|(?:and|or|vs?|versus|than|to|until|with) now)\b", re.I)
 SEASON_RANGE = re.compile(rf"\b(?:since|from|between|before|after|until) (?:the |start of |beginning of |seasons? )*{SEASON}|{SEASON} (?:up )?(?:to|through|until|-|–) ", re.I)
 
-MONTHS = "january|february|april|june|july|august|september|october|november|december"
 # What SEASON_RANGE misses: ranges in words or bare years, several seasons but not all five, months and dates.
 PART_OF_SEASONS = re.compile(
     rf"\bsince\b|\b(?:{MONTHS}|christmas|boxing day|new year)\b"
@@ -163,10 +163,6 @@ def since_before_the_data(question, covered):
     text, written = season_text(question)
     named = written | bare_years(text)
     return bool(named and max(named) < covered[0] and re.search(r"\bsince\b", text, re.I) and not names_a_held_season(question, text, covered))
-
-
-def not_held(seasons, covered):
-    return f"I don't have {season_names(seasons)}. My data covers {season_name(covered[0])} to {season_name(covered[-1])}."
 
 
 def asked_seasons(question, current):

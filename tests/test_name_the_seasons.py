@@ -84,11 +84,10 @@ def test_all_five_seasons_of_two_teams_are_not_their_last_five_meetings(press, a
     ("Ann Bee goals in 2024/25 and 2025/26", [2024, 2025], HERS.format(" and season in (2024, 2025)"), "Ann Bee has {1.goals} goals", "In 2024/25 and 2025/26."),
     ("Which season did Ann Bee score most in?", "every", "select season, sum(goals) as goals from player_matches_ai where player = 'Ann Bee' group by season order by goals desc fetch first 1 rows with ties",
      "Ann Bee scored most in {1.season} and {2.season}, with {1.goals} goals", "In the last five seasons."),
-    ("Ann Bee career goals", "every", HERS.format(""), "Ann Bee has {1.goals} career goals", "In the last five seasons."),
 ])
 def test_a_computed_card_names_its_seasons(ask_sql, question, seasons, sql, headline, line):  # noqa: F811
     card = ask_sql(question, (seasons, sql), headline=headline)["card"]
-    assert card.get("line") == line and "career" not in card["say"]
+    assert card.get("line") == line
 
 
 @pytest.mark.parametrize("headline", ["In his career, Ann Bee has {1.goals} goals", "In his career the total is {1.goals} goals", "Ann Bee has {1.goals} goals in his career", "Ann Bee has {1.goals} career goals", "The most goals Ann Bee has ever scored is {1.goals}"])

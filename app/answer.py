@@ -195,7 +195,7 @@ def not_held(conn, question, read=(), bare=False):
     current = db.current_season(conn)
     covered = range(current - 4, current + 1)
     seasons = rules.seasons_not_held(question, covered, read, bare)
-    return {"message": rules.not_held(seasons, covered)} if seasons else None
+    return {"message": f"I don't have {season_names(seasons)}. My data covers {season_name(covered[0])} to {season_name(current)}."} if seasons else None
 
 
 def absent(conn, players, teams, current):
@@ -262,12 +262,13 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
                 result = {"headline": headline, "proof": sql_checks.trimmed(rows) if note else rows, "answer_type": "computed", "read_as": sql_read_as(reply.sql), "sql": reply.sql}
                 result["card"] = computed_card(reply.headline, headline, rows)
                 first = max(covered[0], sql_checks.first_season(reply.sql))
-                counted = {s for s in sql_checks.seasons_read(reply.sql, covered) or seasons if s >= first}
+                seen = sql_checks.seasons_read(reply.sql, covered)
+                counted = {s for s in seen or seasons if s >= first}
                 if counted and (line := seasons_line(headline, counted, covered)):
                     result["card"]["line"] = line
                 if note:
                     result["cutoff_note"] = note
-                every_season = meant == set(covered) and not rules.asked_seasons(question, current) and sql_checks.seasons_read(reply.sql, covered)
+                every_season = meant == set(covered) and not rules.asked_seasons(question, current) and seen
                 result["assumptions"] = computed_assumptions(reply.sql, question, () if every_season else seasons, current, note)
                 coverage = rules.coverage_note(reply.sql, question, seasons, covered)
                 if every_season:
