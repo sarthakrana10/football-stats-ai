@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import anthropic
 import psycopg
 
-from app import ai_db, answer, db, names, rules
+from app import ai_db, answer, db, names
 from app.accuracy_set import questions
 from app.main import QUESTION_SECONDS, Ask, respond_picking
 from app.rules import season_name
@@ -114,14 +114,10 @@ def totals(request, proof):
         return [{c.replace(" ", "_"): sum(r[c] for r in rows if r[c] != "n/a") for c in columns}]
     if query == "player_comparison":
         return [{k: v for k, v in r.items() if k not in ("competition", "season")} for r in {r["player"]: r for r in rows}.values()]
-    if query == "top_players":
-        return [{"player": r["player"], "total": r["total"]} for r in rows]
     if query == "player_by_season":
         return [r for r in rows if r["games"] != "n/a"]
     if query == "big_games":
         return [{"games": len(rows)}]
-    if query == "rate_ranking":
-        return [{"player": r["player"], request["stat"]: r[rules.stat_name(request["stat"])]} for r in rows]
     return rows
 
 
@@ -180,7 +176,7 @@ def is_correct(want, given):
     request = given["request"] if given["answer_type"] == "verified" else None
     ranked = want.get("ranked")
     if "request" in want:
-        ranked = want["request"]["query"] == "top_players"
+        ranked = library.ranked(want["request"])
         if request and not ranked:
             same_stat = "stat" not in want["request"] or stats_asked(want["request"]) <= stats_asked(request)
             return same_stat and without_links(want["proof"]) == without_links(given["proof"])

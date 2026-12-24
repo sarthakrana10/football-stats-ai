@@ -1,15 +1,18 @@
 """The Verified queries. The rest of the app asks here, and never needs to know which one it has."""
-from app.verified import teams
+from app.verified import competitions, teams
 
 DEFINITIONS = {
     "team_recent_form": teams.TEAM_RECENT_FORM,
     "team_season_record": teams.TEAM_SEASON_RECORD,
+    "top_players": competitions.TOP_PLAYERS,
+    "competition_table": competitions.COMPETITION_TABLE,
     "head_to_head": teams.HEAD_TO_HEAD,
     "team_ranking": teams.TEAM_RANKING,
     "team_by_season": teams.TEAM_BY_SEASON,
     "biggest_results": teams.BIGGEST_RESULTS,
     "team_streak": teams.TEAM_STREAK,
     "team_comparison": teams.TEAM_COMPARISON,
+    "rate_ranking": competitions.RATE_RANKING,
 }
 
 # The AI is sent them in this order. Once all 17 are in DEFINITIONS, its own order will do.
@@ -33,6 +36,12 @@ def defaults(blank):
 
 def lacks_a_blank(request):
     return not all(getattr(request, blank) for blank in DEFINITIONS[request.query].needed)
+
+
+def asks_for_a_stat(request):
+    """Whether the stat is missing and the Verified query would ask for it."""
+    definition = DEFINITIONS.get(request.query)
+    return bool(definition and definition.without and "stat" in definition.needed and not request.stat)
 
 
 def fits(request, question):
@@ -63,3 +72,7 @@ def score(request, rows):
 
 def any_columns(request):
     return request["query"] in DEFINITIONS and DEFINITIONS[request["query"]].any_columns
+
+
+def ranked(request):
+    return request["query"] in DEFINITIONS and DEFINITIONS[request["query"]].ranked

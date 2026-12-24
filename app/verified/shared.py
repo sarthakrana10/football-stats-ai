@@ -13,6 +13,7 @@ COMPETITIONS = {
     "fra.1": "Ligue 1",
     "uefa.champions": "Champions League",
 }
+STAT_KEYS = {"goals": "totalGoals", "assists": "goalAssists"}
 UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in his last 5 games\"."
 
 
@@ -40,6 +41,7 @@ class Definition:
     card: Callable  # (request, found, question)
     score: Callable  # (request as a dict, Proof without links): the rows a Test run compares.
     any_columns: bool  # Whether a Computed Answer with only some of those columns can be right.
+    ranked: bool  # Whether a Test run judges it as a ranking: its leader must be right, and extra rows are ignored.
 
 
 LEAST = r"\b(?:fewest|(?<!at )least|lowest|smallest|narrowest|shortest)\b"
@@ -64,6 +66,15 @@ def plural(n, word):
 
 def nothing(request, current, text):
     return {"message": f"{text}{request._scope}{' yet' if request._seasons == [current] else ''}."}
+
+
+def number(value):
+    value = round(value, 2)
+    return int(value) if value == int(value) else value
+
+
+def player_url(player_id):
+    return f"https://www.espn.com/soccer/player/_/id/{player_id}"
 
 
 def match_url(r):

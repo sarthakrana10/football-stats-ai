@@ -99,36 +99,6 @@ def names_list(names):
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
-def top_card(request, result, question):
-    title, scope = re.match(r"(.*?), most \w+( .*?): top \d+", result["headline"]).groups()
-    rows, named = result["proof"], request.team or request.competition
-    leaders = [r["player"] for r in rows if r["rank"] == 1]
-    best = rows[0]["total"]
-    who = names_list(leaders) if len(leaders) < 4 else f"{len(leaders)} players"
-    return {
-        "tab": f"{title if named else 'Top'} {'scorers' if request.stat == 'goals' else 'assists'}",
-        "number": best, "unit": request.stat[:-1] if best == 1 else request.stat,
-        "say": f"{who} {'leads' if len(leaders) == 1 else 'lead'} {f"{the(title)} " if named else ""}with {count(best, request.stat[:-1])}{scope}{"" if named else " in all competitions"}.",
-        "bars": [{"name": r["player"], "value": r["total"]} for r in rows],
-        "chips": ["And assists?" if request.stat == "goals" else "And goals?", f"{leaders[0]} last 5 games", *([f"{title} last 5 games" if request.team else f"{title} table"] if named else [])],
-    }
-
-
-def table_card(request, result, question):
-    competition = result["headline"].removesuffix(" table")
-    rows = result["proof"]
-    made = {"tab": result["headline"], "chips": [f"{rows[0]['team']} last 5 games", f"Top scorers in {the(competition)}"]}
-    points = [str(r["points"]) for r in rows]
-    if len(rows) < 2 or "group" in rows[0] or not all(p.isdigit() for p in points):
-        return {**made, "say": f"Here's {the(competition)} table."}
-    first, gap = rows[0]["team"], int(points[0]) - int(points[1])
-    lead = f"{count(gap, 'point')} clear" if gap > 0 else f"level on points with {rows[1]['team']}"
-    return {
-        **made, "number": int(points[0]), "unit": "points", "say": f"{first} are top of {the(competition)}, {lead}.",
-        "bars": [{"name": r["team"], "value": int(p)} for r, p in zip(rows, points)],
-    }
-
-
 def comparison_card(request, result, question):
     pair = []
     for part in result["headline"].split("; "):
@@ -175,20 +145,6 @@ def player_by_season_card(request, result, question):
     return by_season_card(request, result["proof"], name, surname(name), "has", "And assists?" if request.stat == "goals" else "And goals?")
 
 
-def rate_card(request, result, question):
-    rows, word = result["proof"], stat_name(request.stat)
-    percent, unit = "%" if word.endswith(" %") else "", word.removesuffix(" %")
-    leaders, best = [r["player"] for r in rows if r["rank"] == 1], rows[0][word]
-    who = names_list(leaders) if len(leaders) < 4 else f"{len(leaders)} players"
-    return {
-        "tab": f"Best {unit}", "number": best, "unit": f"{percent} {unit}".strip(),
-        "say": f"{who} {'has' if len(leaders) == 1 else 'have'} the best {unit}{request._scope}, with {best}{percent}.",
-        "line": result["cutoff_note"],
-        "bars": [{"name": r["player"], "value": r[word]} for r in rows],
-        "chips": [f"{leaders[0]} last 5 games"],
-    }
-
-
 def big_games_card(request, result, question):
     name, rest = re.match(r"(.*?) \([^()]*\): (.*)", result["headline"]).groups()
     n, unit = rest.split(" ")[:2]
@@ -216,8 +172,8 @@ def opponents_card(request, result, question):
 
 CARDS = {
     "player_recent_form": player_card, "player_season_stat": player_card,
-    "top_players": top_card, "competition_table": table_card, "player_comparison": comparison_card,
-    "player_by_season": player_by_season_card, "rate_ranking": rate_card, "big_games": big_games_card, "favourite_opponents": opponents_card,
+    "player_comparison": comparison_card,
+    "player_by_season": player_by_season_card, "big_games": big_games_card, "favourite_opponents": opponents_card,
 }
 
 

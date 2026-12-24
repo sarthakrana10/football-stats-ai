@@ -106,6 +106,7 @@ TEAM_RECENT_FORM = Definition(
     card=form_card,
     score=every_row,
     any_columns=False,
+    ranked=False,
 )
 
 
@@ -154,6 +155,7 @@ TEAM_SEASON_RECORD = Definition(
     # The last row is the total.
     score=lambda request, rows: [{k.replace(" ", "_"): v for k, v in rows[-1].items() if k not in ("competition", "season")}],
     any_columns=True,
+    ranked=False,
 )
 
 
@@ -253,6 +255,7 @@ HEAD_TO_HEAD = Definition(
     card=meetings_card,
     score=every_row,
     any_columns=False,
+    ranked=False,
 )
 
 
@@ -327,6 +330,7 @@ TEAM_RANKING = Definition(
     card=ranking_card,
     score=every_row,
     any_columns=False,
+    ranked=False,
 )
 
 
@@ -377,6 +381,7 @@ TEAM_BY_SEASON = Definition(
     card=team_by_season_card,
     score=lambda request, rows: [r for r in rows if r["games"] != "n/a"],
     any_columns=False,
+    ranked=False,
 )
 
 # What each list of matches is called: its first, any of them, and in the Card's tab.
@@ -446,6 +451,7 @@ BIGGEST_RESULTS = Definition(
     card=biggest_card,
     score=every_row,
     any_columns=False,
+    ranked=False,
 )
 
 # Each run's name, which matches keep it going, and what one or more of them are called.
@@ -528,6 +534,7 @@ TEAM_STREAK = Definition(
     card=streak_card,
     score=every_row,
     any_columns=False,
+    ranked=False,
 )
 
 
@@ -596,4 +603,5 @@ TEAM_COMPARISON = Definition(
     card=comparison_card,
     score=every_row,
     any_columns=False,
+    ranked=False,
 )
