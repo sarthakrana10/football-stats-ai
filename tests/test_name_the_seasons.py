@@ -100,3 +100,14 @@ def test_five_seasons_never_sound_like_a_career(ask_sql, headline):  # noqa: F81
 def test_the_best_season_is_the_best_of_five(ask):  # noqa: F811
     card = ask(q("player_by_season", player="Ann Bee", stat="goals", season="every"), "Ann Bee goals each season")["card"]
     assert card["line"] == "In the last five seasons."
+
+
+@pytest.mark.parametrize("request_, question, line", [
+    (q("player_recent_form", player="Ann Bee", stat="goals", games=5), "Ann Bee last 5 games", "In 2025/26 and 2026/27."),
+    (q("player_recent_form", player="Ann Bee", stat="goals", games=3), "Ann Bee last 3 games", "In 2026/27."),
+    (q("player_recent_form", player="Ann Bee", stat="goals", games=20), "Ann Bee last 20 games", "Only 7 in the last five seasons."),
+    (q("team_recent_form", team="PSV", games=5), "PSV last 5 games", "In 2025/26 and 2026/27."),
+    ({**MEETINGS, "games": 4}, "PSV v Ajax last 4 meetings", "PSV 2 wins, Ajax 1 win, 1 draw. In 2025/26 and 2026/27."),
+])
+def test_a_card_of_the_last_games_or_meetings_names_the_seasons_they_were_in(ask, request_, question, line):  # noqa: F811
+    assert ask(request_, question)["card"]["line"] == line

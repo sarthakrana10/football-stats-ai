@@ -661,14 +661,19 @@ def build_answer(conn, request, question=""):
     if request.query == "none":
         result = {"message": OPINION, "rephrasings": request.rephrasings[:2]}
     else:
+        found = library.answer(conn, request, question)
         # "season" takes the place of "seasons", so the reply's keys keep their order.
-        result = dict(("season", season_range(v, current)) if k == "seasons" else (k, v) for k, v in library.answer(conn, request, question).items())
+        result = dict(("season", season_range(v, current)) if k == "seasons" else (k, v) for k, v in found.items())
     if "headline" in result:
         result["answer_type"] = "verified"
         result["read_as"] = read_as(request)
         result["assumptions"] = verified_assumptions(request, question, result.get("season"))
         result["summary"] = checked_summary(result.pop("summary"), result["proof"], [row["name"] for row in request._named.values()])
         result["card"] = result.pop("card")  # Moved to the end, as the keys of every Answer come in the same order.
+        line = result["card"].get("line") or ""
+        # A query without a season, such as the last 5 games, has it only in its rows. "Only 3 in the last five seasons" already says which.
+        if not request._seasons and "last five seasons" not in line:
+            result["card"]["line"] = f"{line} {seasons_line('', set(found['seasons']), range(current - 4, current + 1))}".strip()
         if switch := other_seasons(request, question, current):
             result["card"]["chips"] = with_switch(result["card"]["chips"], switch)
         if note:
