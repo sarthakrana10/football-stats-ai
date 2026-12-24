@@ -1,7 +1,8 @@
 """A player season by season, rates, big games and favourite opponents, on the small league of test_blanks."""
 import pytest
 
-from app import answer, db
+from app import db
+from app.verified import library
 from tests.test_blanks import ask, computed, q  # noqa: F401
 
 SEASONS = q("player_by_season", player="Ann Bee", stat="goals", season="every")
@@ -23,7 +24,7 @@ def rates(ask, conn):  # noqa: F811
 
 
 def test_the_library_has_seventeen_searches():
-    assert len(answer.VERIFIED) == 17
+    assert len(library.DEFINITIONS) == 17
 
 
 # Season by season

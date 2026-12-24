@@ -144,7 +144,7 @@ def row_matches(want, got):
 
 
 def stats_asked(request):
-    return set((request["stat"] or answer.DEFAULT_STAT.get(request["query"], "goals")).split("_and_"))
+    return set((request["stat"] or library.default(request["query"], "stat", "goals")).split("_and_"))
 
 
 def names_another(rows, got, headline):

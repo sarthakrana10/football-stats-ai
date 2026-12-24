@@ -13,6 +13,7 @@ import pytest
 from app import accuracy, ai_db, answer, db, espn
 from app.accuracy_set import questions
 from app.check_ai import req
+from app.verified import library
 from tests.stand_in import asked, reply
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
@@ -222,7 +223,7 @@ def verified_requests():
 
 
 def test_every_verified_query_has_a_verified_case_with_a_request():
-    assert {c["reference"]["query"] for c in verified_requests()} == set(answer.VERIFIED)
+    assert {c["reference"]["query"] for c in verified_requests()} == set(library.DEFINITIONS)
 
 
 def test_no_verified_case_is_sent_to_a_computed_answer(schema):

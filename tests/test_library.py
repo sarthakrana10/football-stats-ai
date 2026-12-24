@@ -6,7 +6,7 @@ import pytest
 from app.accuracy_set import questions
 from app.answer import PICK
 from app.check_ai import CASES
-from app.verified import library
+from app.verified import competitions, library, players, teams
 from app.verified.shared import Definition
 
 
@@ -21,8 +21,6 @@ def lacking(name, definition):
     prompt = [f"prompt for {blank}" for blank in definition.blanks if blank not in definition.prompt]
     if f"\n{name}: {definition.prompt}\n" not in PICK:
         prompt.append("its paragraph in PICK")
-    if name not in library.ORDER:
-        prompt.append("a place in ORDER")
     free = [] if name in {pick["query"] for _, pick in CASES} else ["a case in the free pick check"]
     asked = {c["reference"]["query"] for c in questions(2026) if c["answer_type"] == "verified" and isinstance(c["reference"], dict)}
     return parts + prompt + free + ([] if name in asked else ["a Verified case in the paid test set"])
@@ -36,7 +34,7 @@ def test_a_definition_lacks_nothing(name):
 def test_what_is_missing_is_named():
     definition = library.DEFINITIONS["team_streak"]
     assert lacking("team_streak", dataclasses.replace(definition, card=None)) == ["card"]
-    assert lacking("new_query", definition) == ["its paragraph in PICK", "a place in ORDER", "a case in the free pick check", "a Verified case in the paid test set"]
+    assert lacking("new_query", definition) == ["its paragraph in PICK", "a case in the free pick check", "a Verified case in the paid test set"]
 
 
 @pytest.mark.parametrize("name, change, missing", [
@@ -51,10 +49,24 @@ def test_parts_that_do_not_fit_together_are_named(name, change, missing):
     assert lacking(name, dataclasses.replace(library.DEFINITIONS[name], **change)) == missing
 
 
-def test_a_definition_left_out_of_the_order_is_named(monkeypatch):
-    monkeypatch.setattr(library, "ORDER", tuple(name for name in library.ORDER if name != "team_streak"))
-    assert lacking("team_streak", library.DEFINITIONS["team_streak"]) == ["a place in ORDER"]
+def test_the_ai_is_sent_all_17_in_their_order():
+    assert list(library.DEFINITIONS) == [
+        "player_recent_form", "player_season_stat", "team_recent_form", "team_season_record", "top_players", "competition_table",
+        "head_to_head", "player_comparison", "team_ranking", "team_by_season", "biggest_results", "team_streak", "team_comparison",
+        "player_by_season", "rate_ranking", "big_games", "favourite_opponents",
+    ]
+    places = [PICK.index(f"\n{name}: ") for name in library.DEFINITIONS]
+    assert places == sorted(places)
 
 
-def test_no_part_has_a_default():
-    assert all(f.default is f.default_factory is dataclasses.MISSING for f in dataclasses.fields(Definition))
+def test_every_definition_is_in_the_library():
+    written = {name.lower() for module in (competitions, players, teams) for name, value in vars(module).items() if isinstance(value, Definition)}
+    assert written == set(library.DEFINITIONS)
+
+
+@pytest.mark.parametrize("part", [f.name for f in dataclasses.fields(Definition)])
+def test_a_part_left_out_is_named(part):
+    parts = dict(vars(library.DEFINITIONS["team_streak"]))
+    del parts[part]
+    with pytest.raises(TypeError, match=f"'{part}'"):
+        Definition(**parts)

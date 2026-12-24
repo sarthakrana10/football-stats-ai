@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from app import answer, db, espn
 from app.check_ai import CASES
 from app.main import app, get_client, get_conn, get_run_sql
+from app.verified import library
 from tests.stand_in import StandInAI, post_picking
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
@@ -119,7 +120,7 @@ def test_question_is_answered_from_the_data(ask, question, expected):
 def test_there_are_a_few_dozen_questions_covering_every_type():
     assert 30 <= len(CASES) <= 60
     assert {e["query"] for _, e in CASES} == {
-        *answer.VERIFIED, "none",
+        *library.DEFINITIONS, "none",
     }
 
 

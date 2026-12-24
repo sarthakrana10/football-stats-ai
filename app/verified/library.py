@@ -1,6 +1,7 @@
 """The Verified queries. The rest of the app asks here, and never needs to know which one it has."""
 from app.verified import competitions, players, teams
 
+# The AI is sent them in this order.
 DEFINITIONS = {
     "player_recent_form": players.PLAYER_RECENT_FORM,
     "player_season_stat": players.PLAYER_SEASON_STAT,
@@ -21,23 +22,24 @@ DEFINITIONS = {
     "favourite_opponents": players.FAVOURITE_OPPONENTS,
 }
 
-# The AI is sent them in this order. Once all 17 are in DEFINITIONS, its own order will do.
-ORDER = (
-    "player_recent_form", "player_season_stat", "team_recent_form", "team_season_record", "top_players", "competition_table", "head_to_head", "player_comparison",
-    "team_ranking", "team_by_season", "biggest_results", "team_streak", "team_comparison", "player_by_season", "rate_ranking", "big_games", "favourite_opponents",
-)
+
+def prompt():
+    """The part of the prompt that lists the Verified queries."""
+    return "\n\n".join(f"{name}: {d.prompt}" for name, d in DEFINITIONS.items())
 
 
-def in_order(parts):
-    return {name: parts[name] for name in ORDER if name in parts}
+def with_opponent(player):
+    """The names of the queries whose opponent is a player, or of those where it is a team, as the prompt lists them."""
+    return " and ".join(name for name, d in DEFINITIONS.items() if "opponent" in d.blanks and ("player" in d.blanks) == player)
 
 
-def prompt(name):
-    return f"{name}: {DEFINITIONS[name].prompt}"
+def blanks(query):
+    return DEFINITIONS[query].blanks if query in DEFINITIONS else ()
 
 
-def defaults(blank):
-    return {name: d.defaults[blank] for name, d in DEFINITIONS.items() if blank in d.defaults}
+def default(query, blank, usual=None):
+    """What an empty blank counts as: the Verified query's own default, or else the usual one."""
+    return DEFINITIONS[query].defaults.get(blank, usual) if query in DEFINITIONS else usual
 
 
 def lacks_a_blank(request):
@@ -46,13 +48,15 @@ def lacks_a_blank(request):
 
 def asks_for_a_stat(request):
     """Whether the stat is missing and the Verified query would ask for it."""
-    definition = DEFINITIONS.get(request.query)
-    return bool(definition and definition.without and "stat" in definition.needed and not request.stat)
+    definition = DEFINITIONS[request.query]
+    return bool(definition.without and "stat" in definition.needed and not request.stat)
 
 
 def fits(request, question):
     """Whether the Verified query can answer the question, or ask for what is missing. If not, it gets a Computed Answer."""
     definition = DEFINITIONS[request.query]
+    if definition.stats and request.stat not in (None, *definition.stats):
+        return False
     return not (definition.without is None and lacks_a_blank(request) or definition.rules_out(request, question))
 
 
@@ -77,8 +81,8 @@ def score(request, rows):
 
 
 def any_columns(request):
-    return request["query"] in DEFINITIONS and DEFINITIONS[request["query"]].any_columns
+    return DEFINITIONS[request["query"]].any_columns
 
 
 def ranked(request):
-    return request["query"] in DEFINITIONS and DEFINITIONS[request["query"]].ranked
+    return DEFINITIONS[request["query"]].ranked

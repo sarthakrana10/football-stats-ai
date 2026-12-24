@@ -24,20 +24,17 @@ OPINION = "I can't answer that yet. Try one of these instead:"
 NO_PENALTIES = "I don't have penalty goals or misses, only total goals."
 
 
-VERIFIED = library.in_order({name: (d.label, d.blanks) for name, d in library.DEFINITIONS.items()})
-STATS = library.in_order({name: d.stats for name, d in library.DEFINITIONS.items() if d.stats})
-BY_SEASON = tuple(name for name, d in library.DEFINITIONS.items() if d.every_season)
 NAMES = ("player", "team", "opponent", "against")
 
 
 class Request(BaseModel):
     # The AI must fill in every blank, even with null, or it could leave out a condition without noticing.
     model_config = ConfigDict(extra="forbid", json_schema_extra=lambda schema: schema.update(required=[k for k in schema["properties"] if k != "rephrasings"]))
-    query: Literal[tuple(VERIFIED) + ("none",)]
+    query: Literal[(*library.DEFINITIONS, "none")]
     player: str | None
     team: str | None
     opponent: str | None
-    stat: Literal[tuple(dict.fromkeys(stat for stats in STATS.values() for stat in stats))] | None
+    stat: Literal[tuple(dict.fromkeys(stat for d in library.DEFINITIONS.values() for stat in d.stats))] | None
     games: int | None
     competition: Literal[tuple(COMPETITIONS)] | None
     limit: int | None
@@ -67,7 +64,7 @@ Never answer it, and never add a condition nobody asked for."""
 
 PICK = f"""You pick the Verified query that answers a football stats question and fill its blanks, as a JSON request.
 
-The message is a JSON object with "question" and "found". "found" lists the players and teams the question names, each with the records that match it. found.players and found.teams are keyed by the name as written in the question. A player blank, and the opponent blank of player_comparison, takes one of the found.players keys. A team or against blank, and the opponent blank of head_to_head and team_comparison, takes one of the found.teams keys. Never copy one of the matching records into a blank. Never put a player in a team blank or a team in a player blank.
+The message is a JSON object with "question" and "found". "found" lists the players and teams the question names, each with the records that match it. found.players and found.teams are keyed by the name as written in the question. A player blank, and the opponent blank of {library.with_opponent(player=True)}, takes one of the found.players keys. A team or against blank, and the opponent blank of {library.with_opponent(player=False)}, takes one of the found.teams keys. Never copy one of the matching records into a blank. Never put a player in a team blank or a team in a player blank.
 "unknown", if it is there, lists words that match no player or team in the data. If the question uses them as the name of a player or team, put them in the blank as they are written, or in full for a short name such as "KDB".
 
 These blanks mean the same on every query that takes them. Each is null unless the question asks for it:
@@ -78,39 +75,7 @@ These blanks mean the same on every query that takes them. Each is null unless t
 
 The Verified queries are listed with the blanks each one takes. Every other blank is null.
 
-{library.prompt("player_recent_form")}
-
-{library.prompt("player_season_stat")}
-
-{library.prompt("team_recent_form")}
-
-{library.prompt("team_season_record")}
-
-{library.prompt("top_players")}
-
-{library.prompt("competition_table")}
-
-{library.prompt("head_to_head")}
-
-{library.prompt("player_comparison")}
-
-{library.prompt("team_ranking")}
-
-{library.prompt("team_by_season")}
-
-{library.prompt("biggest_results")}
-
-{library.prompt("team_streak")}
-
-{library.prompt("team_comparison")}
-
-{library.prompt("player_by_season")}
-
-{library.prompt("rate_ranking")}
-
-{library.prompt("big_games")}
-
-{library.prompt("favourite_opponents")}
+{library.prompt()}
 
 If no Verified query fits, the question asks for something a query's blanks can't express (such as "against top 6 teams", "since January", "since 2023/24", "from 2023 to 2025", "last 3 seasons", this season compared with last, next season, a month, a date, "in games he started", a player's stats for one club, or a season on a query that takes none), its stat is not one a query lists word for word (big chances, cards, tackles and fouls are not listed, and big chances are not chances), or the question names more than two players, the query is "none" with every blank null. "rephrasings" is null too: a question match records could answer, such as "Haaland's goals in games he started" or "Which team has the most points away from home?", is never an opinion, even when no Verified query fits it.
 
@@ -454,7 +419,7 @@ def interpret(conn, question, client=None, read=None):
 def settle(conn, request, read, question):
     """Puts the players and teams that were picked in the request's blanks. For a name nobody picked it returns the Candidates or a message, never a guess."""
     asked = []
-    for slot in [s for s in NAMES if request.query != "none" and s in VERIFIED[request.query][1]]:
+    for slot in [s for s in NAMES if s in library.blanks(request.query)]:
         if name := getattr(request, slot):
             row, problem = settled_name(conn, read, kind_of(request, slot), name, question)
             if "message" in problem:
@@ -518,14 +483,8 @@ def names_shown(conn, answer, read):
     return {**{row["name"]: row["id"] for rows in shown.values() for row in rows.values()}, **picked, **answer.get("names", {})}
 
 
-DEFAULT_STAT = library.defaults("stat")
-DEFAULT_LIMIT = library.defaults("limit")
-DEFAULT_SEASON = library.defaults("season")
-TEAM_QUERIES = ("team_recent_form", "team_season_record", "head_to_head")
-
-
 def kind_of(request, slot):
-    return "players" if slot == "player" or slot == "opponent" and "player" in VERIFIED[request.query][1] else "teams"
+    return "players" if slot == "player" or slot == "opponent" and "player" in library.blanks(request.query) else "teams"
 
 
 AGAINST_A_GROUP = re.compile(r"\b(?:against|vs?|versus) (?:the )?(?:top|bottom|big) \w+", re.I)
@@ -535,18 +494,16 @@ HAT_TRICK = re.compile(r"\bhat[- ]?tricks?\b", re.I)
 def another_way(conn, request, question):
     """Whether the question needs a Computed Answer, whatever the AI picked."""
     word = rules.everyday_word(question)
-    if word and (request.query == "none" or "stat" in VERIFIED[request.query][1] and request.stat != word[1]):
-        return True
-    if request.query in STATS and request.stat not in (None, *STATS[request.query]):
+    if word and (request.query == "none" or "stat" in library.blanks(request.query) and request.stat != word[1]):
         return True
     if (request.query == "none" or library.asks_for_a_stat(request)) and not re.search(r"\b(?:will|should|could)\b", question, re.I):
         return any(re.search(rf"\b{re.escape(rules.stat_name(c))}\b", question, re.I) for c in db.MATCH_STATS)
     if request.query == "none":
         return False
-    blanks = VERIFIED[request.query][1]
+    blanks = library.blanks(request.query)
     if HAT_TRICK.search(question) and (request.query, request.at_least) != ("big_games", 3):
         return True
-    if request.query in library.DEFINITIONS and not library.fits(request, question):
+    if not library.fits(request, question):
         return True
     # A condition the query has no blank for would be dropped without a word.
     if any(getattr(request, blank) not in (None, "this") for blank in (*NAMES, "season", "venue", "at_least") if blank not in blanks):
@@ -560,7 +517,7 @@ def another_way(conn, request, question):
         return True
     if "season" not in blanks:
         return bool((asked or {current}) - {current})
-    if request.query in BY_SEASON:
+    if library.DEFINITIONS[request.query].every_season:
         return bool(asked)
     if not asked and rules.MANY_SEASONS.search(question) and (request.season == "this" or request.season is None and "games" not in blanks and not request.against):
         return True
@@ -568,15 +525,15 @@ def another_way(conn, request, question):
 
 
 def verified_assumptions(request, question, season):
-    blanks = VERIFIED[request.query][1]
+    blanks = library.blanks(request.query)
     numbers = numbers_in(question)
-    default_stat = request.stat == DEFAULT_STAT.get(request.query, "goals") and not re.search(r"goal|scor|assist|g\+a|\bw[io]n", question, re.I)
+    default_stat = request.stat == library.default(request.query, "stat", "goals") and not re.search(r"goal|scor|assist|g\+a|\bw[io]n", question, re.I)
     word = rules.everyday_word(question)
     return [label for label in (
         "games" not in blanks and not rules.asked_seasons(question, 0) and f"Season{'s' if len(request._seasons or ()) > 1 else ''}: {season}",
         "competition" in blanks and "games" not in blanks and not request.competition and "All competitions",
-        "games" in blanks and request.games == 5 and "5" not in numbers and f"Last 5 {'matches' if request.query in TEAM_QUERIES else 'games'}",
-        "limit" in blanks and request.limit == DEFAULT_LIMIT.get(request.query, 10) and str(request.limit) not in numbers and f"Top {request.limit}",
+        "games" in blanks and request.games == 5 and "5" not in numbers and f"Last 5 {'games' if 'player' in blanks else 'matches'}",
+        "limit" in blanks and request.limit == library.default(request.query, "limit", 10) and str(request.limit) not in numbers and f"Top {request.limit}",
         "stat" in blanks and default_stat and f"Stat: {rules.stat_name(request.stat)}",
         word and word[1] == request.stat and rules.word_label(word),
     ) if label]
@@ -585,12 +542,12 @@ def verified_assumptions(request, question, season):
 def build_answer(conn, request, question=""):
     request = request.model_copy(update={
         "games": min(max(request.games or 5, 1), 50),
-        "limit": min(max(request.limit or DEFAULT_LIMIT.get(request.query, 10), 1), 50),
-        "stat": request.stat or DEFAULT_STAT.get(request.query),
+        "limit": min(max(request.limit or library.default(request.query, "limit", 10), 1), 50),
+        "stat": request.stat or library.default(request.query, "stat"),
     })
     current = db.current_season(conn)
     note = None
-    if request.query != "none" and "season" in VERIFIED[request.query][1]:
+    if "season" in library.blanks(request.query):
         note = fill_seasons(request, question, current)
     request._scope = scope(request, current)
     if request.query == "none":
@@ -617,14 +574,14 @@ def fill_seasons(request, question, current):
     covered = range(current - 4, current + 1)
     asked = rules.asked_seasons(question, current)
     season = next(iter(asked)) if asked else {"this": current, "last": current - 1, "before last": current - 2}.get(request.season, request.season)
-    if {"games", "season"} <= set(VERIFIED[request.query][1]):
+    if {"games", "season"} <= set(library.blanks(request.query)):
         # 5 is only the default, and a named season has all its meetings.
         if season is not None and request.games == 5 and "5" not in numbers_in(question):
             request.games = None
-    elif request.query in BY_SEASON:
+    elif library.DEFINITIONS[request.query].every_season:
         season = "every"
     elif season is None:
-        season = "every" if request.against else DEFAULT_SEASON.get(request.query, current)
+        season = "every" if request.against else library.default(request.query, "season", current)
     if season is not None:
         request._seasons = list(covered) if season == "every" else [min(max(season, covered[0]), current)]
     seasons = set(request._seasons or covered)
@@ -650,8 +607,7 @@ def scope(request, current):
 
 
 def read_as(request):
-    label, blanks = VERIFIED[request.query]
-    team = request.query in TEAM_QUERIES
+    blanks = library.blanks(request.query)
     parts = []
     for blank in blanks:
         value = request._seasons if blank == "season" else getattr(request, blank)
@@ -666,7 +622,7 @@ def read_as(request):
         elif blank == "competition":
             parts.append(COMPETITIONS.get(value, "all competitions"))
         elif blank == "games":
-            parts.append(f"last {plural(value, 'match' if team else 'game')}")
+            parts.append(f"last {plural(value, 'game' if 'player' in blanks else 'match')}")
         elif blank == "season":
             parts.append(" to ".join(season_name(s) for s in dict.fromkeys((value[0], value[-1]))))
         elif blank == "venue":
@@ -675,7 +631,7 @@ def read_as(request):
             parts.append(f"{value} or more in a game")
         else:
             parts.append(f"top {value}")
-    return f"{label}: {', '.join(parts)}"
+    return f"{library.DEFINITIONS[request.query].label}: {', '.join(parts)}"
 
 
 def checked_summary(text, proof):
