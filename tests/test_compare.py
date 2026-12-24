@@ -78,7 +78,7 @@ def test_a_name_picked_first_stays_picked_in_a_conversation(schema, monkeypatch)
 def test_a_slow_reference_query_is_tried_again(monkeypatch):
     tries = []
 
-    def slow_once(sql):
+    def slow_once(sql, timeout_ms):
         tries.append(sql)
         if len(tries) == 1:
             raise psycopg.errors.QueryCanceled("canceling statement due to statement timeout")

@@ -43,12 +43,14 @@ def fresh_names(monkeypatch):
         return names_index(conn)
 
     class Unrefreshed:
-        """Reads what the season view would hold. Refreshing it here would lock out the other connections a test uses."""
+        """Reads what the season table would hold. Refreshing it here would lock out the other connections a test uses."""
         def __init__(self, conn):
             self.conn = conn
 
         def execute(self, sql, params):
-            view = self.conn.execute("select pg_get_viewdef('player_seasons_ai'::regclass) as sql").fetchone()["sql"].rstrip(";").replace("%", "%%")
+            view, matches = (self.conn.execute("select pg_get_viewdef(%s::regclass) as sql", (v,)).fetchone()["sql"].rstrip(";").replace("%", "%%")
+                             for v in ("player_seasons_ai", "player_matches_ai"))
+            view = view.replace("FROM player_matches_ai", f"FROM ({matches}) as player_matches_ai")
             return self.conn.execute(sql.replace("from player_seasons_ai", f"from ({view}) as player_seasons_ai").replace("as player_seasons_ai s,", "as s,"), params)
 
     def fresh_names(conn, everyone=False):

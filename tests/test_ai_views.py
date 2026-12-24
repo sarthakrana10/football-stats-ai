@@ -8,7 +8,7 @@ import pytest
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 
-from app import ai_db, db, espn
+from app import ai_db, db, espn, preview_db
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 HAALAND = "253989"
@@ -42,6 +42,30 @@ def schema():
     with db.connect() as conn:
         conn.execute(f"drop schema {name} cascade")
         conn.commit()
+
+
+@pytest.fixture
+def old_database(schema):
+    """A database from before the match table was stored: a plain match view, with both roles already let in."""
+    name = f"test_ai_{uuid.uuid4().hex[:8]}"
+    with db.connect() as conn:
+        db.create_login_role(conn, preview_db.ROLE, "test")
+        conn.execute(f"create schema {name}")
+        conn.execute(f"set search_path to {name}")
+        db.create_tables(conn)
+        matches, seasons = (conn.execute("select pg_get_viewdef(%s::regclass) as sql", (v,)).fetchone()["sql"] for v in ai_db.VIEWS)
+        conn.execute("drop materialized view player_seasons_ai, player_matches_ai")
+        conn.execute(f"create view player_matches_ai as {matches}")
+        conn.execute(f"create materialized view player_seasons_ai as {seasons}")
+        conn.execute("create unique index player_seasons_ai_key on player_seasons_ai (player_id, competition, season)")
+        ai_db.grant_views(conn, name)
+        preview_db.grant(conn, name)
+        for f in FIXTURES.glob("*.json"):
+            db.save_match(conn, *espn.parse_match(json.loads(f.read_text())))
+        conn.commit()
+        conn.autocommit = True  # as the sync connects
+        yield conn, name
+        conn.execute(f"drop schema {name} cascade")
 
 
 def add_boundary_players(conn):
@@ -178,3 +202,63 @@ def test_ai_query_may_use_percent_signs_and_a_trailing_semicolon(ai, schema):
 
 def test_results_are_capped_by_the_row_limit(ai, schema):
     assert len(run(ai, schema, "select * from player_matches_ai", row_limit=3)) == 3
+
+
+def stored(conn):
+    return conn.execute("""select c.relname as name, c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                           where n.nspname = current_schema() and (c.relkind = 'm' or c.relname like 'player_%_ai%') order by 1""").fetchall()
+
+
+def test_an_old_database_changes_over_to_the_stored_match_table(old_database, ai):
+    conn, name = old_database
+    before = run(ai, name, "select * from player_matches_ai order by match_id, player_id")
+    ai.commit()
+    assert len(before) > 100
+
+    db.create_tables(conn)
+
+    assert conn.execute("select relkind from pg_class where oid = 'player_matches_ai'::regclass").fetchone()["relkind"] == "m"
+    assert run(ai, name, "select * from player_matches_ai order by match_id, player_id") == before
+    assert run(ai, name, "select sum(apps) as n from player_seasons_ai")[0]["n"] == len(before)
+    ai.commit()
+    assert conn.execute("select has_table_privilege(%s, 'player_seasons_ai', 'select') as ok", (preview_db.ROLE,)).fetchone()["ok"]
+    assert not conn.execute("select has_table_privilege(%s, 'player_matches_ai', 'select') as ok", (preview_db.ROLE,)).fetchone()["ok"]
+
+    built = stored(conn)
+    assert {"player_matches_ai_key", "player_matches_ai_season_idx", "player_seasons_ai_key"} <= {r["name"] for r in built}
+    db.create_tables(conn)
+    assert stored(conn) == built, "a later sync built the tables again"
+    db.refresh_ai_views(conn)
+
+
+@pytest.mark.parametrize("missing", ["materialized view player_seasons_ai", "index player_matches_ai_key", "index player_matches_ai_season_idx"])
+def test_a_missing_table_or_index_is_built_again(old_database, missing):
+    conn, _ = old_database
+    db.create_tables(conn)
+    names = [r["name"] for r in stored(conn)]
+    conn.execute(f"drop {missing}")
+    db.create_tables(conn)
+    assert [r["name"] for r in stored(conn)] == names
+    db.refresh_ai_views(conn)
+
+
+def test_a_changeover_that_fails_leaves_the_old_views_readable(old_database, ai):
+    conn, name = old_database
+    conn.execute("create view in_the_way as select * from player_seasons_ai")
+    before = stored(conn)
+    with pytest.raises(psycopg.errors.DependentObjectsStillExist):
+        db.create_tables(conn)
+    assert stored(conn) == before
+    assert run(ai, name, "select count(*) as n from player_matches_ai")[0]["n"] > 100
+
+
+def test_readers_are_not_blocked_while_the_tables_are_refreshed(old_database, ai):
+    conn, name = old_database
+    db.create_tables(conn)
+    with conn.transaction():
+        conn.execute("delete from appearances")
+        db.refresh_ai_views(conn)
+        for view in ai_db.VIEWS:
+            assert run(ai, name, f"select count(*) as n from {view}", timeout_ms=2000)[0]["n"] > 0
+        ai.commit()
+    assert [run(ai, name, f"select count(*) as n from {view}")[0]["n"] for view in ai_db.VIEWS] == [0, 0]

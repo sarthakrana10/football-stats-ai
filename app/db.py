@@ -163,8 +163,16 @@ def ratio(top, bottom, scale):
             f" / nullif(sum({bottom}) filter (where ({top}) is not null), 0)")
 
 
+# Built under new names and then swapped in, so readers only wait for the swap and its indexes. One DO block is one transaction.
+# shortcut: a database that already has both stored tables and their indexes is left alone, so changing these columns needs its own changeover.
 AI_VIEWS = f"""
-create or replace view player_matches_ai as
+do $$ begin
+if (select count(*) from pg_indexes where schemaname = current_schema()
+    and indexname in ('player_matches_ai_key', 'player_matches_ai_season_idx', 'player_seasons_ai_key')) = 3 then
+    return;
+end if;
+
+create materialized view player_matches_ai_new as
 select a.player_id, p.name as player, a.team_id, t.name as team, a.match_id, m.competition, m.season,
        (m.kickoff at time zone 'UTC')::date as match_date, m.home_team_id = a.team_id as at_home,
        opp.name as opponent,
@@ -179,13 +187,7 @@ join teams t on t.id = a.team_id
 join teams opp on opp.id = case when m.home_team_id = a.team_id then m.away_team_id else m.home_team_id end
 left join detailed_stats d on d.match_id = a.match_id and d.player_id = a.player_id;
 
-do $$ begin
-    if exists (select from pg_views where schemaname = current_schema() and viewname = 'player_seasons_ai') then
-        drop view player_seasons_ai;
-    end if;
-end $$;
-
-create materialized view if not exists player_seasons_ai as
+create materialized view player_seasons_ai_new as
 with team_games as (
     select team_id, competition, season, count(*)::int as team_matches
     from (select home_team_id as team_id, competition, season from matches
@@ -200,7 +202,7 @@ with team_games as (
            {", ".join(f"sum({col}) as {col}" for col in MATCH_STATS)},
            {", ".join(f"{ratio(expr, 'minutes', 90)} as {col}_per90" for col, expr in PER90.items())},
            {", ".join(f"{ratio(top, bottom, scale)} as {col}" for col, (top, bottom, scale) in RATIOS.items())}
-    from player_matches_ai
+    from player_matches_ai_new
     group by player_id, competition, season
 )
 select s.player_id, p.name as player, s.team_id, t.name as team, s.competition, s.season,
@@ -214,12 +216,24 @@ join players p on p.id = s.player_id
 join teams t on t.id = s.team_id
 join team_games tg on tg.team_id = s.team_id and tg.competition = s.competition and tg.season = s.season;
 
-create unique index if not exists player_seasons_ai_key on player_seasons_ai (player_id, competition, season);
+execute format('drop materialized view if exists %I.player_seasons_ai', current_schema());
+if exists (select from pg_matviews where schemaname = current_schema() and matviewname = 'player_matches_ai') then
+    execute format('drop materialized view %I.player_matches_ai', current_schema());
+else
+    execute format('drop view if exists %I.player_matches_ai', current_schema());
+end if;
+alter materialized view player_matches_ai_new rename to player_matches_ai;
+alter materialized view player_seasons_ai_new rename to player_seasons_ai;
+create unique index player_matches_ai_key on player_matches_ai (player_id, match_id);
+create index player_matches_ai_season_idx on player_matches_ai (season, competition);
+create unique index player_seasons_ai_key on player_seasons_ai (player_id, competition, season);
 
-do $$ begin
-    if exists (select from pg_roles where rolname = 'stats_ai') then
-        grant select on player_seasons_ai to stats_ai;
-    end if;
+if exists (select from pg_roles where rolname = 'stats_ai') then
+    grant select on player_matches_ai, player_seasons_ai to stats_ai;
+end if;
+if exists (select from pg_roles where rolname = 'stats_preview') then
+    grant select on player_seasons_ai to stats_preview;
+end if;
 end $$;
 """
 
@@ -234,7 +248,9 @@ def create_tables(conn):
 
 
 def refresh_ai_views(conn):
-    conn.execute("refresh materialized view concurrently player_seasons_ai")
+    with conn.transaction():  # both or neither, so the two never disagree
+        conn.execute("refresh materialized view concurrently player_matches_ai")
+        conn.execute("refresh materialized view concurrently player_seasons_ai")
 
 
 def known_match_ids(conn):

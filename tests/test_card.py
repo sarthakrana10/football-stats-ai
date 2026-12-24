@@ -204,7 +204,7 @@ def test_stored_examples_have_cards(ask, conn):
 
 
 def test_names_lists_players_and_teams_most_famous_first(ask, conn):
-    conn.execute("refresh materialized view player_seasons_ai")
+    db.refresh_ai_views(conn)
     response = TestClient(app).get("/api/names")
     assert "s-maxage" in response.headers["cache-control"]
     names = response.json()
