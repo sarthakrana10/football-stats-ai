@@ -182,6 +182,14 @@ def test_detailed_stats_before_they_start_are_not_available(ask):
     assert body["coverage_note"] == "The data has xG from 2026/27 on, so this has none for earlier seasons."
 
 
+def test_a_season_total_adds_up_its_parts_and_a_recent_one_its_games(ask, conn):
+    """These come to 0.715, which is rounded up or down by the order they are added in."""
+    for match, xg in (("85", 0.46), ("86", 0.25), ("87", 0.005)):
+        db.save_detailed(conn, match, {"x1": {"expectedGoals": xg}})
+    assert ask({**GOALS, "stat": "xg"}, "Ann Bee xG")["headline"].startswith("Ann Bee (PSV): 0.72 xG from 3 of 4 games")
+    assert ask(q("player_recent_form", player="Ann Bee", stat="xg", games=3), "Ann Bee xG last 3")["headline"].startswith("Ann Bee (PSV): 0.71 xG in")
+
+
 # Home or away
 
 def test_away_goals_are_said_to_be_away(ask):

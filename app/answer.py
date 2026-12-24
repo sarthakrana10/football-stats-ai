@@ -484,7 +484,7 @@ def names_shown(conn, answer, read):
 
 
 def kind_of(request, slot):
-    return "players" if slot == "player" or slot == "opponent" and "player" in library.blanks(request.query) else "teams"
+    return "players" if slot == "player" or slot == "opponent" and library.takes_a_player(request.query) else "teams"
 
 
 AGAINST_A_GROUP = re.compile(r"\b(?:against|vs?|versus) (?:the )?(?:top|bottom|big) \w+", re.I)
@@ -532,7 +532,7 @@ def verified_assumptions(request, question, season):
     return [label for label in (
         "games" not in blanks and not rules.asked_seasons(question, 0) and f"Season{'s' if len(request._seasons or ()) > 1 else ''}: {season}",
         "competition" in blanks and "games" not in blanks and not request.competition and "All competitions",
-        "games" in blanks and request.games == 5 and "5" not in numbers and f"Last 5 {'games' if 'player' in blanks else 'matches'}",
+        "games" in blanks and request.games == 5 and "5" not in numbers and f"Last 5 {'games' if library.takes_a_player(request.query) else 'matches'}",
         "limit" in blanks and request.limit == library.default(request.query, "limit", 10) and str(request.limit) not in numbers and f"Top {request.limit}",
         "stat" in blanks and default_stat and f"Stat: {rules.stat_name(request.stat)}",
         word and word[1] == request.stat and rules.word_label(word),
@@ -622,7 +622,7 @@ def read_as(request):
         elif blank == "competition":
             parts.append(COMPETITIONS.get(value, "all competitions"))
         elif blank == "games":
-            parts.append(f"last {plural(value, 'game' if 'player' in blanks else 'match')}")
+            parts.append(f"last {plural(value, 'game' if library.takes_a_player(request.query) else 'match')}")
         elif blank == "season":
             parts.append(" to ".join(season_name(s) for s in dict.fromkeys((value[0], value[-1]))))
         elif blank == "venue":

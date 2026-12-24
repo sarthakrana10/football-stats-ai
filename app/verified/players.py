@@ -27,10 +27,10 @@ def game_value(r, stat):
     return sum(int(r["stats"].get(STAT_KEYS[s], 0)) for s in each_stat(stat))
 
 
-def add_up(rows, stat):
-    """A player's total for each stat over the games that have it, or None if none has."""
-    known = {s: [v for r in rows if (v := game_value(r, s)) is not None] for s in each_stat(stat)}
-    return {s: number(sum(values)) if values or s in STAT_KEYS else None for s, values in known.items()}
+def add_up(stat, *parts):
+    """A player's total for each stat over the games that have it, or None if none has. Each part is added up first, which can change how xG is rounded."""
+    known = {s: [[v for r in rows if (v := game_value(r, s)) is not None] for rows in parts] for s in each_stat(stat)}
+    return {s: number(sum(map(sum, values))) if any(values) or s in STAT_KEYS else None for s, values in known.items()}
 
 
 def player_column(stat):
@@ -71,7 +71,7 @@ def totals_text(totals):
 
 def player_facts(player, rows, stat):
     return {
-        "player": player["name"], "label": player_label(player), "totals": add_up(rows, stat),
+        "player": player["name"], "label": player_label(player), "totals": add_up(stat, rows),
         "games": len(rows), "known": sum(game_value(r, stat) is not None for r in rows),
     }
 
@@ -176,7 +176,7 @@ PLAYER_RECENT_FORM = Definition(
     headline=recent_headline,
     summary=player_summary,
     card=recent_card,
-    score=lambda request, rows: score_total(request["stat"] or "goals_and_assists", rows),
+    score=lambda request, rows: score_total(request["stat"], rows),
     any_columns=False,
     ranked=False,
 )
@@ -189,9 +189,13 @@ def find_season(conn, request):
     rows = db.appearances(conn, player["id"], request.only())
     if not rows:
         return nothing(request, db.current_season(conn), f"{player['name']} has no appearances")
+    groups = split(request, rows)[1]
     return {
         "proof": games_proof(request, rows, request.stat), "seasons": request._seasons,
-        "facts": {**player_facts(player, rows, request.stat), "split": {part: add_up(found, request.stat) for part, found in split(request, rows)[1].items()}},
+        "facts": {
+            **player_facts(player, rows, request.stat), "totals": add_up(request.stat, *groups.values()),
+            "split": {part: add_up(request.stat, found) for part, found in groups.items()},
+        },
     }
 
 
@@ -239,7 +243,7 @@ PLAYER_SEASON_STAT = Definition(
     headline=season_headline,
     summary=player_summary,
     card=season_card,
-    score=lambda request, rows: score_total(request["stat"] or "goals", rows),
+    score=lambda request, rows: score_total(request["stat"], rows),
     any_columns=False,
     ranked=False,
 )
@@ -256,9 +260,9 @@ def find_comparison(conn, request):
     proof = []
     for player, rows in zip(pair, played):
         column, groups = split(request, rows)
-        lines = {part: add_up(found, request.stat) for part, found in groups.items()}
+        lines = {part: add_up(request.stat, found) for part, found in groups.items()}
         if len(groups) > 1:
-            lines[f"All {column}s"] = add_up(rows, request.stat)
+            lines[f"All {column}s"] = add_up(request.stat, rows)
         proof += [{"player": player["name"], column: part, **totals, "url": player_url(player["id"])} for part, totals in lines.items()]
     found = {"proof": proof, "seasons": request._seasons, "facts": {"players": [player_facts(player, rows, request.stat) for player, rows in zip(pair, played)]}}
     if absent := [player["name"] for player, rows in zip(pair, played) if not rows]:
@@ -473,7 +477,7 @@ def find_opponents(conn, request):
     top = sorted((team for team in totals if ranks[team] <= OPPONENTS), key=lambda team: (ranks[team], name(team)))
     return {
         "proof": [
-            {"rank": ranks[team], "opponent": name(team), "games": len(faced[team]), **stat_columns(add_up(faced[team], stat)), "url": results_url(team, current)}
+            {"rank": ranks[team], "opponent": name(team), "games": len(faced[team]), **stat_columns(add_up(stat, faced[team])), "url": results_url(team, current)}
             for team in top
         ],
         "seasons": request._seasons,

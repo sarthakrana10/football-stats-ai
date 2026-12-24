@@ -28,18 +28,27 @@ def prompt():
     return "\n\n".join(f"{name}: {d.prompt}" for name, d in DEFINITIONS.items())
 
 
-def with_opponent(player):
-    """The names of the queries whose opponent is a player, or of those where it is a team, as the prompt lists them."""
-    return " and ".join(name for name, d in DEFINITIONS.items() if "opponent" in d.blanks and ("player" in d.blanks) == player)
-
-
 def blanks(query):
     return DEFINITIONS[query].blanks if query in DEFINITIONS else ()
+
+
+def takes_a_player(query):
+    return "player" in blanks(query)
+
+
+def with_opponent(player):
+    """The names of the queries whose opponent is a player, or of those where it is a team, as the prompt lists them."""
+    return " and ".join(name for name, d in DEFINITIONS.items() if "opponent" in d.blanks and takes_a_player(name) == player)
 
 
 def default(query, blank, usual=None):
     """What an empty blank counts as: the Verified query's own default, or else the usual one."""
     return DEFINITIONS[query].defaults.get(blank, usual) if query in DEFINITIONS else usual
+
+
+def stat_scored(request):
+    """The stat a request is scored by. One that names none counts goals, unless its Verified query has its own default."""
+    return request["stat"] or default(request["query"], "stat", "goals")
 
 
 def lacks_a_blank(request):
@@ -77,7 +86,7 @@ def answer(conn, request, question):
 
 
 def score(request, rows):
-    return DEFINITIONS[request["query"]].score(request, rows)
+    return DEFINITIONS[request["query"]].score({**request, "stat": stat_scored(request)}, rows)
 
 
 def any_columns(request):
