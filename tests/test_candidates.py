@@ -57,6 +57,11 @@ def ask(conn):
     conn.execute("rollback to savepoint test_candidates")
 
 
+def logged(conn, body):
+    row = conn.execute("select answer_status, answer_type, failed_step from questions where id = %s", (body["question_id"],)).fetchone()
+    return tuple(row.values())
+
+
 def offered(body):
     """Each name asked about, as typed, with the names offered for it."""
     return [(group["written"], [o["name"] for o in group["options"]]) for group in body.get("candidates", [])]
@@ -183,9 +188,11 @@ def test_a_word_like_no_name_is_not_asked_about(ask, stars):
 
 
 @pytest.mark.parametrize("sql, reply", [("", ""), ("select player, goals from player_seasons_ai where season = 2026 and player ilike '%rooney%'", "{1.player} has {1.goals} goals")])
-def test_a_computed_answer_never_uses_a_player_outside_the_data(ask, stars, sql, reply):
+def test_a_computed_answer_never_uses_a_player_outside_the_data(ask, stars, conn, sql, reply):
     request = {**computed("true"), "computed": [{"sql": sql, "headline": reply}]}
-    assert ask("Wayne Rooney away goals", request, chosen={"Wayne Rooney": None})["message"] == answer.nobody("Wayne Rooney")
+    body = ask("Wayne Rooney away goals", request, chosen={"Wayne Rooney": None})
+    assert body["message"] == answer.nobody("Wayne Rooney")
+    assert logged(conn, body) == ("no data", None, None)
 
 
 def test_a_pick_does_not_settle_part_of_a_longer_name(ask, conn):
@@ -258,8 +265,11 @@ def test_a_short_name_only_the_ai_knows_is_offered(ask, stars):
     assert offered(ask("KDB stoppage goals", computed("player = 'Kevin De Bruyne'"))) == [("KDB", ["Kevin De Bruyne"])]
 
 
-def test_a_name_from_nowhere_in_the_question_is_never_answered(ask, stars):
-    assert ask("goals by the best striker", form("Erling Haaland"))["message"] == answer.COULDNT_VERIFY
+def test_a_name_from_nowhere_in_the_question_is_never_answered(ask, stars, conn):
+    body = ask("goals by the best striker", form("Erling Haaland"))
+    assert body["message"] == answer.COULDNT_VERIFY
+    assert logged(conn, body) == ("couldn't verify", None, "pick")
+    assert body["question_id"] in [q["id"] for q in db.admin_questions(conn, "needs review", None, None, None, None)]
 
 
 @pytest.mark.parametrize("where", ["player = 'Mohamed Salah'", "player ilike '%salah%'"])

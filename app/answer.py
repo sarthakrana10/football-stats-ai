@@ -268,6 +268,7 @@ Name a season only as {1.season} if the rows have that column, or as it is writt
 COVERS = "the last 5 seasons of the Premier League, La Liga, Bundesliga, Serie A, Ligue 1 and Champions League"
 OUTSIDE_DATA = f"I can't answer that from my data. It only covers {COVERS}."
 OUT_OF_TIME = "I couldn't work that one out. Try asking it another way."
+NOBODY = "I have nobody called"
 COULDNT_VERIFY = f"I couldn't verify an answer to that. My data only covers {COVERS}. Try asking it another way."
 
 PROMPT_VERSION = hashlib.sha256((REWRITE + PICK + COMPUTE + FIX).encode()).hexdigest()[:12]
@@ -608,7 +609,7 @@ def who_was_meant(asked):
 
 
 def nobody(name):
-    return f"I have nobody called “{name}”. My data only covers {COVERS}."
+    return f"{NOBODY} “{name}”. My data only covers {COVERS}."
 
 
 def names_shown(conn, answer, read):
