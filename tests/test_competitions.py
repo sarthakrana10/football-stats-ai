@@ -132,7 +132,7 @@ def test_the_card_and_summary_of_recent_form_show_a_shootout_as_a_draw(ask, conn
     assert card["strip"][-1] == {"value": "Drew", "name": "Barcelona", "hit": False, "note": "1-1, won 4-3 on penalties"}
 
 
-def test_a_run_shorter_than_asked_for_says_so_in_the_headline_and_on_the_card(ask):
+def test_fewer_matches_than_asked_for_says_so_in_the_headline_and_on_the_card(ask):
     body = ask("Leeds last 5")
     assert body["headline"] == "Leeds United: 0 wins, 0 draws and 1 loss in their last 1 match (only 1 in the last five seasons)"
     assert body["card"]["say"] == "Leeds United have no wins, no draws and 1 loss in their last match."

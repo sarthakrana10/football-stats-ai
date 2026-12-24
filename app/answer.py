@@ -670,6 +670,7 @@ def build_answer(conn, request, question=""):
         note = fill_seasons(request, question, current)
     request._scope = scope(request, current)
     if request.query in library.DEFINITIONS:
+        # "season" takes the place of "seasons", so the reply's keys keep their order.
         result = dict(("season", season_range(v, current)) if k == "seasons" else (k, v) for k, v in library.answer(conn, request, question).items())
     else:
         result = run_query(conn, request)
@@ -681,7 +682,7 @@ def build_answer(conn, request, question=""):
         result["read_as"] = read_as(request)
         result["assumptions"] = verified_assumptions(request, question, result.get("season"))
         result["summary"] = checked_summary(result.pop("summary"), result["proof"])
-        result["card"] = result.pop("card")
+        result["card"] = result.pop("card")  # Moved to the end, as the keys of every Answer come in the same order.
         if note:
             result["coverage_note"] = " ".join(n for n in (result.get("coverage_note"), note) if n)
     elif note and "outside the data" in note:
