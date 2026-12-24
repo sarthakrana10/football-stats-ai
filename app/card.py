@@ -35,55 +35,20 @@ def natural(text):
     return re.sub(r"^no\b", "No", text) + "."
 
 
-def split_note(text):
-    """Takes the bracketed split or shortfall off the end of a headline and words it as sentences."""
-    m = re.search(r" \(([^()]*)\)$", text)
-    if not m:
-        return text, ""
-    if m[1].startswith("only"):
-        return text[:m.start()], f"Only {m[1][5:]}."
-    parts = ", ".join(re.sub(r"^(\d+ goals? and \d+ assists?|\S+) (.+)$", lambda p: f"{'not available' if p[1] == 'n/a' else re.sub(r'\b0 (?=[a-z])', 'no ', p[1])} in {the(p[2])}", part) for part in m[1].split(", "))
-    return text[:m.start()], parts[0].upper() + parts[1:] + "."
-
-
 def card(request, result, question=""):
     return CARDS[request.query](request, result, question)
 
 
+def player_column(stat):
+    """What the Proof calls a stat."""
+    return {"xg": "expected goals", "xa": "expected assists"}.get(stat, stat_name(stat))
+
+
 def player_strip(proof, stat):
-    column = {"xg": "expected goals", "xa": "expected assists"}.get(stat, stat_name(stat))
-    values = [r["goals"] + r["assists"] if stat == "goals_and_assists" else r[column] for r in proof]
+    values = [r["goals"] + r["assists"] if stat == "goals_and_assists" else r[player_column(stat)] for r in proof]
     return [
         {"value": "–" if v == "n/a" else v, "name": r["opponent"][:-4], "note": r["score"] + (", not available" if v == "n/a" else ""), "hit": v not in (0, "n/a")} for v, r in zip(values, proof)
     ][::-1]
-
-
-def player_card(request, result, question):
-    name, rest = re.match(r"(.*?) \([^()]*\): (.*)", result["headline"]).groups()
-    rest, note = split_note(re.sub(r"^1 (shot|minute|chance)s\b", r"1 \1", rest))
-    recent = request.query == "player_recent_form"
-    proof, stat = result["proof"], request.stat
-    stats = ("goals", "assists") if stat == "goals_and_assists" else (stat,)
-    made = {
-        "tab": f"{surname(name)} {stat_name(stat)}" + (f", last {len(proof)}" if recent else ""),
-        "line": " ".join(x for x in ("" if recent else f"In {count(len(proof), 'game')}.", note) if x),
-        "chips": [
-            "And assists?" if stat == "goals" else "And goals?",
-            "And in his last 5 games?" if "this season" in rest else "What about this season?",
-            f"Compare him with {'Erling Haaland' if name == 'Kylian Mbappé' else 'Kylian Mbappé'}",
-        ],
-    }
-    if " is n/a " in rest:
-        return {**made, "say": natural(f"{name}'s " + rest.replace(" is n/a ", " isn't available "))}
-    made["say"] = natural(f"{name} has {rest}")
-    if len(stats) == 2:
-        made["number"], made["unit"] = sum(r[s] for r in proof for s in stats), stat_name(stat)
-    else:
-        number, made["unit"] = re.match(r"([\d.]+) (.+?) (?:from|in|this|at|away|against)\b", rest).groups()
-        made["number"] = float(number) if "." in number else int(number)
-    if recent and len(proof) <= STRIP_GAMES:
-        made["strip"] = player_strip(proof, stat)
-    return made
 
 
 def team_strip(proof):
@@ -97,25 +62,6 @@ def team_strip(proof):
 
 def names_list(names):
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-
-
-def comparison_card(request, result, question):
-    pair = []
-    for part in result["headline"].split("; "):
-        name, counts, scope = re.match(r"(.*?) \([^()]*\): (\d+ \w+(?: and \d+ \w+)?)(.*)", part).groups()
-        pair.append({"name": name, "value": sum(int(n) for n in re.findall(r"\d+", counts)), "counts": counts})
-    one, two = pair
-    word = stat_name(request.stat)
-    if one["value"] == two["value"]:
-        say = f"{one['name']} and {two['name']} are level on {word}{scope}"
-    else:
-        say = f"{max(pair, key=lambda p: p['value'])['name']} has more {word}{scope}"
-    return {
-        "tab": f"{surname(one['name'])} v {surname(two['name'])}", "say": natural(say),
-        "versus": [{"name": p["name"], "value": p["value"]} for p in pair],
-        "line": " ".join(natural(f"{p['name']}: {p['counts']}") for p in pair) if request.stat == "goals_and_assists" else "",
-        "chips": [{"goals": "And assists?", "assists": "And goals?"}.get(request.stat, "Just goals?"), f"{one['name']} last 5 games", f"{two['name']} last 5 games"],
-    }
 
 
 def by_season_card(request, rows, name, tab, have, chip):
@@ -171,8 +117,6 @@ def opponents_card(request, result, question):
 
 
 CARDS = {
-    "player_recent_form": player_card, "player_season_stat": player_card,
-    "player_comparison": comparison_card,
     "player_by_season": player_by_season_card, "big_games": big_games_card, "favourite_opponents": opponents_card,
 }
 

@@ -1,12 +1,15 @@
 """The Verified queries. The rest of the app asks here, and never needs to know which one it has."""
-from app.verified import competitions, teams
+from app.verified import competitions, players, teams
 
 DEFINITIONS = {
+    "player_recent_form": players.PLAYER_RECENT_FORM,
+    "player_season_stat": players.PLAYER_SEASON_STAT,
     "team_recent_form": teams.TEAM_RECENT_FORM,
     "team_season_record": teams.TEAM_SEASON_RECORD,
     "top_players": competitions.TOP_PLAYERS,
     "competition_table": competitions.COMPETITION_TABLE,
     "head_to_head": teams.HEAD_TO_HEAD,
+    "player_comparison": players.PLAYER_COMPARISON,
     "team_ranking": teams.TEAM_RANKING,
     "team_by_season": teams.TEAM_BY_SEASON,
     "biggest_results": teams.BIGGEST_RESULTS,

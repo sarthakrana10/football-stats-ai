@@ -6,7 +6,7 @@ from app import db
 from app.card import STRIP_GAMES, by_season_card, count, names_list, natural, team_strip, whose
 from app.rules import stat_name
 from app.verified.shared import (
-    AGAINST, AVERAGES, COMPETITIONS, LEAST, UNSUPPORTED, WORST, Definition, every_row, match_url, nothing, plural, results_url, season_lines, split, team_match, wants_else,
+    AGAINST, AVERAGES, COMPETITIONS, LEAST, UNSUPPORTED, WORST, Definition, every_row, match_url, nothing, only_found, plural, results_url, season_lines, split, team_match, wants_else,
 )
 
 TEAM_STATS = tuple(db.TEAM_COUNTS)
@@ -41,10 +41,6 @@ def record_parts(total):
 
 def record_text(total):
     return ", ".join(record_parts(total))
-
-
-def only_found(n):
-    return f"only {n} in the last five seasons"
 
 
 def find_form(conn, request):

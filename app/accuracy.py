@@ -108,12 +108,6 @@ def totals(request, proof):
     query, rows = request["query"], without_links(proof)
     if query in library.DEFINITIONS:
         return library.score(request, rows)
-    if query in ("player_recent_form", "player_season_stat"):
-        stat = request["stat"] or answer.DEFAULT_STAT.get(query, "goals")
-        columns = [answer.DETAILED_STATS[stat][2]] if stat in answer.DETAILED_STATS else stat.split("_and_")
-        return [{c.replace(" ", "_"): sum(r[c] for r in rows if r[c] != "n/a") for c in columns}]
-    if query == "player_comparison":
-        return [{k: v for k, v in r.items() if k not in ("competition", "season")} for r in {r["player"]: r for r in rows}.values()]
     if query == "player_by_season":
         return [r for r in rows if r["games"] != "n/a"]
     if query == "big_games":

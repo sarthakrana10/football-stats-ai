@@ -68,9 +68,17 @@ def nothing(request, current, text):
     return {"message": f"{text}{request._scope}{' yet' if request._seasons == [current] else ''}."}
 
 
+def only_found(n):
+    return f"only {n} in the last five seasons"
+
+
 def number(value):
     value = round(value, 2)
     return int(value) if value == int(value) else value
+
+
+def player_label(player):
+    return f'{player["name"]} ({player["club"]})'
 
 
 def player_url(player_id):
