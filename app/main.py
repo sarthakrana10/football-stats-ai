@@ -22,7 +22,7 @@ from app.db import DETAILED_FROM_SEASON
 from app.sync import COMPETITIONS
 from app.answer import (
     COMPUTE, COULDNT_VERIFY, FIX, MODEL, NOBODY, NO_PENALTIES, OUTSIDE_DATA, OUT_OF_TIME, PROMPT_VERSION, REWRITE, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, another_way,
-    build_answer, computed_answer, in_full, interpret, names_shown, nobody, settle, unpicked_in_sql, who_was_meant,
+    build_answer, computed_answer, in_full, interpret, names_shown, nobody, not_held, settle, unpicked_in_sql, who_was_meant,
 )
 
 MAX_QUESTION = 300
@@ -32,6 +32,7 @@ QUESTION_SECONDS = 20
 CALL_SECONDS = 15
 SQL_SECONDS = 10
 RETRY_WAIT = 0.5
+NOT_HELD = "My data covers"
 SYNC_MAX_AGE = timedelta(hours=3)
 DATABASE_LIMIT_BYTES = 500 * 1024 * 1024
 
@@ -159,7 +160,7 @@ def answer_status(request, answer):
         return "no data"
     if answer["message"] == COULDNT_VERIFY:
         return "couldn't verify"
-    return "declined" if request.query == "none" else "no data"
+    return "declined" if request and request.query == "none" and NOT_HELD not in answer["message"] else "no data"
 
 
 def ms_since(started):
@@ -434,7 +435,7 @@ def too_long(text, chosen):
 
 def names_to_pick(conn, body):
     """The names typed but not picked, for the visitor to choose from. It needs no AI, so a question held here isn't counted or logged."""
-    if rules.asks_penalties(body.question):
+    if rules.asks_penalties(body.question) or not_held(conn, body.question):
         return None
     asked = name_finder.read(conn, body.question, body.chosen).asked
     return who_was_meant(asked) if asked else None
@@ -496,6 +497,8 @@ def answer_question(body, conn, ai, state, run_sql):
     limit_statements(conn, ai.left())
     question = body.question
     if not rules.asks_penalties(question):
+        if missing := not_held(conn, question):
+            return missing
         question = full_question(body, ai)
         if not question.strip() or too_long(question.strip(), body.chosen):
             return {"message": COULDNT_VERIFY}
@@ -504,6 +507,8 @@ def answer_question(body, conn, ai, state, run_sql):
     if rules.asks_penalties(question):
         state["request"] = AnswerRequest(query="none", **dict.fromkeys(("player", "team", "opponent", "stat", "games", "competition", "limit")))
         return {"message": NO_PENALTIES}
+    if question != body.question and (missing := not_held(conn, question)):
+        return missing
     if question == body.question:
         read = name_finder.read(conn, question, body.chosen)
     else:
@@ -513,6 +518,8 @@ def answer_question(body, conn, ai, state, run_sql):
         return who_was_meant(read.asked)
     request = state["request"] = interpret(conn, question, ai, read)
     state["step"] = "answer"
+    if missing := not_held(conn, question, [request.season] if isinstance(request.season, int) else (), bare=request.query != "none"):
+        return missing
     if another_way(conn, request, question):
         request = state["request"] = request.model_copy(update={"query": "none", "rephrasings": None})
     if request.query == "none" and len(request.rephrasings or []) < 2:

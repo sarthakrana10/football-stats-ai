@@ -222,3 +222,18 @@ def test_a_name_that_was_none_of_these_is_not_asked_about_again_in_the_conversat
 def test_a_matching_record_copied_into_a_blank_is_read_as_the_typed_name(ask, ai, copied):
     ai.requests = lambda question: {**GOALS, "player": copied if ai.sent[-1][0] == answer.PICK else "Erling Haaland"}
     assert ask("Erling Haaland goals last 5")["request"] == GOALS
+
+
+@pytest.mark.parametrize("rewritten", ["Erling Haaland goals in 2007/08", "Erling Haaland goals in 2007"])
+def test_a_season_the_app_does_not_have_is_caught_after_the_rewrite(ask, ai, conn, rewritten):
+    ai.rewrites["and ten years before 2017?"] = rewritten
+    ai.requests = lambda _: {**GOALS, "query": "player_season_stat", "games": None}
+    body = ask("and ten years before 2017?", earlier=[turn("Erling Haaland goals last 5")])
+    assert (body["message"], body["rewritten"]) == ("I don't have 2007/08. My data covers 2022/23 to 2026/27.", rewritten)
+    assert [system for system, _ in ai.sent] == [answer.REWRITE, answer.PICK][:1 if "/" in rewritten else 2]
+    assert last_log(conn)["answer_status"] == "no data"
+
+
+def test_a_follow_up_that_names_a_season_the_app_does_not_have_needs_no_rewrite(ask, ai):
+    assert ask("and foden in 2007/08?", earlier=[turn("Erling Haaland goals last 5")])["message"].startswith("I don't have 2007/08.")
+    assert ai.sent == []

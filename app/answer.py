@@ -121,7 +121,7 @@ Rankings by a total such as most goals, questions about named players, team rank
 
 Keep ties: use fetch first n rows with ties, never limit, and order by the ranked number only. "Top n" returns n rows, and a question for each season returns one row per season. Never return the same player twice unless a column such as season or competition tells the rows apart: add his rows up with group by player_id, player.
 
-"seasons" is which seasons the fan meant, and the query covers those: a list of the years they start, such as [2024, 2025], if the question names them, also as "last season"; "every" for every season, as explained above; or null if the question doesn't say. Null is not a guess at this season.
+"seasons" is which seasons the fan meant, and the query covers those: a list of the years they start, such as [2024, 2025], if the question names them, also as "last season", even ones the data doesn't have; "every" for every season, as explained above; or null if the question doesn't say. Null is not a guess at this season.
 
 "headline" is one sentence that answers the question. Never type a number in it: quote every value from the rows as {{1.column}}, where 1 is the row number, such as {{1.goals}} for the goals column of the first row. "per 90" is the one number you may write. Rows count from 1.
 
@@ -173,7 +173,10 @@ def seasons_meant(conn, question, reply, named, current, covered):
     """The seasons a Computed Answer has to cover, and whether the fan or the AI said so. None for those code can't check: a range, a month or a date."""
     asked = rules.asked_seasons(question, current)
     if asked:
-        return asked, True
+        return asked & set(covered) or None, True
+    # "Since 2019/20" is every season there is.
+    if rules.since_before_the_data(question, covered):
+        return set(covered), True
     if rules.part_of_seasons(question):
         return None, False
     if isinstance(reply.seasons, list) and reply.seasons:
@@ -183,6 +186,14 @@ def seasons_meant(conn, question, reply, named, current, covered):
     if reply.seasons == "every" or re.search(r"\bopponent\s*=", reply.sql, re.I) or has_left(conn, named, current, reply.sql):
         return set(covered), True
     return None if asked is None else {current}, False
+
+
+def not_held(conn, question, read=(), bare=False):
+    """The reply to a question about seasons the app doesn't have, or None if it has at least one of them."""
+    current = db.current_season(conn)
+    covered = range(current - 4, current + 1)
+    seasons = rules.seasons_not_held(question, covered, read, bare)
+    return {"message": rules.not_held(seasons, covered)} if seasons else None
 
 
 def absent(conn, players, teams, current):
@@ -210,6 +221,8 @@ def computed_answer(conn, question, client, run_sql, probe, read):
     word = rules.everyday_word(question)
     for effort in ("low", "medium"):
         reply = ask_ai(client, COMPUTE, json.dumps(sent), Computed, effort)
+        if missing := not_held(conn, question, reply.seasons if isinstance(reply.seasons, list) else (), bare=bool(reply.sql.strip())):
+            return missing
         if not reply.sql.strip():
             return {"message": OUTSIDE_DATA}
         try:
@@ -556,6 +569,9 @@ def another_way(conn, request, question):
         return True
     current = db.current_season(conn)
     asked = rules.asked_seasons(question, current)
+    # Nothing but a Covered season may reach a Verified query.
+    if (asked or {s for s in [request.season] if isinstance(s, int)}) - set(range(current - 4, current + 1)):
+        return True
     # A season the AI missed must not be answered as another one.
     if not asked and request.season in (None, "this", "every") and rules.names_one_season(question):
         return True
@@ -607,8 +623,6 @@ def build_answer(conn, request, question=""):
         result["card"] = result.pop("card")  # Moved to the end, as the keys of every Answer come in the same order.
         if note:
             result["coverage_note"] = " ".join(n for n in (result.get("coverage_note"), note) if n)
-    elif note and "outside the data" in note:
-        result["message"] = note.split(", so ")[0] + "."
     return result
 
 
@@ -630,10 +644,8 @@ def fill_seasons(conn, request, question, current):
     elif season is None:
         season = "every" if request.against else library.default(request.query, "season", current)
     if season is not None:
-        request._seasons = list(covered) if season == "every" else [min(max(season, covered[0]), current)]
+        request._seasons = list(covered) if season == "every" else [season]
     seasons = set(request._seasons or covered)
-    if isinstance(season, int) and season not in covered:
-        return f"{rules.outside_data({season}, covered)}, so this uses {season_names(seasons)} instead."
     note = rules.coverage_note(request.stat or "", question, seasons, covered)
     if not note and min(seasons) < rules.COVERAGE.get(request.stat, 0):
         note = rules.stats_note([request.stat], rules.COVERAGE[request.stat])

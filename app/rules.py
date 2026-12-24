@@ -18,7 +18,20 @@ EVERYDAY = re.compile(rf"\b(?:(?:best|worst|most|least) )?({'|'.join(GLOSSARY)})
 OWN_STAT = re.compile(r"\b(?:by|using|based on|in terms of)\b(?! (?:season|league|competition|team|club)\b)", re.I)
 ALL_TIME = re.compile(r"\b(?:career|ever|history|all[- ]time)\b", re.I)
 MANY_SEASONS = re.compile(r"\b(?:seasons|(?:by|each|every|per) season|career|ever|history|all[- ]time)\b", re.I)
-SEASON = r"(?:20\d\d[/-](?:20)?\d\d|\d\d/\d\d)\b"
+SEASON = r"(?:(?:19|20)\d\d[/-](?:19|20)?\d\d|\d\d/\d\d)\b"
+WRITTEN_SEASON = re.compile(r"(?<![\d/-])(?:((?:19|20)\d\d)[/-](?:19|20)?|(\d\d)/)(\d\d)\b(?![/-]\d)")
+# "On 10/11" and "on Saturday 10/11" are dates.
+ON_A_DATE = re.compile(r"\bon (?:the |\w+day,? )?\d\d/(?:0\d|1[0-2])\b(?!/)", re.I)
+# A year that isn't a season: in a date, or a number such as "2000 minutes".
+NO_SEASON = re.compile(
+    r"\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec) (?:19|20)\d\d\b"
+    r"|\b\d{1,2}/\d{1,2}/\d{2,4}\b|\b\d{4}-\d\d-\d\d\b|\b(?:than|over|under|least) \d{4}\b|\b\d{4}(?:\+| ?(?:min|pass|touch|or more|or fewer))", re.I)
+# A year that stands for a season, such as "in 2007" or "2007 season". Not every number like it: Como 1907 is a club.
+BARE_YEAR = re.compile(
+    r"\b(?:in|during|since|for|from|of|until|till|before|after|between|and|or|to|by)(?: the)? ((?:19|20)\d\d)\b(?![/-]\d)"
+    r"|\b((?:19|20)\d\d)(?= season)|(?<![/-])\b(20\d\d)(?=\W*$)", re.I)
+# Words that ask for a season the data has, next to one it may not have.
+HELD_SEASON = re.compile(r"\b(?:(?:this|last|previous|current) (?:season|year|term|campaign)|season before last|(?:two|2) seasons ago|(?:last|past) \w+ seasons|(?:and|or|vs?|versus|than|to|until|with) now)\b", re.I)
 SEASON_RANGE = re.compile(rf"\b(?:since|from|between|before|after|until) (?:the |start of |beginning of |seasons? )*{SEASON}|{SEASON} (?:up )?(?:to|through|until|-|–) ", re.I)
 
 MONTHS = "january|february|april|june|july|august|september|october|november|december"
@@ -81,11 +94,70 @@ def first_season(sql):
     return max((COVERAGE[c] for c in limited_stats(sql)), default=0)
 
 
+def season_text(question):
+    """A question with each season written out, such as "2023/24", "2023-24" or "23/24", as "#", and without its dates. Then those seasons."""
+    found = set()
+
+    def written(m):
+        year, short, end = m.groups()
+        season = int(year or ("19" if short >= "50" else "20") + short)
+        if (season + 1) % 100 != int(end):
+            return m[0]
+        found.add(season)
+        return "#"
+    text = WRITTEN_SEASON.sub(written, NO_SEASON.sub(" ", ON_A_DATE.sub(" ", question)))
+    return text, found
+
+
+def bare_years(text):
+    return {int(y) for found in BARE_YEAR.findall(text) for y in found if y}
+
+
+def names_a_held_season(question, text, covered):
+    """Whether a question also asks for a season the data has. The year the Current season ends in is partly one."""
+    years = {int(y) for y in re.findall(r"\b20\d\d\b", text)}
+    return bool(HELD_SEASON.search(text) or years & set(covered) or re.search(rf"\b{covered[-1] + 1}\b(?![/-]\d)", question))
+
+
+def seasons_not_held(question, covered, read=(), bare=False):
+    """The seasons a question asks for, if the data has none of them. "read" is the years the AI read in it.
+    With "bare", a year on its own counts too. It may also be something else, so that is only for once the AI has read the question."""
+    text, written = season_text(question)
+    named = written or bare and bare_years(text) or set(read)
+    if read and re.search(r"\bbefore (?:the )?#", text, re.I):
+        named = set(read)  # "The season before 2022/23" names a season it doesn't ask for.
+    if not named or named & set(covered) or names_a_held_season(question, text, covered) or reaches_the_data(text, named, covered, read):
+        return set()
+    return named
+
+
+def reaches_the_data(text, named, covered, read=()):
+    """Whether a range that starts or ends outside the data runs into it, such as "since 2019/20"."""
+    text = re.sub(r"\b(?:19|20)\d\d\b", "#", text)
+    start = r"(?:the |start of |beginning of |end of |seasons? )*#"
+    if min(named) < covered[0] and max(named) > covered[-1]:
+        return bool(re.search(rf"\b(?:since|from|between) {start}|# ?(?:to|through|until|till|-|–)", text, re.I))
+    if min(named) > covered[-1]:
+        return bool(re.search(rf"\b(?:before|until|till|up to) {start}", text, re.I))
+    # "From 2007/08" can also mean that one season, so the AI's reading of it wins.
+    opens = rf"\b(?:after|between{'' if read else '|from'}) {start}|# ?(?:to|through|until|till|onwards?|-|–)(?!\w)"
+    return bool(re.search(r"\bsince\b", text, re.I) or len(named) == 1 and re.search(opens, text, re.I))
+
+
+def since_before_the_data(question, covered):
+    """Whether a question asks for everything since a season before the data, which is every Covered season."""
+    text, written = season_text(question)
+    named = written | bare_years(text)
+    return bool(named and max(named) < covered[0] and re.search(r"\bsince\b", text, re.I) and not names_a_held_season(question, text, covered))
+
+
+def not_held(seasons, covered):
+    return f"I don't have {season_names(seasons)}. My data covers {season_name(covered[0])} to {season_name(covered[-1])}."
+
+
 def asked_seasons(question, current):
     """The seasons a question names: none if it names none, or None if it covers several that it doesn't list."""
-    asked = {int(y) for y in re.findall(r"\b(20\d\d)[/-](?:20)?\d\d\b", question)}
-    asked |= {2000 + int(a) for a, b in re.findall(r"(?<![\d/-])(\d\d)/(\d\d)\b(?![/-])", question) if int(b) == int(a) + 1}
-    asked |= {meant_season(w, current) for w in SEASON_WORDS.findall(question)}
+    asked = season_text(question)[1] | {meant_season(w, current) for w in SEASON_WORDS.findall(question)}
     if SEASON_RANGE.search(question):
         return None
     if not asked and re.search(r"\b(?:seasons?|career|ever|history|all[- ]time|since|last|first|20\d\d)\b", question, re.I):
@@ -95,7 +167,7 @@ def asked_seasons(question, current):
 
 def part_of_seasons(question):
     """Whether a question is about a range of seasons, a month or a date, which no season blank can hold."""
-    return bool(SEASON_RANGE.search(question) or PART_OF_SEASONS.search(question))
+    return bool(SEASON_RANGE.search(question) or ON_A_DATE.search(question) or PART_OF_SEASONS.search(question))
 
 
 def names_one_season(question):
@@ -103,16 +175,10 @@ def names_one_season(question):
     return bool(re.search(r"\b20\d\d\b|\bprevious season\b|\b(?:last|previous) (?:year|term|campaign)\b", question, re.I))
 
 
-def outside_data(outside, covered):
-    return f"{season_names(outside)} is outside the data, which covers {season_name(covered[0])} to {season_name(covered[-1])}"
-
-
 def coverage_note(sql, question, seasons, covered):
     asked = asked_seasons(question, covered[-1]) or set()
-    years = {int(y) for y in re.findall(r"(?<![/-])\b20\d\d\b", question)} | asked
+    years = {int(y) for y in re.findall(r"(?<![/-])\b20\d\d\b", question)} | bare_years(question) | season_text(question)[1] | asked
     outside = {y for y in years if y < covered[0]} | {y for y in asked if y > covered[-1]}
-    if outside and seasons:
-        return f"{outside_data(outside, covered)}, so this uses {season_names(seasons)} instead."
     stats = limited_stats(sql) or [c for c in COVERAGE if re.search(rf"\b{re.escape(stat_name(c))}(?!\w)", question, re.I)]
     stats = [c for c in stats if c.endswith("_per90") or c in db.RATIOS] or [c for c in stats if c not in db.QUALIFIED]
     first = max((COVERAGE[c] for c in stats), default=0)

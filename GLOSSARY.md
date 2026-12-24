@@ -53,7 +53,7 @@ A short label on an Answer for one default the app applied: the season, the stat
 _Avoid_: Tag, hint
 
 **Coverage note**:
-The line on an Answer that says the data covers only part of what was asked, and what the Answer uses instead.
+The line on an Answer that says the data covers only part of what was asked, such as "since 2019/20", or that a stat starts later. If the app has none of the seasons asked for, there is no Answer and no nearest season: the reply is "I don't have 2007/08. My data covers 2022/23 to 2026/27."
 _Avoid_: Warning, disclaimer
 
 **Verified Answer**:
