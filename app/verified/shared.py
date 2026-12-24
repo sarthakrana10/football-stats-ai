@@ -3,6 +3,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from app.card import names_list
 from app.rules import season_name
 
 COMPETITIONS = {
@@ -13,6 +14,7 @@ COMPETITIONS = {
     "fra.1": "Ligue 1",
     "uefa.champions": "Champions League",
 }
+STAT_KEYS = {"goals": "totalGoals", "assists": "goalAssists"}
 UNSUPPORTED = "I can't answer that yet. Try a question like \"Haaland's goals in his last 5 games\"."
 
 
@@ -28,7 +30,7 @@ class Definition:
     label: str
     blanks: tuple[str, ...]
     stats: tuple[str, ...]  # Empty if it takes no stat.
-    defaults: dict  # Its own "stat" or "limit" for an empty blank, where that isn't the usual one.
+    defaults: dict  # Its own "stat", "limit" or "season" for an empty blank, where that isn't the usual one.
     every_season: bool  # Whether it always covers every season, whatever the question names.
     needed: tuple[str, ...]  # The blanks it can't do without.
     without: str | None  # What to ask if one of those is empty, or None for a Computed Answer.
@@ -40,6 +42,7 @@ class Definition:
     card: Callable  # (request, found, question)
     score: Callable  # (request as a dict, Proof without links): the rows a Test run compares.
     any_columns: bool  # Whether a Computed Answer with only some of those columns can be right.
+    ranked: bool  # Whether a Test run judges it as a ranking: its leader must be right, and extra rows are ignored.
 
 
 LEAST = r"\b(?:fewest|(?<!at )least|lowest|smallest|narrowest|shortest)\b"
@@ -62,8 +65,29 @@ def plural(n, word):
     return f"{n} {word}" if n == 1 else f"{n} {word}{'es' if word.endswith(('ch', 'ss')) else 's'}"
 
 
+def names_or_count(names, word):
+    return names_list(names) if len(names) < 4 else f"{len(names)} {word}"
+
+
 def nothing(request, current, text):
     return {"message": f"{text}{request._scope}{' yet' if request._seasons == [current] else ''}."}
+
+
+def only_found(n):
+    return f"only {n} in the last five seasons"
+
+
+def number(value):
+    value = round(value, 2)
+    return int(value) if value == int(value) else value
+
+
+def player_label(player):
+    return f'{player["name"]} ({player["club"]})'
+
+
+def player_url(player_id):
+    return f"https://www.espn.com/soccer/player/_/id/{player_id}"
 
 
 def match_url(r):

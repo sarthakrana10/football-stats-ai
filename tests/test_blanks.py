@@ -182,6 +182,14 @@ def test_detailed_stats_before_they_start_are_not_available(ask):
     assert body["coverage_note"] == "The data has xG from 2026/27 on, so this has none for earlier seasons."
 
 
+def test_a_season_total_adds_up_its_parts_and_a_recent_one_its_games(ask, conn):
+    """These come to 0.715, which is rounded up or down by the order they are added in."""
+    for match, xg in (("85", 0.46), ("86", 0.25), ("87", 0.005)):
+        db.save_detailed(conn, match, {"x1": {"expectedGoals": xg}})
+    assert ask({**GOALS, "stat": "xg"}, "Ann Bee xG")["headline"].startswith("Ann Bee (PSV): 0.72 xG from 3 of 4 games")
+    assert ask(q("player_recent_form", player="Ann Bee", stat="xg", games=3), "Ann Bee xG last 3")["headline"].startswith("Ann Bee (PSV): 0.71 xG in")
+
+
 # Home or away
 
 def test_away_goals_are_said_to_be_away(ask):
@@ -274,6 +282,14 @@ def test_a_clubs_scorers_count_only_goals_for_that_club(ask):
     psv = ask({**TOP, "team": "PSV", "competition": "esp.1"}, "PSV top scorer in La Liga")
     assert (psv["headline"], psv["proof"][0]["total"]) == ("PSV, most goals this season in La Liga: top 1", 2)
     assert psv["read_as"] == "Top players: goals, PSV, La Liga, top 5, 2026/27"
+    assert psv["card"]["chips"] == ["And assists?", "Ann Bee last 5 games", "PSV last 5 games"]
+
+
+def test_top_players_without_a_stat_asks_for_one_unless_the_question_names_another(ask):
+    assert ask({**TOP, "stat": None}, "Who leads the Premier League?")["message"] == 'Top players works for goals or assists. Try "Top 5 scorers in the Premier League".'
+    assert not computed(ask)
+    ask({**TOP, "stat": None}, "Most shots in the Premier League")
+    assert computed(ask)
 
 
 def test_top_players_without_a_competition_counts_them_all(ask):

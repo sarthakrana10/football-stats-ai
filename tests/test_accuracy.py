@@ -13,6 +13,7 @@ import pytest
 from app import accuracy, ai_db, answer, db, espn
 from app.accuracy_set import questions
 from app.check_ai import req
+from app.verified import library
 from tests.stand_in import asked, reply
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
@@ -222,7 +223,7 @@ def verified_requests():
 
 
 def test_every_verified_query_has_a_verified_case_with_a_request():
-    assert {c["reference"]["query"] for c in verified_requests()} == set(answer.VERIFIED)
+    assert {c["reference"]["query"] for c in verified_requests()} == set(library.DEFINITIONS)
 
 
 def test_no_verified_case_is_sent_to_a_computed_answer(schema):
@@ -306,8 +307,9 @@ def test_the_new_searches_are_judged_by_their_own_numbers(request_, proof, right
     (req("team_recent_form", team="A", games=2), [{"date": "2026-12-12", "score": "3-3", "result": "Draw"}, {"date": "2026-12-08", "score": "1-1", "result": "Draw (won 4-3 on penalties)"}]),
     (req("head_to_head", team="A", opponent="B", games=2), [{"date": "2026-12-12", "score": "3-3", "result": "Draw"}, {"date": "2026-12-08", "score": "1-1", "result": "Draw (A won 4-3 on penalties)"}]),
     (req("team_streak", team="A", stat="wins"), [{"date": "2026-11-03", "opponent": "Ajax", "result": "Win"}, {"date": "2026-11-02", "opponent": "Ajax", "result": "Win"}]),
+    (req("favourite_opponents", player="A", stat="goals"), [{"rank": 1, "opponent": "Ajax", "games": 3, "goals": 6}, {"rank": 2, "opponent": "PSV", "games": 4, "goals": 5}]),
 ])
-def test_the_team_queries_are_scored_by_every_row(request_, proof):
+def test_queries_scored_by_every_row(request_, proof):
     linked = [{**r, "url": "x"} for r in proof]
     verified = {"answer_type": "verified", "headline": "x", "request": request_, "proof": linked}
     for want in ({"rows": proof}, {"request": request_, "proof": linked}):
@@ -341,11 +343,54 @@ def test_a_team_record_is_scored_by_its_total_and_the_columns_an_answer_shows():
     assert accuracy.is_correct(want, computed([{"team": "A", "won": 7, "lost": 1}])) and not accuracy.is_correct(want, computed([{"team": "A", "won": 7, "lost": 2}]))
 
 
+@pytest.mark.parametrize("request_, proof, right, wrong", [
+    (req("player_recent_form", player="A", stat="xg", games=2), [{"score": "1-0", "expected goals": 0.5}, {"score": "2-0", "expected goals": "n/a"}, {"score": "2-0", "expected goals": 1.25}], {"xg": 1.75}, {"xg": 1.25}),
+    (req("player_recent_form", player="A", games=2), [{"goals": 2, "assists": 0}, {"goals": 1, "assists": 1}], {"goals": 3, "assists": 1}, {"goals": 3, "assists": 0}),
+    (req("player_season_stat", player="A", stat="assists"), [{"assists": 2}, {"assists": 1}], {"assists": 3}, {"assists": 2}),
+    (req("player_season_stat", player="A", stat="shots_on_target"), [{"shots on target": 2}, {"shots on target": 1}], {"shots_on_target": 3}, {"shots_on_target": 2}),
+])
+def test_a_players_games_are_scored_by_their_total(request_, proof, right, wrong):
+    given = {"answer_type": "verified", "headline": "x", "request": request_, "proof": [{**r, "url": "x"} for r in proof]}
+    assert accuracy.is_correct({"rows": [right]}, given)
+    assert not accuracy.is_correct({"rows": [wrong]}, given)
+
+
+def test_a_player_comparison_is_scored_by_each_players_total():
+    row = lambda player, competition, goals: {"player": player, "competition": competition, "goals": goals, "url": "x"}
+    given = {"answer_type": "verified", "headline": "x", "request": req("player_comparison", player="A", opponent="B", stat="goals"),
+             "proof": [row("A", "Serie A", 3), row("A", "Champions League", 2), row("A", "All competitions", 5), row("B", "Serie A", 4)]}
+    assert accuracy.is_correct({"rows": [{"player": "A", "goals": 5}, {"player": "B", "goals": 4}]}, given)
+    assert not accuracy.is_correct({"rows": [{"player": "A", "goals": 3}, {"player": "B", "goals": 4}]}, given)
+
+
 def test_a_rate_ranking_is_judged_by_the_player_and_the_rate():
     given = {"answer_type": "verified", "headline": "Best goals per 90: A with 0.8", "request": req("rate_ranking", stat="goals_per90", competition="eng.1"),
              "proof": [{"rank": 1, "player": "A", "goals": 4, "minutes": 450, "goals per 90": 0.8}, {"rank": 2, "player": "B", "goals": 3, "minutes": 450, "goals per 90": 0.6}]}
     assert accuracy.is_correct({"rows": [{"player": "A", "goals_per90": 0.8}], "ranked": True}, given)
     assert not accuracy.is_correct({"rows": [{"player": "A", "goals_per90": 4}], "ranked": True}, given)
+
+
+def test_top_players_are_scored_as_a_ranking_of_the_length_asked_for():
+    request_ = req("top_players", stat="goals", limit=1)
+    row = lambda rank, player, total: {"rank": rank, "player": player, "total": total, "url": "x"}
+    want = {"request": request_, "proof": [row(1, "Haaland", 7)]}
+    verified = {"answer_type": "verified", "headline": "x", "request": request_, "proof": [row(1, "Haaland", 7)]}
+    assert accuracy.is_correct(want, verified)
+    assert accuracy.is_correct(want, {**verified, "proof": [row(1, "Haaland", 7), row(2, "Isak", 6)]})
+    assert not accuracy.is_correct(want, {**verified, "proof": [row(1, "Isak", 7)]})
+    assert accuracy.is_correct(want, computed([{"player": "Haaland", "goals": 7}, {"player": "Isak", "goals": 6}]))
+    assert not accuracy.is_correct(want, computed([{"player": "Haaland", "goals": 7}, {"player": "Isak", "goals": 6}], "Isak leads with 6"))
+
+
+@pytest.mark.parametrize("request_, proof", [
+    (req("competition_table", competition="eng.1"), [{"rank": 1, "team": "A", "points": "34"}, {"rank": 2, "team": "B", "points": "28"}]),
+    (req("rate_ranking", stat="goals_per90", competition="eng.1"), [{"rank": 1, "player": "A", "goals": 4, "goals per 90": 0.8}, {"rank": 2, "player": "B", "goals": 3, "goals per 90": 0.6}]),
+])
+def test_a_table_and_a_rate_ranking_are_not_cut_to_length(request_, proof):
+    want = {"request": request_, "proof": proof[:1]}
+    given = {"answer_type": "verified", "headline": "x", "request": request_, "proof": proof}
+    assert not accuracy.is_correct(want, given)
+    assert accuracy.is_correct({**want, "proof": proof}, given)
 
 
 def test_an_answer_that_followed_a_first_choice_is_marked(ai, capsys):

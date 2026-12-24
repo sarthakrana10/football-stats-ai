@@ -6,7 +6,8 @@ from app import db
 from app.card import STRIP_GAMES, by_season_card, count, names_list, natural, team_strip, whose
 from app.rules import stat_name
 from app.verified.shared import (
-    AGAINST, AVERAGES, COMPETITIONS, LEAST, UNSUPPORTED, WORST, Definition, every_row, match_url, nothing, plural, results_url, season_lines, split, team_match, wants_else,
+    AGAINST, AVERAGES, COMPETITIONS, LEAST, UNSUPPORTED, WORST, Definition, every_row, match_url, names_or_count, nothing, only_found, plural, results_url, season_lines,
+    split, team_match, wants_else,
 )
 
 TEAM_STATS = tuple(db.TEAM_COUNTS)
@@ -41,10 +42,6 @@ def record_parts(total):
 
 def record_text(total):
     return ", ".join(record_parts(total))
-
-
-def only_found(n):
-    return f"only {n} in the last five seasons"
 
 
 def find_form(conn, request):
@@ -106,6 +103,7 @@ TEAM_RECENT_FORM = Definition(
     card=form_card,
     score=every_row,
     any_columns=False,
+    ranked=False,
 )
 
 
@@ -154,6 +152,7 @@ TEAM_SEASON_RECORD = Definition(
     # The last row is the total.
     score=lambda request, rows: [{k.replace(" ", "_"): v for k, v in rows[-1].items() if k not in ("competition", "season")}],
     any_columns=True,
+    ranked=False,
 )
 
 
@@ -253,6 +252,7 @@ HEAD_TO_HEAD = Definition(
     card=meetings_card,
     score=every_row,
     any_columns=False,
+    ranked=False,
 )
 
 
@@ -291,11 +291,10 @@ def ranking_summary(request, found):
 
 def ranking_card(request, found, question):
     word, leaders, best = stat_name(request.stat), found["facts"]["leaders"], found["facts"]["best"]
-    who = names_list(leaders) if len(leaders) < 4 else f"{len(leaders)} clubs"
     everywhere = "" if request.competition else " in all competitions"
     return {
         "tab": f"Clubs, {word}", "number": best, "unit": {"losses": "loss", "goals conceded": "goal conceded"}.get(word, word[:-1]) if best == 1 else word,
-        "say": f"{who} have {TEAMS_HAVE[request.stat]}{request._scope}{everywhere}, with {best}{' each' if len(leaders) > 1 else ''}.",
+        "say": f"{names_or_count(leaders, 'clubs')} have {TEAMS_HAVE[request.stat]}{request._scope}{everywhere}, with {best}{' each' if len(leaders) > 1 else ''}.",
         "line": found.get("cutoff_note", ""),
         "bars": [{"name": r["team"], "value": r[word]} for r in found["proof"]],
         "chips": ["And clean sheets?" if request.stat != "clean_sheets" else "And goals scored?", f"{leaders[0]} last 5 games"],
@@ -327,6 +326,7 @@ TEAM_RANKING = Definition(
     card=ranking_card,
     score=every_row,
     any_columns=False,
+    ranked=False,
 )
 
 
@@ -377,6 +377,7 @@ TEAM_BY_SEASON = Definition(
     card=team_by_season_card,
     score=lambda request, rows: [r for r in rows if r["games"] != "n/a"],
     any_columns=False,
+    ranked=False,
 )
 
 # What each list of matches is called: its first, any of them, and in the Card's tab.
@@ -446,6 +447,7 @@ BIGGEST_RESULTS = Definition(
     card=biggest_card,
     score=every_row,
     any_columns=False,
+    ranked=False,
 )
 
 # Each run's name, which matches keep it going, and what one or more of them are called.
@@ -528,6 +530,7 @@ TEAM_STREAK = Definition(
     card=streak_card,
     score=every_row,
     any_columns=False,
+    ranked=False,
 )
 
 
@@ -596,4 +599,5 @@ TEAM_COMPARISON = Definition(
     card=comparison_card,
     score=every_row,
     any_columns=False,
+    ranked=False,
 )
