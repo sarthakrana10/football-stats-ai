@@ -15,7 +15,7 @@ from app import db, names, rules, sql_checks
 from app.card import computed_card, the
 from app.rules import season_name, season_names
 from app.verified import library
-from app.verified.shared import COMPETITIONS, UNSUPPORTED, number, player_label, plural
+from app.verified.shared import COMPETITIONS, number, player_label, plural
 
 MODEL = "anthropic:claude@haiku-5.5"
 USD_PER_MILLION_TOKENS = {"input": 0.10, "output": 0.50, "cached": 0.01, "cache_write": 0.125}
@@ -496,7 +496,7 @@ def another_way(conn, request, question):
     word = rules.everyday_word(question)
     if word and (request.query == "none" or "stat" in library.blanks(request.query) and request.stat != word[1]):
         return True
-    if (request.query == "none" or library.asks_for_a_stat(request)) and not re.search(r"\b(?:will|should|could)\b", question, re.I):
+    if request.query == "none" and not re.search(r"\b(?:will|should|could)\b", question, re.I):
         return any(re.search(rf"\b{re.escape(rules.stat_name(c))}\b", question, re.I) for c in db.MATCH_STATS)
     if request.query == "none":
         return False
@@ -551,7 +551,7 @@ def build_answer(conn, request, question=""):
         note = fill_seasons(request, question, current)
     request._scope = scope(request, current)
     if request.query == "none":
-        result = {"message": OPINION, "rephrasings": request.rephrasings[:2]} if len(request.rephrasings or []) >= 2 else {"message": UNSUPPORTED}
+        result = {"message": OPINION, "rephrasings": request.rephrasings[:2]}
     else:
         # "season" takes the place of "seasons", so the reply's keys keep their order.
         result = dict(("season", season_range(v, current)) if k == "seasons" else (k, v) for k, v in library.answer(conn, request, question).items())

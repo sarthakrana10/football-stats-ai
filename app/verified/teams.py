@@ -6,7 +6,7 @@ from app import db
 from app.card import STRIP_GAMES, by_season_card, count, names_list, natural, team_strip, whose
 from app.rules import stat_name
 from app.verified.shared import (
-    AGAINST, AVERAGES, COMPETITIONS, LEAST, UNSUPPORTED, WORST, Definition, every_row, match_url, names_or_count, nothing, only_found, plural, results_url, season_lines,
+    AGAINST, AVERAGES, COMPETITIONS, LEAST, WORST, Definition, every_row, match_url, names_or_count, nothing, only_found, plural, results_url, season_lines,
     split, team_match, wants_else,
 )
 
@@ -91,7 +91,7 @@ TEAM_RECENT_FORM = Definition(
     defaults={},
     every_season=False,
     needed=("team",),
-    without=UNSUPPORTED,
+    without=None,
     prompt="""one team's results over its last N matches, such as "How has Arsenal performed in their last 5 games?" or "Barcelona's last 5 Champions League games".
 - team: the team's name exactly as written in the question.
 - games: N. If the question gives no number, use 5.
@@ -140,7 +140,7 @@ TEAM_SEASON_RECORD = Definition(
     defaults={},
     every_season=False,
     needed=("team",),
-    without=UNSUPPORTED,
+    without=None,
     prompt="""one team's wins, draws, losses, goals and clean sheets in a season, or added up over every season, such as "What's Barcelona's win/loss record this season?", "Arsenal's home record" or "How many clean sheets has Liverpool kept?".
 - team: the team's name exactly as written in the question.
 - competition, season and venue.""",
@@ -587,7 +587,7 @@ TEAM_COMPARISON = Definition(
     defaults={},
     every_season=False,
     needed=("team", "opponent"),
-    without=None,
+    without='Please name two teams, for example "Compare Arsenal and Chelsea this season".',
     prompt="""two teams' seasons side by side, such as "Compare Arsenal and Chelsea this season" or "Who has scored more goals, Arsenal or Chelsea?". Use it only if the question compares their seasons or a stat. For the matches between them, or if it isn't clear, as in "Arsenal vs Chelsea", use head_to_head.
 - team: the first team's name exactly as written in the question.
 - opponent: the second team's name exactly as written in the question.

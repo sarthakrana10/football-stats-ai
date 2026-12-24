@@ -5,7 +5,7 @@ from app import db
 from app.card import STRIP_GAMES, by_season_card, count, names_list, natural, surname, the, whose
 from app.rules import COVERAGE, season_name, stat_name, stats_note
 from app.verified.shared import (
-    AGAINST, AVERAGES, COMPETITIONS, STAT_KEYS, UNSUPPORTED, WORST, Definition, every_row, match_url, names_or_count, nothing, number, only_found, player_label, player_url, plural, results_url,
+    AGAINST, AVERAGES, COMPETITIONS, STAT_KEYS, WORST, Definition, every_row, match_url, names_or_count, nothing, number, only_found, player_label, player_url, plural, results_url,
     season_lines, split, wants_else,
 )
 
@@ -165,7 +165,7 @@ PLAYER_RECENT_FORM = Definition(
     defaults={"stat": "goals_and_assists"},
     every_season=False,
     needed=("player",),
-    without=UNSUPPORTED,
+    without=None,
     prompt="""one player's goals, assists, or goals and assists over his last N games, such as "Salah's goals in his last 5 away games".
 - player: the player's name exactly as written in the question.
 - stat: "goals", "assists" or "goals_and_assists". If the question names no stat, use "goals_and_assists". For minutes played use "minutes", for xG or expected goals "xg", for xA or expected assists "xa", for chances created or key passes "chances_created", for shots "shots" and for shots on target "shots_on_target".
@@ -183,8 +183,6 @@ PLAYER_RECENT_FORM = Definition(
 
 
 def find_season(conn, request):
-    if not request.stat:
-        return {"message": "Season totals work for goals or assists, and for minutes, xG, xA, chances created and shots. Try \"How many goals has Haaland scored this season?\"."}
     player = request._named["player"]
     rows = db.appearances(conn, player["id"], request.only())
     if not rows:
@@ -232,8 +230,8 @@ PLAYER_SEASON_STAT = Definition(
     stats=PLAYER_STATS,
     defaults={},
     every_season=False,
-    needed=("player",),
-    without=UNSUPPORTED,
+    needed=("player", "stat"),
+    without=None,
     prompt="""one player's goals, assists, or goals and assists in a season, or added up over every season, such as "How many goals has Haaland scored this season?", "Salah's away goals last season" or "How many goals does Haaland have against Chelsea?".
 - player: the player's name exactly as written in the question.
 - stat: "goals", "assists" or, if the question asks for both, "goals_and_assists". If the question names no stat, use "goals". For minutes played use "minutes", for xG or expected goals "xg", for xA or expected assists "xa", for chances created or key passes "chances_created", for shots "shots" and for shots on target "shots_on_target".

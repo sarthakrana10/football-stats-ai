@@ -117,6 +117,46 @@ def test_question_is_answered_from_the_data(ask, question, expected):
         assert not body["summary"] or answer.numbers_in(body["summary"]) <= answer.numbers_in(rows)
 
 
+NEEDED = {
+    "player_recent_form": ["player"], "player_season_stat": ["player", "stat"], "team_recent_form": ["team"], "team_season_record": ["team"],
+    "top_players": ["stat"], "competition_table": ["competition"], "head_to_head": ["team", "opponent"], "player_comparison": ["player", "opponent"],
+    "team_ranking": ["stat"], "team_by_season": ["team"], "biggest_results": ["stat"], "team_streak": ["team", "stat"], "team_comparison": ["team", "opponent"],
+    "player_by_season": ["player"], "rate_ranking": ["stat", "competition"], "big_games": ["player", "at_least"], "favourite_opponents": ["player"],
+}
+ASKS = {
+    "competition_table": 'Please name a competition, for example "Show me the Premier League table".',
+    "head_to_head": 'Please name two teams, for example "Show the last 5 Liverpool vs Manchester City results".',
+    "team_comparison": 'Please name two teams, for example "Compare Arsenal and Chelsea this season".',
+    "player_comparison": 'Please name two players, for example "Compare Saka and Foden in goals and assists".',
+}
+
+
+def test_every_needed_blank_is_tried_below():
+    assert NEEDED == {name: list(definition.needed) for name, definition in library.DEFINITIONS.items()}
+
+
+@pytest.mark.parametrize("query, blank", [(query, blank) for query, blanks in NEEDED.items() for blank in blanks])
+def test_a_missing_detail_is_asked_for_or_the_ai_tries(ask, query, blank):
+    question, request = next((q, e) for q, e in CASES if e["query"] == query)
+    ai = StandInAI(lambda _: {**request, blank: None})
+    app.dependency_overrides[get_client] = lambda: ai
+    body = ask(question)
+    computed = any(system == answer.COMPUTE for system, _ in ai.sent)
+    assert computed == (query not in ASKS)
+    assert computed or body["message"] == ASKS[query]
+
+
+@pytest.mark.parametrize("question, request_, assumption", [
+    ("How has Manchester City performed?", {"query": "team_recent_form", "team": "Manchester City"}, "Last 5 matches"),
+    ("Erling Haaland's recent form", {"query": "player_recent_form", "player": "Erling Haaland"}, "Last 5 games"),
+    ("Erling Haaland's recent form", {"query": "player_recent_form", "player": "Erling Haaland"}, "Stat: goals and assists"),
+    ("Top scorers", {"query": "top_players", "stat": "goals"}, "Top 10"),
+])
+def test_a_default_is_not_a_missing_detail(ask, question, request_, assumption):
+    app.dependency_overrides[get_client] = lambda: StandInAI(lambda _: {**dict.fromkeys(CASES[0][1]), **request_})
+    assert assumption in ask(question)["assumptions"]
+
+
 def test_there_are_a_few_dozen_questions_covering_every_type():
     assert 30 <= len(CASES) <= 60
     assert {e["query"] for _, e in CASES} == {

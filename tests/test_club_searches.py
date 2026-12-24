@@ -253,8 +253,6 @@ def test_a_comparison_of_losses_names_who_lost_more(ask):
 
 def test_a_comparison_needs_both_clubs_to_have_played(ask):
     assert ask({**PAIR, "season": "before last"}, "Compare PSV and Ajax two seasons ago")["message"] == "PSV has no matches in 2024/25."
-    ask({**PAIR, "opponent": None}, "Compare PSV this season")
-    assert computed(ask)
 
 
 def test_every_club_search_works_without_any_matches(ask, conn):
