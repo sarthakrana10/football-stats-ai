@@ -10,7 +10,33 @@ from app.verified.shared import (
     split, team_match, wants_else,
 )
 
-TEAM_STATS = tuple(db.TEAM_COUNTS)
+# Points are for one club, two clubs or a ranking, but not season by season.
+TEAM_STATS = tuple(stat for stat in db.TEAM_COUNTS if stat != "points")
+
+DEDUCTIONS = ", before any points deductions"
+# The AI decides what points the question means. If it misses that they are of another kind, these words only make code step back.
+OTHER_POINTS = (
+    rf"{RATES}|\b(?:points|pts)[- ]per\b|goal difference|\bdrop|deduct|\blost (?:\w+ )?points|\bpoints lost|\b(?:each other|between them|meetings?|head[- ]to[- ]head)\b"
+    r"|\b(?:first|last|past|latest|opening|after) (?:\w+ )?(?:games?|match(?:es)?|matchdays?|rounds?)\b|\bhalf[- ]?time\b|\bfrom behind\b|\blosing positions?\b")
+# The same for one club's points and a ranking by them, which are never about an opponent or the best season.
+NOT_A_TOTAL = rf"{WORST}|{AGAINST}|\b(?:each|per|by|a|one|any|single) season\b"
+
+
+def points_blank(whose):
+    return f'''"points" only if the question asks for {whose} whole total of league points over whole seasons, for all its matches or only those at home or away. If it sets any further condition on which matches or which points count, asks for a rate, or means points of any other kind, the query is "none".'''
+
+
+def other_points(request, question, words=OTHER_POINTS):
+    """Whether a request for points is about points no Verified query counts. They count League matches only."""
+    return request.competition not in ("league", *LEAGUES) or bool(ALL_COMPETITIONS.search(question)) or wants_else(request, question, words)
+
+
+def points_headline(request, totals):
+    return "; ".join(f"{name}: {plural(total['points'], 'point')}" for name, total in totals.items()) + request._scope + DEDUCTIONS
+
+
+def points_summary(totals):
+    return " ".join(f"{name}: {plural(total['points'], 'point')} from {plural(total['played'], 'match')}." for name, total in totals.items())
 
 
 def record_lines(request, team, rows, current):
@@ -18,7 +44,8 @@ def record_lines(request, team, rows, current):
     column, groups = split(request, rows)
 
     def line(name, rows, **where):
-        total = {k: sum(r[k] for r in rows) for k in ("played", "won", "drawn", "lost", "goals_for", "goals_against", "clean_sheets")}
+        columns = ("played", "won", "drawn", "lost", "goals_for", "goals_against", "clean_sheets", *(["points"] if request.stat == "points" else []))
+        total = {k: sum(r[k] for r in rows) for k in columns}
         return {column: name, **{k.replace("goals_", "goals ").replace("_", " "): v for k, v in total.items()}, "url": results_url(team["id"], current, **where)}
 
     lines = [line(part, found, season=found[0]["season"], competition=None if column == "season" else found[0]["competition"]) for part, found in groups.items()]
@@ -117,8 +144,15 @@ def find_record(conn, request):
     return {"proof": proof, "seasons": request._seasons, "facts": {"team": team["name"], "total": proof[-1], "by": column, "played_in": list(groups)}}
 
 
+def record_headline(request, found):
+    name, total = found["facts"]["team"], found["facts"]["total"]
+    return points_headline(request, {name: total}) if request.stat == "points" else f"{name}: {record_text(total)}{request._scope}"
+
+
 def record_summary(request, found):
     facts = found["facts"]
+    if request.stat == "points":
+        return points_summary({facts["team"]: facts["total"]})
     return f"Played in {'the ' if facts['by'] == 'competition' else ''}{names_list(facts['played_in'])}."
 
 
@@ -126,6 +160,9 @@ def record_card(request, found, question):
     name, total = found["facts"]["team"], found["facts"]["total"]
     results, goals, sheets = record_parts(total)
     made = {"tab": f"{name}, season", "chips": ["And in their last 5 games?" if "this season" in request._scope else "What about this season?"]}
+    if request.stat == "points":
+        points = plural(total["points"], "point")
+        return {**made, "number": total["points"], "unit": points.split()[1], "say": natural(f"{name} have {points}{request._scope}{DEDUCTIONS}"), "line": natural(results)}
     if re.search(r"clean[- ]sheet", question, re.I):
         n = total["clean sheets"]
         return {**made, "number": n, "unit": "clean sheet" if n == 1 else "clean sheets", "say": natural(f"{name} have kept {sheets}{request._scope}"), "line": natural(results)}
@@ -133,20 +170,27 @@ def record_card(request, found, question):
     return {**made, "number": won, "unit": "win" if won == 1 else "wins", "say": natural(f"{name} have {results}{request._scope}"), "line": natural(f"{goals}, {sheets}")}
 
 
+def record_rules_out(request, question):
+    if request.stat == "points":
+        return other_points(request, question, rf"{OTHER_POINTS}|{NOT_A_TOTAL}|\b(?:most|best|highest)\b")
+    return bool(re.search(r"\b(?:points?|pts)\b", question, re.I))
+
+
 TEAM_SEASON_RECORD = Definition(
     label="Team season record",
-    blanks=("team", "competition", "season", "venue"),
-    stats=(),
+    blanks=("team", "stat", "competition", "season", "venue"),
+    stats=(*TEAM_STATS, "points"),
     defaults={},
     every_season=False,
     needed=("team",),
     without=None,
-    prompt="""one team's wins, draws, losses, goals and clean sheets in a season, or added up over every season, such as "What's Barcelona's win/loss record this season?", "Arsenal's home record" or "How many clean sheets has Liverpool kept?".
+    prompt=f"""one team's wins, draws, losses, goals, clean sheets and points in a season, or added up over every season, such as "What's Barcelona's win/loss record this season?", "Arsenal's home record", "How many clean sheets has Liverpool kept?" or "How many points did Villarreal get last season?".
 - team: the team's name exactly as written in the question.
-- competition, season and venue.""",
-    rules_out=lambda request, question: False,
+- stat: {points_blank("the club's")} Null for anything but points, also for goals, wins or clean sheets.
+- competition, season and venue. For points, competition is "league" unless the question names one of the five leagues.""",
+    rules_out=record_rules_out,
     find=find_record,
-    headline=lambda request, found: f"{found['facts']['team']}: {record_text(found['facts']['total'])}{request._scope}",
+    headline=record_headline,
     summary=record_summary,
     card=record_card,
     # The last row is the total.
@@ -259,6 +303,7 @@ HEAD_TO_HEAD = Definition(
 TEAMS_HAVE = {
     "goals": "scored the most goals", "goals_conceded": "conceded the fewest goals", "clean_sheets": "kept the most clean sheets",
     "wins": "won the most games", "draws": "drawn the most games", "losses": "lost the most games",
+    "points": "won the most points",
 }
 
 
@@ -282,7 +327,7 @@ def find_ranking(conn, request):
 
 def ranking_headline(request, found):
     facts = found["facts"]
-    return f"{'Fewest' if request.stat == 'goals_conceded' else 'Most'} {stat_name(request.stat)}{request._scope}: {names_or_count(facts['leaders'], 'clubs')} with {facts['best']}"
+    return f"{'Fewest' if request.stat == 'goals_conceded' else 'Most'} {stat_name(request.stat)}{request._scope}: {names_or_count(facts['leaders'], 'clubs')} with {facts['best']}{DEDUCTIONS if request.stat == 'points' else ''}"
 
 
 def ranking_summary(request, found):
@@ -294,7 +339,7 @@ def ranking_card(request, found, question):
     everywhere = "" if request.competition else " in all competitions"
     return {
         "tab": f"Clubs, {word}", "number": best, "unit": {"losses": "loss", "goals conceded": "goal conceded"}.get(word, word[:-1]) if best == 1 else word,
-        "say": f"{names_or_count(leaders, 'clubs')} have {TEAMS_HAVE[request.stat]}{request._scope}{everywhere}, with {best}{' each' if len(leaders) > 1 else ''}.",
+        "say": f"{names_or_count(leaders, 'clubs')} have {TEAMS_HAVE[request.stat]}{request._scope}{everywhere}, with {best}{' each' if len(leaders) > 1 else ''}{DEDUCTIONS if request.stat == 'points' else ''}.",
         "line": found.get("cutoff_note", ""),
         "bars": [{"name": r["team"], "value": r[word]} for r in found["proof"]],
         "chips": ["And clean sheets?" if request.stat != "clean_sheets" else "And goals scored?", f"{leaders[0]} last 5 games"],
@@ -302,6 +347,8 @@ def ranking_card(request, found, question):
 
 
 def ranking_rules_out(request, question):
+    if request.stat == "points":
+        return other_points(request, question, rf"{OTHER_POINTS}|{NOT_A_TOTAL}")
     # Goals conceded are ranked from the fewest.
     other_end = r"\b(?:most|highest|worst|weakest|leakiest)\b" if request.stat == "goals_conceded" else WORST
     return wants_else(request, question, rf"{other_end}|{AVERAGES}|goal difference")
@@ -310,15 +357,15 @@ def ranking_rules_out(request, question):
 TEAM_RANKING = Definition(
     label="Team ranking",
     blanks=("stat", "competition", "limit", "season", "venue"),
-    stats=TEAM_STATS,
+    stats=(*TEAM_STATS, "points"),
     defaults={},
     every_season=False,
     needed=("stat",),
     without=None,
-    prompt="""the teams ranked by one stat, such as "Which Premier League team has the most clean sheets?" or "Best defence in Serie A". It never ranks by points, and it can't rank from the other end, such as most goals conceded or fewest wins: for those the query is "none".
-- stat: "goals" for goals scored, "goals_conceded" for the fewest goals conceded or the best defence, "clean_sheets", "wins", "draws" or "losses".
+    prompt=f"""the teams ranked by one stat, such as "Which Premier League team has the most clean sheets?", "Best defence in Serie A" or "Which team won the most points on the road last season?". It can't rank from the other end, such as most goals conceded, fewest wins or fewest points: for those the query is "none".
+- stat: "goals" for goals scored, "goals_conceded" for the fewest goals conceded or the best defence, "clean_sheets", "wins", "draws", "losses" or "points". {points_blank("each club's")} All the points in one of the five leagues this season, home and away together, are the competition_table.
 - limit: how many teams. If the question gives no number, use 10.
-- competition, season and venue.""",
+- competition, season and venue. For points, competition is "league" unless the question names one of the five leagues.""",
     rules_out=ranking_rules_out,
     find=find_ranking,
     headline=ranking_headline,
@@ -551,13 +598,6 @@ TEAM_STREAK = Definition(
 )
 
 
-DEDUCTIONS = ", before any points deductions"
-# The AI decides what points the question means. If it misses that they are of another kind, these words only make code step back.
-OTHER_POINTS = (
-    rf"{RATES}|\b(?:points|pts)[- ]per\b|goal difference|\bdrop|deduct|\blost (?:\w+ )?points|\bpoints lost|\b(?:each other|between them|meetings?|head[- ]to[- ]head)\b"
-    r"|\b(?:first|last|past|latest|opening|after) (?:\w+ )?(?:games?|match(?:es)?|matchdays?|rounds?)\b|\bhalf[- ]?time\b|\bfrom behind\b|\blosing positions?\b")
-
-
 def find_comparison(conn, request):
     pair = [request._named["team"], request._named["opponent"]]
     if pair[0]["id"] == pair[1]["id"]:
@@ -569,8 +609,6 @@ def find_comparison(conn, request):
         if not rows:
             return nothing(request, current, f"{team['name']} has no matches")
         lines = record_lines(request, team, rows, current)
-        if request.stat == "points":
-            lines = [{**line, "points": 3 * line["won"] + line["drawn"]} for line in lines]
         proof += [{"team": team["name"], **line} for line in lines]
         totals[team["name"]] = lines[-1]
     return {"proof": proof, "seasons": request._seasons, "facts": {"totals": totals}}
@@ -582,13 +620,13 @@ def comparison_records(facts):
 
 def comparison_headline(request, found):
     if request.stat == "points":
-        return "; ".join(f"{name}: {plural(total['points'], 'point')}" for name, total in found["facts"]["totals"].items()) + request._scope + DEDUCTIONS
+        return points_headline(request, found["facts"]["totals"])
     return "; ".join(comparison_records(found["facts"])) + request._scope
 
 
 def comparison_summary(request, found):
     if request.stat == "points":
-        return " ".join(f"{name}: {plural(total['points'], 'point')} from {plural(total['played'], 'match')}." for name, total in found["facts"]["totals"].items())
+        return points_summary(found["facts"]["totals"])
     return " ".join(f"{name} won {total['won']} of {total['played']}." for name, total in found["facts"]["totals"].items())
 
 
@@ -618,7 +656,7 @@ def comparison_card(request, found, question):
 
 def comparison_rules_out(request, question):
     if request.stat == "points":
-        return request.competition not in ("league", *LEAGUES) or bool(ALL_COMPETITIONS.search(question)) or wants_else(request, question, OTHER_POINTS)
+        return other_points(request, question)
     return wants_else(request, question, rf"{AVERAGES}|goal difference")
 
 
@@ -630,10 +668,10 @@ TEAM_COMPARISON = Definition(
     every_season=False,
     needed=("team", "opponent"),
     without='Please name two teams, for example "Compare Arsenal and Chelsea this season".',
-    prompt="""two teams' seasons side by side, such as "Compare Arsenal and Chelsea this season", "Who has scored more goals, Arsenal or Chelsea?" or "Milan or Juventus, who got more points last season?". Use it only if the question compares their seasons or a stat. For the matches between them, or if it isn't clear, as in "Arsenal vs Chelsea", use head_to_head.
+    prompt=f"""two teams' seasons side by side, such as "Compare Arsenal and Chelsea this season", "Who has scored more goals, Arsenal or Chelsea?" or "Milan or Juventus, who got more points last season?". Use it only if the question compares their seasons or a stat. For the matches between them, or if it isn't clear, as in "Arsenal vs Chelsea", use head_to_head.
 - team: the first team's name exactly as written in the question.
 - opponent: the second team's name exactly as written in the question.
-- stat: "points" only if the question asks for each club's whole total of league points over whole seasons, for all its matches or only those at home or away. If it sets any further condition on which matches or which points count, asks for a rate, or means points of any other kind, the query is "none". Null for anything but points, also for goals or wins.
+- stat: {points_blank("each club's")} Null for anything but points, also for goals or wins.
 - competition, season and venue. For points, competition is "league" unless the question names one of the five leagues.""",
     rules_out=comparison_rules_out,
     find=find_comparison,

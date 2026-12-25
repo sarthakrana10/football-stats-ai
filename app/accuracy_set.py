@@ -117,6 +117,8 @@ VERIFIED = [
     (["Who got more league points last season, {team} or {opponent}?"],
      {"query": "team_comparison", "team": "{team}", "opponent": "{opponent}", "stat": "points", "competition": "league", "season": "last"},
      pairs("team", "opponent", ("AC Milan", "Juventus"), ("Arsenal", "Real Madrid"))),
+    (["How many points did {team} get last season?"], {"query": "team_season_record", "team": "{team}", "stat": "points", "competition": "league", "season": "last"}, teams(5, 2)),
+    (["Top 5 teams by away points in the {competition} this season"], {**RANKED, "stat": "points", "venue": "away"}, EACH_LEAGUE[1:2]),
     (["{player}'s assists in each season"], {**HIS_SEASONS, "stat": "assists"}, players(6, 2)),
     (["How many goals and assists has {player} got in each season?"], {**HIS_SEASONS, "stat": "goals_and_assists"}, players(12, 2)),
     (["Top 5 players by xG per 90 in the {competition} this season"], {**RATED, "stat": "xg_per90"}, EACH_LEAGUE[:2]),

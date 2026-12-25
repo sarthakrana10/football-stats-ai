@@ -150,9 +150,9 @@ def test_a_sample_asks_fewer_questions_once_and_is_not_saved(ai):
 
 
 def test_the_cap_stops_the_run_before_it_is_passed_and_nothing_is_saved(ai, capsys):
-    assert accuracy.main(["--spend", "0.004"]) == 1
+    assert accuracy.main(["--spend", "0.005"]) == 1
     assert 0 < len(ai.sent) < 9
-    assert len(ai.sent) * CALL_COST <= 0.004
+    assert len(ai.sent) * CALL_COST <= 0.005
     assert saved() == []
     assert "not saved" in capsys.readouterr().out
 
@@ -242,10 +242,10 @@ def test_every_reference_runs_on_the_local_schema(schema):
     assert sum(found) > 20
 
 
-def test_the_set_has_266_verified_and_94_computed_questions():
+def test_the_set_has_269_verified_and_94_computed_questions():
     cases = list(questions(2026))
     assert len({c["question"] for c in cases}) == len(cases)
-    assert Counter(c["answer_type"] for c in cases) == {"verified": 266, "computed": 94}
+    assert Counter(c["answer_type"] for c in cases) == {"verified": 269, "computed": 94}
 
 
 def computed(proof, headline="Done"):
