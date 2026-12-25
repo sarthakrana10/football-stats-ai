@@ -289,15 +289,14 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
             if not problem:
                 rows = [{k: quoted(v) if k == "season" or v is None else COMPETITIONS.get(v, v) if k == "competition" else v for k, v in r.items()} for r in rows]
                 usable = {s for s in covered if s >= rules.first_covered(reply.sql) or s in seasons}
-                wrong = lambda headline=None: headline_fault(headline or reply.headline, rows, question, seasons, usable, current, tie)
+                wrong = lambda headline: headline_fault(headline, rows, question, seasons, usable, current, tie)
                 season = one_season(reply.sql, seasons)
                 reply.headline = tidy_headline(reply.headline, season, current)
                 if tie and tie.many:
-                    says_how_many = lambda text: without_tied(text, tie) != text
-                    reply.headline = tie.sentence(reply.headline, lambda text: text.strip() and not wrong(text), says_how_many)
-                elif wrong():
+                    reply.headline = tie.sentence(reply.headline, lambda text: not wrong(text), lambda text: without_tied(text, tie) != text)
+                elif wrong(reply.headline):
                     reply.headline = tidy_headline(repaired_headline(client, question, seasons, rows), season, current)
-                    if wrong():
+                    if wrong(reply.headline):
                         reject("headline", f"Wrong for the rows: {reply.headline}")
                         break
                 headline = sentence = filled(reply.headline, rows)
@@ -822,10 +821,9 @@ def build_answer(conn, request, question="", read=None):
         result["assumptions"] = verified_assumptions(request, question, result.get("season"))
         result["summary"] = checked_summary(result.pop("summary"), result["proof"], [row["name"] for row in request._named.values()])
         result["card"] = result.pop("card")  # Moved to the end, as the keys of every Answer come in the same order.
-        line = result["card"].get("line") or ""
         # A query without a season, such as the last 5 games, has it only in its rows. "Only 3 in the last five seasons" already says which.
-        if not request._seasons and "last five seasons" not in line:
-            result["card"]["line"] = f"{line} {seasons_line('', set(found['seasons']), range(current - 4, current + 1))}".strip()
+        if not request._seasons and "last five seasons" not in (result["card"].get("line") or ""):
+            add_to_line(result["card"], seasons_line("", set(found["seasons"]), range(current - 4, current + 1)))
         if not_played and len(request._seasons or ()) > 1 and not rules.says_when(question, current):
             add_to_line(result["card"], not_played_text(not_played))
         if not request.competition and not (read and read.names_competitions()):

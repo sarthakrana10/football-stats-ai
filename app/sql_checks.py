@@ -404,8 +404,8 @@ class Query:
 
     def takes_games_by_date(self):
         """Whether it reads only a number of games by date, such as the latest one."""
-        return any(s.expression.args.get("limit") and (order := s.expression.args.get("order")) and columns_in(self.expand(order.expressions[0].this, s)) & MATCH
-                   and not is_measure(self.expand(order.expressions[0].this, s)) for s in self.scopes)
+        return any(s.expression.args.get("limit") and (order := s.expression.args.get("order")) and columns_in(key := self.expand(order.expressions[0].this, s)) & MATCH
+                   and not is_measure(key) for s in self.scopes)
 
     def with_ties(self):
         select, order, limit = self.outer.expression, self.outer.expression.args.get("order"), self.limit()

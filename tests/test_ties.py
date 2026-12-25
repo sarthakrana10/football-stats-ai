@@ -116,6 +116,15 @@ def test_the_most_in_a_subquery_is_a_tie_too(ask):  # noqa: F811
     assert accepted(ask, "Most goals in a Ligue 1 game this season", sql)["headline"].startswith("Done. 4 games are level. The three most recent are Di against")
 
 
+def test_games_from_a_distinct_query_without_a_date_are_named_too(ask):  # noqa: F811
+    sql = ("select distinct match_id, team, opponent, goals_for, goals_against, goals_for - goals_against as margin from player_matches_ai "
+           "where season = 2026 and competition = 'fra.1' and team = 'Reds' order by margin desc limit 1")
+    body = accepted(ask, "Reds' biggest win in Ligue 1 this season", sql, headline="{1.team} won by {1.margin}")
+    assert body["headline"] == ("Reds won by 3. 4 games are level. The three most recent are against Blues on 4 Sep 2026, "
+                                "against Greens on 3 Sep 2026 and against Blues on 2 Sep 2026.")
+    assert len(body["proof"]) == 4 and "its_date" not in body["proof"][0]
+
+
 def test_a_match_with_a_row_for_each_club_counts_once(ask):  # noqa: F811
     sql = ("select distinct match_id, team, opponent, match_date, goals_for + goals_against as total from player_matches_ai "
            "where season = 2026 and competition = 'fra.1' order by total desc limit 1")

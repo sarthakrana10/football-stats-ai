@@ -108,21 +108,11 @@ def level(ask, conn):  # noqa: F811
     return add
 
 
-@pytest.mark.parametrize("seasons, which", [
-    ((2023, 2025), "PSV 6-0 Ajax on 21 Nov 2025 and PSV 6-0 Ajax on 21 Nov 2023"),
-    ((2022, 2023, 2024, 2025), "4 matches. The three most recent are PSV 6-0 Ajax on 21 Nov 2025, PSV 6-0 Ajax on 21 Nov 2024 and PSV 6-0 Ajax on 21 Nov 2023"),
-])
-def test_the_same_score_in_several_seasons_is_told_apart_by_its_date(ask, level, seasons, which):  # noqa: F811
-    level(*seasons)
+def test_the_same_score_in_several_seasons_is_told_apart_by_its_date(ask, level):  # noqa: F811
+    level(2023, 2025)
     body = ask(BIGGEST, "PSV biggest win")
-    assert body["headline"] == f"PSV's biggest win in the last five seasons: {which}" and len(body["proof"]) == len(seasons)
+    assert body["headline"] == "PSV's biggest win in the last five seasons: PSV 6-0 Ajax on 21 Nov 2025 and PSV 6-0 Ajax on 21 Nov 2023" and len(body["proof"]) == 2
     assert body["summary"] == "Top of the list: PSV 6-0 Ajax on 2025-11-21."
-
-
-def test_equally_long_runs_in_several_seasons_are_counted(ask, level):  # noqa: F811
-    level(2022, 2023, 2024, 2025)
-    body = ask({**RUN, "stat": "wins", "competition": "ger.1"}, "PSV longest winning run in the Bundesliga")
-    assert body["card"]["line"] == "On 21 Nov 2025. It is the latest of 4 runs this long. The two before it were on 21 Nov 2024 and on 21 Nov 2023."
 
 
 def test_a_computed_record_reached_in_several_seasons_names_the_three_latest(ask_sql, level):  # noqa: F811

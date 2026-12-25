@@ -138,7 +138,7 @@ def find(conn, sql, raw, question, probe):
         cut = len(tied) == len(raw) and len(raw) >= (query.limit() or ROW_LIMIT)
         total, undated = len(tied), games and "match_date" not in raw[0]
         if cut or undated and len(tied) > 1:
-            for dated in (True, False) if undated and not distinct else (False,):
+            for dated in (True, False) if undated else (False,):
                 try:
                     found = probe(all_tied(query, column, best, dated, "match_date" in raw[0]))
                 except psycopg.Error:

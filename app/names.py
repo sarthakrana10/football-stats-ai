@@ -191,17 +191,20 @@ def names_index(conn):
 
 def fame(conn, kind):
     """A function that gives the place of a player or team, by id or name, among the best known."""
-    place = {}
-    for i, row in enumerate(names_index(conn).rows):
+    place, rows = {}, names_index(conn).rows
+    for i, row in enumerate(rows):
         if row["kind"] == kind:
             place.setdefault(row["name"], i)
             place[row["id"]] = i
-    return lambda who: place.get(who, len(names_index(conn).rows))
+    return lambda who: place.get(who, len(rows))
 
 
 def leaders(conn, kind, rows):
     """Those tied for first, best known first if there are too many to name them all."""
-    return rows if len(rows) <= NAMED else sorted(rows, key=lambda r, place=fame(conn, kind): place(r["player_id" if kind == "players" else "team_id"]))
+    if len(rows) <= NAMED:
+        return rows
+    place = fame(conn, kind)
+    return sorted(rows, key=lambda r: place(r["player_id" if kind == "players" else "team_id"]))
 
 
 def words(text):
