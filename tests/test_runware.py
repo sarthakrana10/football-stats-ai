@@ -57,7 +57,7 @@ def test_the_site_starts_without_the_slow_ai_library():
 
 @pytest.mark.parametrize("options", [{}, {"timeout": 14.25}])
 @pytest.mark.parametrize("schema, think", [(answer.Rewritten, True), (answer.Request, True), (answer.Computed, True), (answer.Headline, False)])
-def test_a_call_is_sent_byte_for_byte_as_the_ai_library_sends_it(provider, options, schema, think):
+def test_a_call_asks_for_the_same_as_the_ai_library_byte_for_byte(provider, options, schema, think):
     class Timed:
         def __init__(self, client):
             self.client, self.messages = client, self
@@ -70,8 +70,12 @@ def test_a_call_is_sent_byte_for_byte_as_the_ai_library_sends_it(provider, optio
             answer.ask_ai(Timed(client), answer.PICK, 'Müller\'s "goals" \u2028 ⚽', schema, think=think)
         except ValueError:
             pass  # the reply only fits one of the schemas
+    def but_for_who_sends_it(request):
+        path, headers, body = request
+        return path, {k.lower(): v for k, v in headers if k.lower() != "user-agent" and not k.lower().startswith("x-stainless")}, body
     library, ours = provider.got
-    assert ours == library
+    assert but_for_who_sends_it(ours) == but_for_who_sends_it(library)
+    assert "anthropic" not in dict(ours[1])["User-Agent"].lower()
 
 
 def test_a_reply_has_the_text_and_the_tokens(provider):
