@@ -1,5 +1,6 @@
 """Finds the players and clubs a question names by comparing its words with the names in the database."""
 import re
+import threading
 import time
 
 from app import db, rules
@@ -10,6 +11,7 @@ WORDS_REMEMBERED = 100  # More than one question has.
 WORDS_IN_A_NAME = 5
 PARTICLES = set("al ben da de del della den der di dos du el la le mac mc saint san st ten ter van von".split())
 CHOICES = 5
+READING_SECONDS = 2  # How long the others leave it to the one request that reads the names.
 # Fixed short names of the Tracked competitions, as word_list gives them, so "Champion's League" is "champion s league".
 SHORT_NAMES = {
     "eng.1": ("prem", "prem league", "pl", "epl"),
@@ -221,13 +223,32 @@ class Index:
 
 
 index = None
+first_reading = threading.Lock()
 
 
 def names_index(conn):
+    """The names, read again every ten minutes by one request while the others go on with the old ones."""
     global index
-    if index is None or time.monotonic() - index.at >= RELOAD_SECONDS:
-        index = Index(conn)
-    return index
+    old, now = index, time.monotonic()
+    if old and now - old.at < RELOAD_SECONDS:
+        return old
+    if old:
+        # Not a lock: if this reading hangs, another request tries after READING_SECONDS.
+        read_at, old.at = old.at, now - RELOAD_SECONDS + READING_SECONDS
+        try:
+            index = Index(conn)
+        except BaseException:
+            old.at = read_at
+            raise
+        return index
+    # There are no old names yet, so the others wait for the first reading, but not for long.
+    alone = first_reading.acquire(timeout=READING_SECONDS)
+    try:
+        index = index or Index(conn)
+        return index
+    finally:
+        if alone:
+            first_reading.release()
 
 
 def fame(conn, kind):
