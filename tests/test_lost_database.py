@@ -60,8 +60,7 @@ def logged():
 def test_a_database_that_never_replies_gives_the_out_of_time_message(ask, url, monkeypatch):
     with socket.create_server(("127.0.0.1", 0)) as silent:
         monkeypatch.setenv("DATABASE_URL", make_conninfo(url, host="127.0.0.1", port=silent.getsockname()[1]))
-        connect = main.connect
-        monkeypatch.setattr(main, "connect", lambda seconds: connect(seconds, connect_timeout=2))
+        monkeypatch.setattr(main, "connect", lambda: db.connect(connect_timeout=2))
         started = time.monotonic()
         assert ask.post() == {"message": OUT_OF_TIME}
         assert time.monotonic() - started < 5
@@ -91,3 +90,35 @@ def test_a_question_does_not_wait_forever_to_be_counted(ask, monkeypatch):
         other.execute("select pg_advisory_xact_lock(17)")
         assert ask.post() == {"message": OUT_OF_TIME}
     assert ask.sent == []
+
+
+@pytest.mark.parametrize("kept", [True, False])
+def test_a_connection_lost_while_logging_gives_one_row(ask, monkeypatch, kept):
+    save = db.save_question
+
+    def save_and_lose(conn, row):
+        question_id = save(conn, row)
+        if kept:
+            conn.execute("commit")
+        drop_connections()
+        return question_id
+
+    monkeypatch.setattr(db, "save_question", save_and_lose)
+    given = ask.post()
+    [row] = logged()
+    assert "headline" in given and given["question_id"] == row["id"]
+
+
+@pytest.mark.filterwarnings("error::pytest.PytestUnhandledThreadExceptionWarning")
+def test_cutting_off_a_connection_leaves_alone_one_that_was_lost_or_opened_since(ask):
+    with socket.socket() as never_connected, db.cut_off(never_connected, 0):
+        time.sleep(0.1)
+    old = db.connect()
+    number = old.fileno()
+    with db.cut_off(old, 0.3):
+        old.close()
+        new = db.connect()
+        assert new.fileno() == number
+        time.sleep(0.5)
+    with new:
+        assert new.execute("select 1 as one").fetchone() == {"one": 1}

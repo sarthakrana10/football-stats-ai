@@ -2,7 +2,7 @@ import os
 import socket
 import threading
 import unicodedata
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 import psycopg
 from psycopg import sql
@@ -249,16 +249,19 @@ def connect(**limits):
 def cut_off(conn, seconds):
     """Ends the connection after this long. A database that is out of reach can't apply its own time limit."""
     def end():
-        with socket.fromfd(conn.fileno(), socket.AF_INET, socket.SOCK_STREAM) as s:
-            s.shutdown(socket.SHUT_RDWR)
+        with suppress(OSError):  # it was lost already
+            own.shutdown(socket.SHUT_RDWR)
 
-    timer = threading.Timer(max(seconds, 0), end)
-    timer.daemon = True
-    timer.start()
-    try:
-        yield
-    finally:
-        timer.cancel()
+    # Its own handle, kept until the timer is done, so it can't end another connection that was given the same number.
+    with socket.fromfd(conn.fileno(), socket.AF_INET, socket.SOCK_STREAM) as own:
+        timer = threading.Timer(max(seconds, 0), end)
+        timer.daemon = True
+        timer.start()
+        try:
+            yield
+        finally:
+            timer.cancel()
+            timer.join()
 
 
 def create_tables(conn):
@@ -775,6 +778,14 @@ def insert_row(conn, table, row):
 
 def save_question(conn, row):
     return insert_row(conn, "questions", {**row, "trace": Jsonb(row["trace"])})
+
+
+def save_question_again(conn, row, question_id):
+    """For when the connection was lost before it was clear whether the row was kept. It is added under the same id, so never twice."""
+    row = {"id": question_id, **row, "trace": Jsonb(row["trace"])}
+    conn.execute(f"""insert into questions ({", ".join(row)}) overriding system value
+                     values ({", ".join(f"%({k})s" for k in row)}) on conflict (id) do nothing""", row)
+    return question_id
 
 
 def save_test_run(conn, row):

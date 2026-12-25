@@ -8,7 +8,6 @@ import unicodedata
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Literal
@@ -69,10 +68,12 @@ class Feedback(BaseModel):
     question_id: int
 
 
-@contextmanager
-def connect(seconds=QUESTION_SECONDS + GRACE_SECONDS, connect_timeout=5):
-    """connect_timeout is for each of the host's 3 addresses."""
-    with db.connect(connect_timeout=connect_timeout) as conn, db.cut_off(conn, seconds):
+def connect():
+    return db.connect(connect_timeout=5)  # for each of the host's 3 addresses
+
+
+def get_conn():
+    with connect() as conn:
         yield conn
 
 
@@ -96,8 +97,8 @@ def arrived():
     return clock()
 
 
-def get_conn(arrived_at=Depends(arrived)):
-    with connect(arrived_at + QUESTION_SECONDS + GRACE_SECONDS - clock()) as conn:
+def get_ask_conn(arrived_at=Depends(arrived), conn=Depends(get_conn)):
+    with db.cut_off(conn, arrived_at + QUESTION_SECONDS + GRACE_SECONDS - clock()):
         yield conn
 
 
@@ -207,17 +208,27 @@ def log_question(conn, body, ai, started, status, state, step=None, shown=None, 
         "from_preview": os.environ.get("VERCEL_ENV") == "preview",
         "trace": {"calls": calls, "request": request and request.model_dump(), "rewritten": state["rewritten"], "sql": ";\n\n".join(state["sql"]) or None, "rejected": state["rejected"], "error": error, "answer": shown},
     }
+    question_id = None
     try:
         with conn.transaction():
-            return db.save_question(conn, row)
+            question_id = db.save_question(conn, row)
+        return question_id
     except psycopg.OperationalError:
         if not conn.broken:
             raise
+
+    def save_again():
+        with db.connect(connect_timeout=2) as conn, db.cut_off(conn, GRACE_SECONDS):
+            return db.save_question_again(conn, row, question_id) if question_id else db.save_question(conn, row)
+
+    # The visitor waits for this only a little. It goes on without them.
+    pool = ThreadPoolExecutor(1)
     try:
-        with connect(GRACE_SECONDS, connect_timeout=2) as conn:
-            return db.save_question(conn, row)
-    except psycopg.OperationalError as e:
-        logging.error("A question could not be logged: %r", e)
+        return pool.submit(save_again).result(GRACE_SECONDS)
+    except (TimeoutError, psycopg.OperationalError) as e:
+        logging.error("A question may be missing from the log: %r", e)
+    finally:
+        pool.shutdown(wait=False)
 
 
 def visitor_id(http):
@@ -278,7 +289,7 @@ def names(response: Response, conn=Depends(get_conn)):
 
 
 @app.post("/api/ask")
-def ask(body: Ask, http: Request, arrived_at=Depends(arrived), conn=Depends(get_conn), client=Depends(get_client), run_sql=Depends(get_run_sql)):
+def ask(body: Ask, http: Request, arrived_at=Depends(arrived), conn=Depends(get_ask_conn), client=Depends(get_client), run_sql=Depends(get_run_sql)):
     if too_long(body.question, body.chosen) or too_long(body.rewritten or "", body.chosen):
         return {"message": f"That question is too long. Please keep it to {MAX_QUESTION} characters or fewer."}
     # Reading the names opens a transaction. It has to end here, or the count below stays locked until the AI has replied.
@@ -300,6 +311,8 @@ def ask(body: Ask, http: Request, arrived_at=Depends(arrived), conn=Depends(get_
         answer = {"message": OUT_OF_TIME, **({"answer_type": "computed"} if state["step"] == "compute" else {}), **shown_rewrite(state)}
         step = "answer" if state["step"] == "answer" else ai.step or "pick"
         status = "couldn't verify" if isinstance(e, (OutOfTime, psycopg.errors.QueryCanceled)) else "errored"
+        if status == "errored":
+            logging.error("A question got no answer: %r", e)
         answer["question_id"] = log_question(conn, body, ai, started, status, state, step, answer, error=repr(e))
         return answer
     except Exception as e:
