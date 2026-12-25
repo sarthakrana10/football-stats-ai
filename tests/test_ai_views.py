@@ -9,7 +9,6 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 
 from app import ai_db, db, espn, preview_db
-from app.db import top_players  # the real one, as conftest changes what db.top_players reads
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 HAALAND = "253989"
@@ -283,7 +282,7 @@ def transfer(schema):
         conn.execute("delete from appearances where match_id not like 'b%'")
         add_a_transfer(conn)
         db.refresh_ai_views(conn)
-        yield lambda key="goals", n=10, team=None, **only: [(r["name"], r["total"]) for r in top_players(conn, key, n, team, {**EVERY_MATCH, **only})], conn
+        yield lambda key="goals", n=10, team=None, **only: [(r["name"], r["total"]) for r in db.top_players(conn, key, n, team, {**EVERY_MATCH, **only})], conn
         conn.rollback()
 
 
@@ -304,9 +303,32 @@ def test_top_players_of_one_team_or_venue_or_against_one_team(transfer):
     assert top(against="t1") == [("Mover", 3)]
 
 
-def test_top_players_change_when_a_sync_ends_and_not_halfway(transfer):
+def save_a_goal(conn):
+    match = {"id": "new", "competition": "test.1", "season": 2027, "kickoff": "2027-08-20", "home_team_id": "t1", "away_team_id": "t2", "home_score": 1, "away_score": 0, "home_shootout": None, "away_shootout": None}
+    db.save_match(conn, match, [("t1", "Team One"), ("t2", "Team Two")], [{"player_id": "mover", "player_name": "Mover", "team_id": "t1", "started": True, "stats": {"totalGoals": 1}}])
+
+
+def test_top_players_count_a_match_as_soon_as_it_is_saved(transfer):
     top, conn = transfer
-    conn.execute("""insert into appearances values ('b3', 'mover', 't1', true, '{"totalGoals": 1}')""")
-    assert top() == [("At Cutoff", 5), ("Mover", 5)]
+    save_a_goal(conn)
+    assert top() == [("Mover", 6), ("At Cutoff", 5)]
+    assert top(seasons=[2027]) == [("Mover", 1)]
     db.refresh_ai_views(conn)
     assert top() == [("Mover", 6), ("At Cutoff", 5)]
+
+
+def test_top_players_come_from_the_stored_table_again_after_a_refresh(transfer):
+    top, conn = transfer
+    save_a_goal(conn)
+    db.refresh_ai_views(conn)
+    conn.execute("delete from appearances")
+    assert top() == [("Mover", 6), ("At Cutoff", 5)]
+
+
+def test_top_players_with_the_same_name_and_total_keep_one_order(transfer):
+    top, conn = transfer
+    conn.execute("insert into players select 'twin' || i, 'Twin' from generate_series(1, 9) i")
+    conn.execute("""insert into appearances select 'b4', 'twin' || i, 't1', true, '{"totalGoals": 9}' from generate_series(9, 1, -1) i""")
+    db.refresh_ai_views(conn)
+    for team in (None, "t1"):
+        assert [r["player_id"] for r in db.top_players(conn, "goals", 1, team, EVERY_MATCH)] == [f"twin{i}" for i in range(1, 10)]

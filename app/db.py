@@ -249,6 +249,8 @@ def create_tables(conn):
 
 def refresh_ai_views(conn):
     with conn.transaction():  # both or neither, so the two never disagree
+        # First, as it makes a match being saved wait: its goals are then either in the refresh or marked as missing after it.
+        conn.execute("comment on materialized view player_seasons_ai is null")
         conn.execute("refresh materialized view concurrently player_matches_ai")
         conn.execute("refresh materialized view concurrently player_seasons_ai")
 
@@ -258,6 +260,7 @@ def known_match_ids(conn):
 
 
 def save_match(conn, match, teams, appearances):
+    conn.execute("comment on materialized view player_seasons_ai is 'A match was saved after the last refresh'")
     conn.execute(
         """insert into teams select * from unnest(%s::text[], %s::text[])
            on conflict (id) do update set name = excluded.name""",
@@ -547,12 +550,12 @@ def played_in(conn, players, season):
     )}
 
 
-def top_players(conn, stat, n, team_id, only):
+def top_players(conn, stat, n, team_id, only, stored=True):
     """team_id counts only what players did for that team, whichever team they are at now. A game without a Detailed stat isn't counted, and "counted" is how many have it."""
     parts = stat.split("_and_")
     detailed = MATCH_STATS[parts[0]][0] == "d"
-    # The season table has these added up already. It changes at the end of a sync, as "Data as of" does. It can't say how many games have a Detailed stat.
-    stored = not detailed and not team_id and only["at_home"] is None and not only["against"]
+    # The season table has these added up already, but can't say how many games have a Detailed stat. It gives no rows when a match was saved since its refresh.
+    stored = stored and not detailed and not team_id and only["at_home"] is None and not only["against"]
     value = lambda s: s if stored else f"({MATCH_STATS[s][0]}.stats->>'{MATCH_STATS[s][1]}')::numeric"
     # The source has the other stats for every game. Reading the stats is slow, so each is read only once.
     sums = {s: f"sum({value(s)})" if detailed else f"sum(coalesce({value(s)}, 0))" for s in parts}
@@ -561,22 +564,24 @@ def top_players(conn, stat, n, team_id, only):
     total = f"round({' + '.join(sums.values())}, 2)"
     source = """from player_seasons_ai
                where (%(seasons)s::int[] is null or season = any(%(seasons)s)) and (%(competitions)s::text[] is null or competition = any(%(competitions)s))
+                 and obj_description('player_seasons_ai'::regclass, 'pg_class') is null
                group by player_id, player""" if stored else f"""from appearances a
                join matches m on m.id = a.match_id
                join players p on p.id = a.player_id
                {"left join detailed_stats d on d.match_id = a.match_id and d.player_id = a.player_id" if detailed else ""}
                where (%(team)s::text is null or a.team_id = %(team)s) and {limits("a.team_id")}
                group by p.id, p.name"""
-    return conn.execute(
+    rows = conn.execute(
         f"""select * from (
                select {"player_id, player as name" if stored else "p.id as player_id, p.name"}, {total}::float as total, {counted},
                       rank() over (order by {total} desc nulls last) as pos
                {source}
            ) ranked
            where pos <= %(n)s and total > 0
-           order by total desc, name""",
+           order by total desc, name, player_id""",
         {"team": team_id, "n": n, **only},
     ).fetchall()
+    return rows if rows or not stored else top_players(conn, stat, n, team_id, only, stored=False)
 
 
 def rate_parts(stat):
