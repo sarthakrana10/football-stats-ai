@@ -52,7 +52,7 @@ def test_a_player_season_card_has_one_big_number_and_the_split(ask):
     card = ask(q("player_season_stat", player="Ann Bee", stat="goals"))["card"]
     assert (card["number"], card["unit"], card["tab"]) == (3, "goals", "Bee goals")
     assert card["say"] == "Ann Bee has 3 goals this season."
-    assert card["line"] == "In 3 games. 2 in the Premier League, 1 in La Liga."
+    assert card["line"] == "In 3 games. 2 in the Premier League, 1 in La Liga. League and Champions League games only."
 
 
 def test_a_recent_form_card_shows_each_game_oldest_first(ask):
@@ -70,7 +70,7 @@ def test_goals_and_assists_this_season_are_two_separate_counts(ask):
     assert [(r["goals"], r["assists"]) for r in body["proof"]] == [(1, 0), (0, 0), (2, 1)]
     card = body["card"]
     assert (card["number"], card["unit"], card["say"]) == (4, "goals and assists", "Ann Bee has 3 goals and 1 assist this season.")
-    assert card["line"] == "In 3 games. 2 goals and 1 assist in the Premier League, 1 goal and no assists in La Liga."
+    assert card["line"] == "In 3 games. 2 goals and 1 assist in the Premier League, 1 goal and no assists in La Liga. League and Champions League games only."
 
 
 def test_a_club_record_for_one_competition_counts_only_that_one(ask):
@@ -113,7 +113,7 @@ def test_a_stat_we_do_not_have_shows_no_number(ask):
 def test_a_missing_value_is_never_shown_as_a_code(ask, conn):
     db.save_detailed(conn, "83", {"x1": {"expectedGoals": 0.5}})
     season = ask(q("player_season_stat", player="Ann Bee", stat="xg"))["card"]
-    assert season["line"] == "In 3 games. Not available in the Premier League, 0.5 in La Liga."
+    assert season["line"] == "In 3 games. Not available in the Premier League, 0.5 in La Liga. League and Champions League games only."
     recent = ask(q("player_recent_form", player="Ann Bee", stat="xg", games=3))["card"]
     assert [(g["value"], g["note"]) for g in recent["strip"]][0] == ("–", "3-1, not available")
     assert "n/a" not in json.dumps(recent)
@@ -123,7 +123,7 @@ def test_fewer_games_than_asked_for_is_said_in_the_headline_and_the_card(ask):
     body = ask(q("player_recent_form", player="Ann Bee", stat="goals", games=5))
     assert body["headline"] == "Ann Bee (PSV): 3 goals in his last 3 games (only 3 in the last five seasons)"
     card = body["card"]
-    assert (card["tab"], card["say"], card["line"]) == ("Bee goals, last 3", "Ann Bee has 3 goals in his last 3 games.", "Only 3 in the last five seasons.")
+    assert (card["tab"], card["say"], card["line"]) == ("Bee goals, last 3", "Ann Bee has 3 goals in his last 3 games.", "Only 3 in the last five seasons. League and Champions League games only.")
 
 
 def test_a_stat_known_for_only_some_games_says_how_many(ask, conn):
@@ -134,7 +134,7 @@ def test_a_stat_known_for_only_some_games_says_how_many(ask, conn):
     assert (recent["card"]["number"], recent["card"]["unit"], recent["card"]["say"]) == (1, "shot", "Ann Bee has 1 shot from 1 of his last 3 games.")
     season = ask(q("player_season_stat", player="Ann Bee", stat="shots"))
     assert season["headline"] == "Ann Bee (PSV): 1 shots from 1 of 3 games this season (1 Premier League, n/a La Liga)"
-    assert (season["card"]["say"], season["card"]["line"]) == ("Ann Bee has 1 shot from 1 of 3 games this season.", "In 3 games. 1 in the Premier League, not available in La Liga.")
+    assert (season["card"]["say"], season["card"]["line"]) == ("Ann Bee has 1 shot from 1 of 3 games this season.", "In 3 games. 1 in the Premier League, not available in La Liga. League and Champions League games only.")
 
 
 def test_recent_games_without_the_stat_show_no_number(ask):
@@ -142,7 +142,7 @@ def test_recent_games_without_the_stat_show_no_number(ask):
     assert body["headline"] == "Ann Bee (PSV): xG is n/a for his last 3 games (only 3 in the last five seasons)"
     assert body["summary"] is None
     card = body["card"]
-    assert (card["say"], card["line"]) == ("Ann Bee's xG isn't available for his last 3 games.", "Only 3 in the last five seasons.")
+    assert (card["say"], card["line"]) == ("Ann Bee's xG isn't available for his last 3 games.", "Only 3 in the last five seasons. League and Champions League games only.")
     assert "number" not in card and "strip" not in card
 
 
@@ -170,7 +170,7 @@ def test_team_cards(ask):
     assert [g["value"] for g in form["strip"]] == ["Won", "Drew", "Lost"]
     record = ask(q("team_season_record", team="PSV"))["card"]
     assert record["say"] == "PSV have 1 win, 1 draw and 1 loss this season."
-    assert record["line"] == "4 goals for and 3 against, 1 clean sheet."
+    assert record["line"] == "4 goals for and 3 against, 1 clean sheet. League and Champions League games only."
     sheets = ask(q("team_season_record", team="PSV"), "How many clean sheets have PSV kept?")["card"]
     assert (sheets["number"], sheets["unit"], sheets["say"]) == (1, "clean sheet", "PSV have kept 1 clean sheet this season.")
 
@@ -181,7 +181,7 @@ def test_comparison_and_head_to_head_cards_put_two_numbers_side_by_side(ask):
     assert card["say"] == "Ann Bee has more goals this season."
     level = ask(q("player_comparison", player="Ann Bee", opponent="Cy Dee", stat="goals_and_assists"))["card"]
     assert [v["value"] for v in level["versus"]] == [4, 3]
-    assert level["line"] == "Ann Bee: 3 goals and 1 assist. Cy Dee: 1 goal and 2 assists."
+    assert level["line"] == "Ann Bee: 3 goals and 1 assist. Cy Dee: 1 goal and 2 assists. League and Champions League games only."
     meetings = ask(q("head_to_head", team="PSV", opponent="Ajax", games=3))["card"]
     assert meetings["versus"] == [{"name": "PSV", "value": 1}, {"name": "Ajax", "value": 1}]
     assert meetings["say"] == "PSV and Ajax are level in their last 3 meetings."
@@ -210,7 +210,7 @@ def test_a_computed_answer_gets_a_big_number_only_when_it_has_one(ask):
 def test_a_computed_answer_about_two_numbers_has_no_big_number(ask):
     computed = {**q("none"), "computed": [{"sql": "select player, goals, assists from player_seasons_ai where season = 2026", "headline": "Ann Bee has {1.goals} goals and {1.assists} assists"}]}
     card = ask(computed, "Ann Bee goals and assists this season", run_sql=lambda sql, timeout_ms: [{"player": "Ann Bee", "goals": 3, "assists": 2}])["card"]
-    assert card == {"say": "Ann Bee has 3 goals and 2 assists.", "line": "In 2026/27."}
+    assert card == {"say": "Ann Bee has 3 goals and 2 assists.", "line": "In 2026/27. League and Champions League games only."}
 
 
 @pytest.mark.parametrize("headline, number, unit", [
@@ -234,7 +234,7 @@ def test_a_big_number_needs_a_unit_that_says_what_it_counts(ask, headline, numbe
 def test_a_computed_answer_with_a_missing_value_has_no_big_number(ask):
     rows = [{"player": "Ann Bee", "xg": 3.2}, {"player": "Cy Dee", "xg": None}]
     computed = {**q("none"), "computed": [{"sql": "select player, xg from player_seasons_ai where season = 2026", "headline": "Ann Bee has {1.xg} xG and Cy Dee has {2.xg} xG"}]}
-    assert ask(computed, "Ann Bee and Cy Dee xG this season", run_sql=lambda sql, timeout_ms: rows)["card"] == {"say": "Ann Bee has 3.2 xG and Cy Dee has unavailable xG.", "line": "In 2026/27."}
+    assert ask(computed, "Ann Bee and Cy Dee xG this season", run_sql=lambda sql, timeout_ms: rows)["card"] == {"say": "Ann Bee has 3.2 xG and Cy Dee has unavailable xG.", "line": "In 2026/27. League and Champions League games only."}
 
 
 def test_stored_examples_have_cards(ask, conn):

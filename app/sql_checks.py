@@ -529,6 +529,21 @@ class Used:
         return used and "opponent" in tested and not tested & PLAYER
 
 
+def counts_both_kinds(sql):
+    """Whether a query counts League and Champions League matches alike. False if that can't be told."""
+    try:
+        used = Used(sqlglot.parse_one(sql, dialect="postgres"), [])
+    except SqlglotError:
+        return not re.search(r"\bcompetition\b", sql, re.I)
+    for test in used.tree.find_all(*used.TESTS):
+        compared = used.columns(test.this) if test.this else set()
+        if "competition" in compared and used.limits(test) and (compared != {"competition"} and test.find(exp.Literal) or test.find(exp.Select)):
+            return False
+    taken = [{code for code, result in results.items() if result != exp.false()} for test, results in used.on_competitions() if used.limits(test) and not test.find_ancestor(exp.Or)]
+    counted = set().union(*taken) if taken else set(COMPETITIONS)
+    return "uefa.champions" in counted and bool(counted & set(LEAGUES))
+
+
 def spells(literal, name):
     """Whether a text in a query is made of words of a name, or is a pattern that has them, such as '%ajax%' or '^(psv|ajax)$'."""
     regex = isinstance(literal.parent, (exp.RegexpLike, exp.RegexpILike))

@@ -91,19 +91,20 @@ def test_all_five_seasons_of_two_teams_are_not_their_last_five_meetings(press, a
 ])
 def test_a_computed_card_names_its_seasons(ask_sql, question, seasons, sql, headline, line):  # noqa: F811
     card = ask_sql(question, (seasons, sql), headline=headline)["card"]
-    assert card.get("line") == line
+    # The last query names a competition, so nothing is said of which count.
+    assert card.get("line") == (line if "competition" in sql else f"{line or ''} League and Champions League games only.".strip())
 
 
 @pytest.mark.parametrize("headline", ["In his career, Ann Bee has {1.goals} goals", "In his career the total is {1.goals} goals", "Ann Bee has {1.goals} goals in his career", "Ann Bee has {1.goals} career goals", "The most goals Ann Bee has ever scored is {1.goals}"])
 def test_five_seasons_never_sound_like_a_career(ask_sql, headline):  # noqa: F811
     body = ask_sql("Ann Bee career goals", ("every", HERS.format("")), headline=headline)
     assert "11" in body["headline"] and not any(word in body["card"]["say"] for word in ("career", "ever")) and body["headline"][0].isupper()
-    assert body["card"]["line"] == "In the last five seasons."
+    assert body["card"]["line"] == "In the last five seasons. League and Champions League games only."
 
 
 def test_the_best_season_is_the_best_of_five(ask):  # noqa: F811
     card = ask(q("player_by_season", player="Ann Bee", stat="goals", season="every"), "Ann Bee goals each season")["card"]
-    assert card["line"] == "In the last five seasons."
+    assert card["line"] == "In the last five seasons. League and Champions League games only."
 
 
 @pytest.mark.parametrize("request_, question, line", [
@@ -114,4 +115,4 @@ def test_the_best_season_is_the_best_of_five(ask):  # noqa: F811
     ({**MEETINGS, "games": 4}, "PSV v Ajax last 4 meetings", "PSV 2 wins, Ajax 1 win, 1 draw. In 2025/26 and 2026/27."),
 ])
 def test_a_card_of_the_last_games_or_meetings_names_the_seasons_they_were_in(ask, request_, question, line):  # noqa: F811
-    assert ask(request_, question)["card"]["line"] == line
+    assert ask(request_, question)["card"]["line"] == f"{line} League and Champions League games only."
