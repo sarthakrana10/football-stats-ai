@@ -60,6 +60,10 @@ _Avoid_: Tag, hint
 The line on an Answer that says the data covers only part of what was asked, such as "since 2019/20", or that a stat starts later. In a comparison over this season it also says which player hasn't played in it. If the app has none of the seasons asked for, there is no Answer and no nearest season: the reply is "I don't have 2007/08. My data covers 2022/23 to 2026/27."
 _Avoid_: Warning, disclaimer
 
+**Plain question**:
+A question that code reads without the AI. It names one settled player, one stat, and at most one season and one competition or "league", as in "Erling Haaland goals this season", or it asks for the table of one Tracked competition. Any other word that isn't a filler, such as "how many", makes it a question for the AI, and so does a club. Its Answer is the same as after the AI's reading. It counts towards the Question limit and is in the Question log.
+_Avoid_: Simple question, easy question
+
 **Verified Answer**:
 An Answer produced by a Verified query with only its blanks filled in.
 _Avoid_: Official answer, certified answer

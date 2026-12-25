@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, R
 from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, BaseModel, Field
 
-from app import ai_db, db, names as name_finder, rules, runware
+from app import ai_db, db, names as name_finder, plain, rules, runware
 from app.db import DETAILED_FROM_SEASON
 from app.sync import COMPETITIONS
 from app.answer import (
@@ -187,7 +187,7 @@ def log_question(conn, body, ai, started, status, state, step=None, shown=None, 
             "time_taken_ms": ms_since(started),
             "prompt_version": PROMPT_VERSION,
             "from_preview": os.environ.get("VERCEL_ENV") == "preview",
-            "trace": {"calls": calls, "request": request and request.model_dump(), "rewritten": state["rewritten"], "sql": ";\n\n".join(state["sql"]) or None, "rejected": state["rejected"], "error": error, "answer": shown},
+            "trace": {"calls": calls, "request": request and request.model_dump(), "read_by": state.get("read_by"), "rewritten": state["rewritten"], "sql": ";\n\n".join(state["sql"]) or None, "rejected": state["rejected"], "error": error, "answer": shown},
         })
 
 
@@ -527,7 +527,10 @@ def answer_question(body, conn, ai, state, run_sql):
             question = state["rewritten"] = read.question
     if read.asked:
         return who_was_meant(read.asked)
-    request = state["request"] = interpret(conn, question, ai, read)
+    # Code reads only the fan's own words, so never a rewritten Follow-up.
+    blanks = plain.read_plain(question, read, db.current_season(conn)) if question == body.question else None
+    state["read_by"] = "code" if blanks else "ai"
+    request = state["request"] = AnswerRequest(**{**dict.fromkeys(AnswerRequest.model_fields), **blanks}) if blanks else interpret(conn, question, ai, read)
     state["step"] = "answer"
     if missing := not_held(conn, question, [request.season] if isinstance(request.season, int) else (), bare=request.query != "none"):
         return missing

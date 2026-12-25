@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 
-from app import db, espn, names
+from app import db, espn, names, plain
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
@@ -60,3 +60,9 @@ def fresh_names(monkeypatch):
     monkeypatch.setattr(names, "names_index", fresh_index)
     monkeypatch.setattr(names, "index", None)
     monkeypatch.setattr(db, "names", fresh_names)
+
+
+@pytest.fixture
+def read_by_ai(monkeypatch):
+    """For tests of what happens after the AI has read a question, asked with one so plain that code would read it."""
+    monkeypatch.setattr(plain, "read_plain", lambda *_: None)

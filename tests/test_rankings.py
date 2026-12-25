@@ -292,6 +292,7 @@ def test_a_fitting_shape_passes(ask, question, sql):
 GOALS = "select player, sum(goals) as goals from player_seasons_ai where player = 'Star' and {} group by player"
 
 
+@pytest.mark.usefixtures("read_by_ai")
 @pytest.mark.parametrize("question, seasons", [
     ("Star's goals", "season = 2025"),
     ("Star's goals", "true"),
@@ -326,6 +327,7 @@ def test_season_words_are_left_alone_when_the_query_reads_more_than_one_season(a
     assert body["headline"] == "11 now, 4 before"
 
 
+@pytest.mark.usefixtures("read_by_ai")
 @pytest.mark.parametrize("words", ["the season before last", "two seasons ago", "the season before last season"])
 def test_the_season_before_last_is_the_current_one_minus_two(ask, words):
     sql = f"select player, sum(goals) + 1 as goals from player_matches_ai where player = 'Star' and season = {{}} group by player"
@@ -336,6 +338,7 @@ def test_a_date_window_needs_no_season(ask):
     accepted(ask, "Star's goals", "select sum(goals) as goals from player_matches_ai where player = 'Star' and match_date >= '2026-08-01'")
 
 
+@pytest.mark.usefixtures("read_by_ai")
 @pytest.mark.parametrize("sql, problem", [
     (f"select player, match_date, minutes * 2 as minutes from player_matches_ai where {LEAGUE} and player = 'Star'", "impossible"),
     (f"select player, shots_on_target_pct * 4 as shots_on_target_pct from player_seasons_ai where {LEAGUE} and player = 'Star'", "impossible"),
@@ -465,6 +468,7 @@ def test_a_headline_that_counts_rows_from_zero_is_read_as_such(ask):
 STAR = "select player, sum({}) as {} from player_matches_ai where player = 'Star'{} group by player_id, player"
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_a_short_season_name_is_read_as_that_season(ask):
     accepted(ask, "How many goals did Star score in 25/26?", STAR.format("goals", "goals", " and season = 2025"), headline="{1.goals} in 25/26")
     rejected(ask, "How many goals did Star score in 25/26?", STAR.format("goals", "goals", " and season = 2026"), "season 2025")
@@ -508,6 +512,7 @@ def test_sound_answers_are_not_rejected(ask):
              f"select player, goals from player_seasons_ai where {LEAGUE} and goals = (select min(goals) from player_seasons_ai where {LEAGUE})", headline="{1.player} is tied")
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_a_season_total_is_not_split_by_competition_unasked(ask):
     split = "select player, competition, goals from player_seasons_ai where player = 'Star' and season = 2026 order by goals desc"
     rejected(ask, "Star's goals this season", split, "add up every competition")
@@ -525,6 +530,7 @@ def test_a_ranking_by_a_recorded_stat_is_never_a_dead_end(ask, pick):
     assert accepted(ask, "Most shots on target in the Premier League", sql, pick=pick)["proof"] == [{"player": "Star", "shots_on_target": 9}]
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_the_proof_leaves_out_the_player_id(ask):
     body = accepted(ask, "Star's goals this season", "select player_id, player, sum(goals) as goals from player_seasons_ai where player = 'Star' and season = 2026 group by player_id, player")
     assert body["proof"] == [{"player": "Star", "goals": 11}]
@@ -566,6 +572,7 @@ def test_an_all_time_question_is_not_narrowed_to_this_season(ask):
     headline_rejected(ask, "Most goals in Premier League history", GOALS.format("competition = 'eng.1' and season >= 2022"), headline="Most goals in history")
 
 
+@pytest.mark.usefixtures("read_by_ai")
 @pytest.mark.parametrize("headline, shown", [
     ("{1.goals} this season", "4 in 2025/26"),
     ("In this season, {1.goals}", "In 2025/26, 4"),
@@ -617,6 +624,7 @@ def test_a_repair_sees_at_most_twelve_rows(ask):
     assert len(ask.repairs()[0]["rows"]) == 12
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_a_query_fault_comes_before_a_headline_fault(ask):
     body = ask("Star's goals last season", GOALS.format("season = 2026"), GOALS.format("season = 2025"), headline="{1.goals} goals")
     assert (body["headline"], ask.repairs()) == ("4 goals", [])
@@ -629,10 +637,12 @@ def test_a_failed_repair_never_shows_the_rows(ask, repair):
     headline_rejected(ask, "Most goals in the Premier League", TOTALS, headline="Star has 9", repair=repair)
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_a_badly_written_placeholder_is_fixed_without_the_ai(ask):
     assert accepted(ask, "Star's goals this season", GOALS_OF_STAR, headline="{row.player} has {row.goals}")["headline"] == "Star has 9"
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_no_curly_bracket_from_the_rows_reaches_the_headline(ask):
     headline_rejected(ask, "Star's goals this season", f"select '{{Star}}' as player, goals from player_seasons_ai where {LEAGUE} and player = 'Star'", headline="{1.player}: {1.goals}")
 

@@ -167,6 +167,7 @@ def test_a_stat_that_was_read_right_is_verified(ask, stats, request_, question):
     assert ask(request_, question)["answer_type"] == "verified" and not computed(ask)
 
 
+@pytest.mark.usefixtures("read_by_ai")
 @pytest.mark.parametrize("request_, question", [
     ({**TOP, "stat": "goals"}, "Who has scored the most own goals?"), ({**TOP, "stat": "goals"}, "Most own goals excluding the Champions League"),
     ({**TOP, "stat": "goals"}, "Who has gone longest without own goals?"), (q("team_ranking", stat="goals", limit=10), "Which team has the most goals excluding own goals?"),
@@ -178,6 +179,7 @@ def test_another_stat_by_any_of_its_names_is_never_shown(ask, stats, request_, q
     assert computed(ask)
 
 
+@pytest.mark.usefixtures("read_by_ai")
 @pytest.mark.parametrize("request_, question", [
     ({**TOP, "stat": "goals"}, "Who has the most yellow cards?"), (TOP, "Who has the most red cards?"),
     ({**TOP, "stat": "chances_created"}, "Who has the most big chances created?"), ({**TOP, "stat": "goals"}, "Who has the most xG?"),

@@ -158,6 +158,7 @@ def test_every_needed_blank_is_tried_below():
     assert NEEDED == {name: list(definition.needed) for name, definition in library.DEFINITIONS.items()}
 
 
+@pytest.mark.usefixtures("read_by_ai")
 @pytest.mark.parametrize("query, blank", [(query, blank) for query, blanks in NEEDED.items() for blank in blanks])
 def test_a_missing_detail_is_asked_for_or_the_ai_tries(ask, query, blank):
     question, request = next((q, e) for q, e in CASES if e["query"] == query)

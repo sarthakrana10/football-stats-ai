@@ -138,6 +138,7 @@ def test_a_word_shared_by_several_clubs_lists_them(ask, conn, word):
     assert len(options) > 1 and all(word.lower() in o.lower() for o in options)
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_two_players_with_the_same_full_name_are_both_listed_and_the_pick_is_the_one_answered(ask, conn):
     career(conn, "v", ("v1", "Vitinha"), 3, club=("c1", "Paris Saint-Germain"))
     career(conn, "w", ("v2", "Vitinha"), 1, club=("c2", "Genoa"))
@@ -450,6 +451,7 @@ def test_a_player_the_ai_chose_itself_is_never_answered(ask, stars, where):
     assert ask("goals by the best striker", computed(where))["message"] == answer.COULDNT_VERIFY
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_a_query_that_also_fits_someone_who_was_not_picked_is_never_answered(ask, stars, conn):
     lautaro = conn.execute("select id from players where name = 'Lautaro Martínez'").fetchone()["id"]
     for where, answered in [("player ilike '%Martínez%'", False), ("player = 'Lautaro Martínez'", True), ("player ilike '%Lautaro%'", True)]:

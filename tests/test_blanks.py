@@ -450,6 +450,7 @@ def test_a_table_and_a_rate_ranking_need_one_competition(ask):
     assert computed(ask)
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_the_ai_is_told_what_league_means_on_both_routes(ask):
     ask(q("none"), "Ann Bee league shots this season")
     told = {system for system, _ in ask.ai.sent}
@@ -507,6 +508,7 @@ def test_a_computed_total_for_a_club_he_has_left_covers_every_season(ask_sql, qu
     assert "Seasons: 2022/23 to 2026/27" in body["assumptions"]
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_a_computed_whole_total_is_never_this_seasons(ask_sql):
     question, this, whole = "How many goals did Ann Bee score altogether for PSV?", HERS.format(" and team = 'PSV' and season = 2026"), HERS.format(" and team = 'PSV'")
     assert ask_sql(question, ("every", whole))["headline"] == "7 goals" and not ask_sql.problems()
@@ -613,12 +615,14 @@ def test_a_season_left_out_through_another_query_is_seen(ask_sql, where, whole):
     assert bool(ask_sql.problems()) is not whole
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_more_than_this_season_is_seen_when_no_season_was_meant(ask_sql):
     this = HERS.format(" and season = 2026")
     assert ask_sql("Ann Bee goals", (None, HERS.format(" and season >= 2024")), (None, this))["headline"] == "4 goals"
     assert "season 2026" in ask_sql.problems()[0]
 
 
+@pytest.mark.usefixtures("read_by_ai")
 @pytest.mark.parametrize("sql", [
     HERS.format(" and season = (select max(season) from player_matches_ai)"),
     HERS.format(" and season >= 2026"),
