@@ -3,7 +3,7 @@ import re
 import threading
 import time
 
-from app import db, rules
+from app import db, rules, times
 from app.verified.shared import COMPETITIONS, LEAGUES, MOST_NAMED
 
 RELOAD_SECONDS = 600
@@ -226,6 +226,7 @@ index = None
 first_reading = threading.Lock()
 
 
+@times.finding_names
 def names_index(conn):
     """The names, read again every ten minutes by one request while the others go on with the old ones."""
     global index
@@ -446,6 +447,7 @@ def runs(text, names):
             yield run
 
 
+@times.finding_names
 def read(conn, question, settled=None, shown=None):
     """Finds the names in a question. One that was picked, sent as its full name and id, is settled, and so is one typed in full; one sent with no id isn't a name we know.
     "shown" is what the app has shown before, for a question the app wrote. Then a full name or nickname is settled only if it was shown or sent, as the AI may have made it up."""
@@ -582,6 +584,7 @@ def of(conn, kind, name):
     return next((names.rows[i] for i in found if names.rows[i]["kind"] == kind), None)
 
 
+@times.finding_names
 def unsettled(conn, question, result, name, kinds=("players", "teams")):
     """The choices for the words in the question that a name the AI read came from, or nothing if it came from none."""
     names, run, spans = names_index(conn), word_list(name), []

@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, R
 from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, BaseModel, Field
 
-from app import ai_db, db, names as name_finder, plain, rules, runware
+from app import ai_db, db, names as name_finder, plain, rules, runware, times
 from app.db import DETAILED_FROM_SEASON
 from app.sync import COMPETITIONS
 from app.answer import (
@@ -187,7 +187,7 @@ def log_question(conn, body, ai, started, status, state, step=None, shown=None, 
             "time_taken_ms": ms_since(started),
             "prompt_version": PROMPT_VERSION,
             "from_preview": os.environ.get("VERCEL_ENV") == "preview",
-            "trace": {"calls": calls, "request": request and request.model_dump(), "read_by": state.get("read_by"), "rewritten": state["rewritten"], "sql": ";\n\n".join(state["sql"]) or None, "rejected": state["rejected"], "error": error, "answer": shown},
+            "trace": {"calls": calls, "request": request and request.model_dump(), "read_by": state.get("read_by"), "times": state["times"], "rewritten": state["rewritten"], "sql": ";\n\n".join(state["sql"]) or None, "rejected": state["rejected"], "error": error, "answer": shown},
         })
 
 
@@ -252,6 +252,7 @@ def names(response: Response, conn=Depends(get_conn)):
 def ask(body: Ask, http: Request, arrived_at=Depends(arrived), conn=Depends(get_conn), client=Depends(get_client), run_sql=Depends(get_run_sql)):
     if too_long(body.question, body.chosen) or too_long(body.rewritten or "", body.chosen):
         return {"message": f"That question is too long. Please keep it to {MAX_QUESTION} characters or fewer."}
+    question_times = times.start(conn)
     # Reading the names opens a transaction. It has to end here, or the count below stays locked until the AI has replied.
     with conn.transaction():
         held = names_to_pick(conn, body)
@@ -263,7 +264,7 @@ def ask(body: Ask, http: Request, arrived_at=Depends(arrived), conn=Depends(get_
         return {"message": limit_message(*limited)}
     started = datetime.now(timezone.utc)
     ai = RecordingAI(client, arrived_at, conn)
-    state = {"step": None, "request": None, "rewritten": None, "sql": [], "rejected": []}
+    state = {"step": None, "request": None, "rewritten": None, "sql": [], "rejected": [], "times": question_times}
     try:
         with conn.transaction():
             answer = respond(body, conn, ai, state, run_sql)
