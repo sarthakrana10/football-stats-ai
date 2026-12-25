@@ -56,7 +56,8 @@ def by_season_card(request, rows, name, tab, have, chip):
     word = stat_name(request.stat)
     value = lambda r: r[word] if word in r else "n/a" if r["goals"] == "n/a" else r["goals"] + r["assists"]
     best = max(v for v in map(value, rows) if v != "n/a")
-    top = names_list([r["season"] for r in rows if value(r) == best])
+    top = [r["season"] for r in rows if value(r) == best]
+    top = names_list(top) if len(top) < 4 else f"{len(top)} seasons, most recently {names_list(top[:-4:-1])}"
     where = request._scope.replace(" in the last five seasons", "")
 
     def note(r):

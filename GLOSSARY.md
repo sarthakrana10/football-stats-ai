@@ -214,7 +214,7 @@ One stat of one team with a row for each Covered season. A season in which the t
 The matches with the biggest goal difference, as wins or as defeats, or with the most goals, for one team or a whole competition. Matches tied at the cut-off are all included. A match decided by a penalty shootout is not a win.
 
 **Team streak**:
-One team's longest run of wins, matches unbeaten, defeats or clean sheets, with its dates and whether it is still going. A run counts only the matches of the season and competition asked for, so one in a named competition ignores the matches in between. Of runs equally long, the latest is shown.
+One team's longest run of wins, matches unbeaten, defeats or clean sheets, with its dates and whether it is still going. A run counts only the matches of the season and competition asked for, so one in a named competition ignores the matches in between. Of runs equally long, the latest is shown, with how many there are and the dates of up to two others.
 _Avoid_: Form (that is Team recent form)
 
 **Team comparison**:

@@ -1,6 +1,6 @@
 """The Verified queries about a whole competition: its players and its table."""
-from app import db
-from app.card import count, names_list, the
+from app import db, names
+from app.card import count, the
 from app.rules import COVERAGE, stat_name, stats_note
 from app.verified.shared import ACROSS_LEAGUES, AGAINST, COMPETITIONS, STAT_KEYS, WORST, Definition, every_row, names_or_count, nothing, number, player_url, wants_else
 
@@ -16,12 +16,13 @@ def find_top(conn, request):
         where = f" for {title}" if team else f" in {the(title)}" if competition else ""
         return nothing(request, db.current_season(conn), f"No {request.stat} recorded{where}")
     best = rows[0]["total"]
+    leaders = names.leaders(conn, "players", [r for r in rows if r["total"] == best])
     return {
         "proof": [{"rank": 1 + sum(o["total"] > r["total"] for o in rows), "player": r["name"], "total": r["total"], "url": player_url(r["player_id"])} for r in rows],
         "seasons": request._seasons,
-        "facts": {"title": title, "leaders": [r["name"] for r in rows if r["total"] == best], "best": best},
+        "facts": {"title": title, "leaders": [r["name"] for r in leaders], "best": best},
         # A button is about the leader, who may share his name with another player.
-        "names": {rows[0]["name"]: rows[0]["player_id"]},
+        "names": {leaders[0]["name"]: leaders[0]["player_id"]},
     }
 
 
@@ -34,7 +35,7 @@ def top_headline(request, found):
 
 def top_summary(request, found):
     leaders, best = found["facts"]["leaders"], found["facts"]["best"]
-    return f"{names_list(leaders)} {'leads' if len(leaders) == 1 else 'lead'} with {best}."
+    return f"{names_or_count(leaders, 'players')} {'leads' if len(leaders) == 1 else 'lead'} with {best}."
 
 
 def top_card(request, found, question):
@@ -160,24 +161,25 @@ def find_rates(conn, request):
     rows = db.rate_ranking(conn, request.stat, request.limit, request.competition, season)
     if not rows:
         return nothing(request, db.current_season(conn), f"No player has played enough to be ranked by {word}")
+    leaders = names.leaders(conn, "players", [r for r in rows if r["pos"] == 1])
     return {
         "proof": [{
             "rank": r["pos"], "player": r["player"], "club": r["team"], stat_name(top).replace("+", "and"): number(r["top"]), stat_name(bottom): number(r["bottom"]),
             word: number(r["rate"]), "url": player_url(r["player_id"]),
         } for r in rows],
         "seasons": request._seasons,
-        "facts": {"leaders": [r["player"] for r in rows if r["pos"] == 1], "best": number(rows[0]["rate"])},
+        "facts": {"leaders": [r["player"] for r in leaders], "best": number(rows[0]["rate"])},
         "cutoff_note": f"Only players with at least {per_match} {stat_name(counted)} for each match their club has played in the competition.",
-        "names": {rows[0]["player"]: rows[0]["player_id"]},
+        "names": {leaders[0]["player"]: leaders[0]["player_id"]},
     }
 
 
 def rates_headline(request, found):
-    return f"Best {stat_name(request.stat)}{request._scope}: {names_list(found['facts']['leaders'])} with {found['facts']['best']}"
+    return f"Best {stat_name(request.stat)}{request._scope}: {names_or_count(found['facts']['leaders'], 'players')} with {found['facts']['best']}"
 
 
 def rates_summary(request, found):
-    return f"{names_list(found['facts']['leaders'])}: {found['facts']['best']} {stat_name(request.stat)}."
+    return f"{names_or_count(found['facts']['leaders'], 'players').rstrip(',')}: {found['facts']['best']} {stat_name(request.stat)}."
 
 
 def rates_card(request, found, question):

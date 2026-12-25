@@ -30,7 +30,6 @@ COUNT_ONCE = ("Count matches with count(distinct match_id), players with count(d
 SHARED, SIDE = MATCH | {"competition", "season"}, {"team", "team_id", "opponent", "at_home"}
 OTHER_SIDE = {"team": "opponent", "opponent": "team", "goals_for": "goals_against", "goals_against": "goals_for", **{c: c for c in SHARED}}
 MAX_ROWS = 20
-NAME_ALL_TIED = 5
 TOP_N = re.compile(r"^(?:show me |who are )?(?:the )?top (\d+)\b(?! (?:leagues|teams|clubs))(?!.*\b(?:each|every|(?:by|per) (?:season|league|competition|team|club))\b)", re.I)
 SUPERLATIVE = re.compile(r"\b(?:most|best|highest|top|fewest|least|lowest|worst|longest|shortest|biggest|largest|greatest)\b(?! recent)", re.I)
 # A season filter that is more than "season = 2026".
@@ -670,23 +669,6 @@ def row_problems(query, raw, names, question):
         if "player" in r and known.get("minutes", 0) > 130 * games or any(known.get(c, 0) > 100 for c in db.RATIOS if c.endswith("_pct")):
             yield "A value is impossible: more than about 120 minutes a match, or over 100%. Check that a join does not repeat rows."
             break
-
-
-def leaves_out_a_tie(sql, raw, headline, question):
-    """Whether the headline names some of the rows tied for first but not all. When many are tied, saying so is enough."""
-    try:
-        query = Query(sql)
-    except SqlglotError:
-        return False
-    column = ranked_column(query, list(raw[0]))[1]
-    split = any(w.args.get("partition_by") for e in query.shown for w in e.find_all(exp.Window))
-    if not column or split or not SUPERLATIVE.search(question):
-        return False
-    who = next((c for c in ("player", "team") if c in raw[0]), None)
-    tied = [i for i, r in enumerate(raw, 1) if r[column] == raw[0][column]]
-    named = [i for i in tied if f"{{{i}." in headline or who and str(raw[i - 1][who]) in headline]
-    says_so = len(tied) > NAME_ALL_TIED and re.search(r"\b(?:tied|joint|level|shares?)\b", headline, re.I)
-    return bool(named) and len(named) < len(tied) and not says_so
 
 
 def check_query(sql, raw, question, probe):
