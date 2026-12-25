@@ -13,7 +13,7 @@ import psycopg
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from app import db, names, rules, sql_checks
-from app.card import ALL_FIVE, THIS_SEASON, computed_card, seasons_line, the, with_switch
+from app.card import ALL_FIVE, THIS_SEASON, computed_card, names_list, seasons_line, the, with_switch
 from app.rules import season_name, season_names
 from app.verified import library
 from app.verified.shared import ACROSS_LEAGUES, COMPETITION_BLANK, COMPETITIONS, LEAGUES, number, player_label, plural
@@ -143,6 +143,8 @@ OUTSIDE_DATA = f"I can't answer that from my data. It only covers {COVERS}."
 OUT_OF_TIME = "I couldn't work that one out. Try asking it another way."
 NOBODY = "I have nobody called"
 COULDNT_VERIFY = f"I couldn't verify an answer to that. My data only covers {COVERS}. Try asking it another way."
+NOTHING_FOUND = "I found nothing like that in my data"
+NO_ROWS = "The query returned no rows. Check the names, competition codes and seasons it filters on, and return the rows the question asks for."
 
 PROMPT_VERSION = hashlib.sha256((REWRITE + PICK + COMPUTE + FIX).encode()).hexdigest()[:12]
 
@@ -226,6 +228,7 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
     sent = {"question": question, **context}
     covered = range(current - 4, current + 1)
     word = rules.everyday_word(question)
+    found_nothing = 0  # How many queries passed every other check and found nothing.
     for effort in ("low", "medium"):
         reply = ask_ai(client, COMPUTE, json.dumps(sent), Computed, effort)
         if missing := not_held(conn, question, reply.seasons if isinstance(reply.seasons, list) else (), bare=bool(reply.sql.strip())):
@@ -242,7 +245,7 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
             seasons = seasons_in(reply, rows)
             meant, named = seasons_meant(conn, question, reply, read.named, current, covered)
             problem, note, check = check_computed(reply, rows, seasons, covered), None, "rows"
-            if not problem:
+            if not problem or problem == NO_ROWS:
                 (problem, note), check = sql_checks.check_query(reply.sql, raw, question, probe), "query"
             # A query for the wrong seasons or names often finds nothing, so all are told.
             told = [("season", sql_checks.season_problem(reply.sql, seasons, question, meant, named, current, covered)),
@@ -250,6 +253,13 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
             check, problem = (" and ".join(c for c, p in told if p), " ".join(p for _, p in told if p))
             if not problem and word and not sql_checks.reads_stat(reply.sql, word[1]):
                 check, problem = "everyday word", f'"{word[0]}" means {word[1]}. Answer with {word[1]}.'
+            if not rows:
+                if not problem:
+                    message, played = no_match_that_day(conn, sql_checks.one_date(reply.sql, probe), read.named)
+                    if message:
+                        return {"message": message, "no_data": True}
+                    found_nothing += not played
+                check, problem = f"{check} and rows" if check else "rows", f"{problem} {NO_ROWS}".strip()
             if not problem:
                 rows = [{k: quoted(v) if k == "season" or v is None else COMPETITIONS.get(v, v) if k == "competition" else v for k, v in r.items()} for r in rows]
                 usable = {s for s in covered if s >= rules.first_covered(reply.sql) or s in seasons}
@@ -285,7 +295,63 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
                 return result
         reject(check, problem)
         sent = {"question": question, **context, "previous_sql": reply.sql, "problem": problem}
+    if found_nothing == 2:
+        return {"message": nothing_found(reply.sql, covered), "no_data": True}
     return {"message": COULDNT_VERIFY, "answer_type": "computed"}
+
+
+def nothing_found(sql, covered):
+    """Says that nothing was found, with the seasons the query looked in, or those of the data if that can't be told."""
+    whole, seen = f"{season_name(covered[0])} to {season_name(covered[-1])}", sql_checks.seasons_read(sql, covered)
+    if not seen:
+        return f"{NOTHING_FOUND}. It covers {whole}."
+    seen = sorted(s for s in seen if s >= sql_checks.first_season(sql))
+    return f"{NOTHING_FOUND} for {whole if seen == list(covered) else names_list([season_name(s) for s in seen])}."
+
+
+def no_match_that_day(conn, day, named):
+    """What to say if the club or player of the question had no match on this day, or the two clubs didn't meet, and whether there was one."""
+    if not day:
+        return None, False
+    synced = db.data_as_of(conn)
+    last_day = synced and synced.astimezone(timezone.utc).date()
+    if last_day and day > last_day:
+        return f"I have no matches as late as {full_date(day)} yet. My data goes up to {full_date(last_day)}.", False
+    teams, players = list(named["teams"].values()), list(named["players"].values())
+    if not teams and not players or len(teams) > 2 or len(players) > 1:
+        return None, False
+    around = db.matches_around(conn, day, [t["id"] for t in teams], players[0]["id"] if players else None)
+    if 0 in around:
+        return None, True
+    clubs = " and ".join(t["name"] for t in teams)
+    if players:
+        whose = f"{players[0]['name']} match{f' involving {clubs}' if teams else ''}"
+    else:
+        whose = f"match between {clubs}" if len(teams) == 2 else f"{clubs} match"
+    on = lambda r: f"on {full_date(r['day']) if r['day'].year != day.year else full_date(r['day']).rsplit(' ', 1)[0]}"
+    if len(teams) == 1 and not players:
+        nearest = " and ".join(f"{result_for(teams[0]['id'], around[side])} {on(around[side])}" for side in (-1, 1) if side in around)
+        nearest = nearest and f"They {nearest}. "
+    else:
+        said = [f"{words} was {r['home']} {r['home_score']}-{r['away_score']} {r['away']} {on(r)}"
+                for side, words in ((-1, "the last one before that"), (1, "the next" if -1 in around else "the next one")) if (r := around.get(side))]
+        nearest = f"T{', and '.join(said)[1:]}. " if said else ""
+    # The day the data was last brought up to date may still have matches to come.
+    return f"I have no {whose} on {full_date(day)}{' yet' if day == last_day else ''}. {nearest}Domestic cups aren't in my data.", False
+
+
+def full_date(day):
+    return f"{day.day} {day:%B %Y}"
+
+
+def result_for(team_id, r):
+    """A club's result as the end of a sentence about it, such as "won 4-0 at Leeds United"."""
+    home = r["home_team_id"] == team_id
+    ours, theirs = (r["home_score"], r["away_score"]) if home else (r["away_score"], r["home_score"])
+    score, opponent = f"{max(ours, theirs)}-{min(ours, theirs)}", r["away"] if home else r["home"]
+    if ours > theirs:
+        return f"beat {opponent} {score}" if home else f"won {score} at {opponent}"
+    return f"lost {score} {'to' if home else 'at'} {opponent}" if ours < theirs else f"drew {score} {'with' if home else 'at'} {opponent}"
 
 
 def computed_assumptions(sql, question, seasons, current, note):
@@ -381,7 +447,7 @@ def check_computed(reply, rows, seasons, covered):
         limited = ", ".join(rules.limited_stats(reply.sql))
         return f"These columns have no values before season {first}: {limited}. If the question asks for them, answer for season {first} instead. If not, leave them out."
     if not rows:
-        return "The query returned no rows. Check the names, competition codes and seasons it filters on, and return the rows the question asks for."
+        return NO_ROWS
     empty = [c for c in rows[0] if sum(r[c] is None for r in rows) * 2 > len(rows)]
     if empty:
         return f"These columns are mostly null, as the stat was not recorded: {', '.join(empty)}. Answer from columns that have values, or leave out rows where they are null."

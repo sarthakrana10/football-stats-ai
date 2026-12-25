@@ -610,6 +610,33 @@ def seasons_by_date(sql, probe):
     return None
 
 
+def one_date(sql, probe):
+    """The day a query limits its matches to, however it is written, or None if there isn't just one or that can't be told."""
+    try:
+        query = Query(sql)
+    except SqlglotError:
+        return None
+    limits = []
+    for scope in query.scopes:
+        for test in query.tests(scope):
+            if test.find(exp.Select):
+                # The conditions inside "in (select ...)" are read as those of its own scope.
+                if "match_date" in columns_in(test) and not (isinstance(test, exp.In) and test.args.get("query")):
+                    return None
+                continue
+            test = query.expand(test, scope).transform(lambda n: exp.true() if isinstance(n, (exp.Predicate, exp.Column)) and "match_date" not in columns_in(n) else n)
+            if "match_date" in columns_in(test):
+                limits.append(f"({test.transform(lambda n: exp.column(n.name) if isinstance(n, exp.Column) else n).sql('postgres')})")
+    if not limits:
+        return None
+    try:
+        days = probe("select match_date from (select d::date as match_date from generate_series(date '2000-01-01', date '2100-12-31', interval '1 day') d) days "
+                     f"where {' and '.join(limits)} fetch first 2 rows only")
+    except psycopg.Error:
+        return None
+    return days[0]["match_date"] if len(days) == 1 else None
+
+
 def counts_games_for(sql, players, teams):
     """Whether a query takes the games of one of these players for one of these teams, each given by name and id."""
     try:
@@ -743,16 +770,17 @@ def leaves_out_a_tie(sql, raw, headline, question):
 
 
 def check_query(sql, raw, question, probe):
+    """What is wrong with a query, and the note on its cutoff. If it found nothing, only what can be told without rows."""
     problems = []
     try:
         query = Query(sql)
-        rankings, names = list(query.rate_rankings()), list(raw[0])
+        rankings, names = list(query.rate_rankings()), list(raw[0]) if raw else query.outer.expression.named_selects
         if "competition" in names and not rankings and not re.search(r"\bcompetition\s*(?:=|in\b)", sql, re.I) \
                 and not any(map(rates, query.shown)) and query.level(query.outer) != "match" and not re.search(r"competition|league", question, re.I):
             problems.append("The question names no competition, so add up every competition with group by player_id, player, and leave out the competition column.")
         if not rankings:
             problems.append(team_problem(query))
-        problems += [match_problem(query, probe), *rate_problems(query, rankings, names, question), *row_problems(query, raw, names, question)]
+        problems += [match_problem(query, probe), *rate_problems(query, rankings, names, question), *(row_problems(query, raw, names, question) if raw else ())]
         note = None if any(problems) else cutoff_note(query, rankings, probe)
         tied = query.with_ties()
     except SqlglotError:

@@ -487,6 +487,23 @@ def head_to_head(conn, team_a, team_b, n, only):
     ).fetchall()
 
 
+def matches_around(conn, day, team_ids, player_id=None):
+    """The match on a day, and the nearest one on each side of it, of all these teams and with this player: by -1 for before, 0 and 1 for after."""
+    return {r["side"]: r for r in conn.execute(
+        """select distinct on (side) * from (
+               select m.kickoff, d.day, sign(d.day - %(day)s::date)::int as side, m.home_team_id, m.home_score, m.away_score, home.name as home, away.name as away
+               from matches m
+               cross join lateral (select (m.kickoff at time zone 'UTC')::date as day) d
+               join teams home on home.id = m.home_team_id
+               join teams away on away.id = m.away_team_id
+               where %(teams)s::text[] <@ array[m.home_team_id, m.away_team_id]
+                 and (%(player)s::text is null or exists (select from appearances a where a.match_id = m.id and a.player_id = %(player)s))
+           ) played
+           order by side, abs(day - %(day)s::date), kickoff""",
+        {"day": day, "teams": team_ids, "player": player_id},
+    )}
+
+
 def appearances(conn, player_id, only, n=None, team_id=None):
     """A player's Appearances, newest first: the last n, or all of them. team_id counts only those for that team."""
     return conn.execute(
