@@ -56,6 +56,7 @@ EXPECTED = {
     "How many goals has Erling Haaland scored for Manchester City this season?": "Erling Haaland (Manchester City): 5 goals for Manchester City this season (4 Premier League, 1 Champions League)",
     "How many goals did Erling Haaland manage during his whole time at Manchester City?": "Erling Haaland (Manchester City): 5 goals for Manchester City in the last five seasons",
     "Phil Foden's assists, all added together": "Phil Foden (Manchester City): 0 assists in the last five seasons",
+    "Phil Foden's assists since 2023/24": answer.COULDNT_VERIFY,
     "Phil Foden assists": "Phil Foden (Manchester City): 0 assists this season",
     "Manchester City's record last season": "Manchester City has no matches in 2025/26.",
     "Manchester City's top scorer": "Manchester City, most goals this season: top 4",

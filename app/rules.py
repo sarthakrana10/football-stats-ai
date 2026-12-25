@@ -16,7 +16,7 @@ COVERAGE = dict.fromkeys(
 )
 EVERYDAY = re.compile(rf"\b(?:(?:best|worst|most|least) )?({'|'.join(GLOSSARY)})s?\b", re.I)
 OWN_STAT = re.compile(r"\b(?:by|using|based on|in terms of)\b(?! (?:season|league|competition|team|club)\b)", re.I)
-ALL_TIME = re.compile(r"\b(?:career|ever|history|all[- ]time)\b", re.I)
+ALL_TIME = re.compile(r"\b(?:career|ever(?![- ]since)|history|all[- ]time)\b", re.I)
 MANY_SEASONS = re.compile(r"\b(?:seasons|(?:by|each|every|per) season|career|ever|history|all[- ]time)\b", re.I)
 # "His last 10/11 games" counts games.
 WRITTEN_SEASON = re.compile(r"(?<![\d/-])(?!\d\d/\d\d (?:games?|match(?:es)?)\b)(?:((?:19|20)\d\d)[/-](?:19|20)?|(\d\d)/)(\d\d)\b(?![/-]\d)")
@@ -35,6 +35,11 @@ BARE_YEAR = re.compile(
 HELD_SEASON = re.compile(r"\b(?:(?:this|last|previous|current) (?:season|year|term|campaign)|season before last|(?:two|2) seasons ago|(?:last|past) \w+ seasons|(?:and|or|vs?|versus|than|to|until|with) now)\b", re.I)
 # In the text season_text gives, where "#" is a season.
 SEASON_RANGE = re.compile(r"\b(?:since|from|between|before|after|until|starting(?: in)?) (?:the |start of |beginning of |seasons? )*#|# (?:up )?(?:to|through|until|-|–) |# seasons? (?:onwards?|to date)\b", re.I)
+
+# "Since 2022/23" or "since the start of 2022", but not "since 2022/23 until May" or "since the 2022 World Cup".
+SINCE_SEASON = re.compile(
+    r"\b(?:ever )?since (?:the )?(?:(?:start|beginning) of (?:the )?)?(?:season )?(\d{2,4}[/-]\d{2,4}|(?:19|20)\d\d)\b(?:[- ](?:season|campaign)\b)?"
+    r"(?![/'’-]| (?:[\w'’-]+ ){0,3}(?:world cup|euros?|finals?|summer|winter|transfer)\b)", re.I)
 
 # What SEASON_RANGE misses: ranges in words or bare years, several seasons but not all five, months and dates.
 PART_OF_SEASONS = re.compile(
@@ -173,6 +178,20 @@ def since_before_the_data(question, covered):
     text, written = season_text(question)
     named = written | bare_years(text)
     return bool(named and max(named) < covered[0] and re.search(r"\bsince\b", text, re.I) and not names_a_held_season(question, text, covered))
+
+
+def without_since(question, covered):
+    """The rest of a question that asks for everything since the first Covered season or an earlier one, which is every Covered season.
+    None if it doesn't ask that, or also says something else of when."""
+    since = SINCE_SEASON.search(question)
+    if not since:
+        return None
+    seasons = {int(since[1])} if since[1].isdigit() else season_text(since[1])[1]
+    rest = question[:since.start()] + question[since.end():]
+    ends = re.search(r"\b(?:until|till|up to|before|after)\b", rest, re.I)
+    if not seasons or max(seasons) > covered[0] or ends or asked_seasons(rest, covered[-1]) or part_of_seasons(rest) or names_one_season(rest) or HELD_SEASON.search(rest):
+        return None
+    return rest
 
 
 def asked_seasons(question, current):

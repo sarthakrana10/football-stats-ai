@@ -115,7 +115,7 @@ The newest season in which any Tracked competition has played a match. Until the
 _Avoid_: This year, latest season
 
 **Covered seasons**:
-The current season and the four before it. The app knows nothing about earlier seasons, and an Answer that reaches back says which seasons it covers.
+The current season and the four before it. The app knows nothing about earlier seasons, and an Answer that reaches back says which seasons it covers. "Since" the first of them, or since an earlier season or year, means all five.
 _Avoid_: History, archive
 
 **Detailed stats**:
