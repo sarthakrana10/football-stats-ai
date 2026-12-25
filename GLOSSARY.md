@@ -19,7 +19,7 @@ The short text in an Answer that puts the numbers in context. It may only mentio
 _Avoid_: Commentary, explanation
 
 **Card**:
-The short version of an Answer that the page draws: one plain sentence, and where it fits one big number, a side-by-side score, a row of games or bars. Built by code from the same rows as the Proof, never by the AI. It names the seasons it covers, and when the question named none, its first button asks for the other choice: all five seasons or this one. "This season" is not offered when the player has left the club asked about.
+The short version of an Answer that the page draws: one plain sentence, and where it fits one big number, a side-by-side score, a row of games or bars. Built by code from the same rows as the Proof, never by the AI. It names the seasons it covers, and when the question named none, its first button asks for the other choice: all five seasons or this one. "This season" is not offered when the player has left the club asked about or has not played this season.
 _Avoid_: Widget, tile, headline
 
 **Correct**:
@@ -179,7 +179,7 @@ _Avoid_: H2H record, rivalry history
 ### Verified queries
 
 **Player season stat**:
-One player's Season total for one stat, or for goals and assists as two separate counts, for example "How many goals has Haaland scored this season?" It can count one past season or every Covered season, home or away games only, games against one team, or only the games he played for one team, even one he has left. Against a team, or for a team he has left, every Covered season counts unless the question names one.
+One player's Season total for one stat, or for goals and assists as two separate counts, for example "How many goals has Haaland scored this season?" It can count one past season or every Covered season, home or away games only, games against one team, or only the games he played for one team, even one he has left. Against a team, for a team he has left, or for a player without an Appearance this season, every Covered season counts unless the question names one.
 
 **Player recent form**:
 One player's stats over his last N Appearances, for example "Salah's goals in his last 9 games". It can count only home or away games, games against one team or games in one Tracked competition: his "last 5 away games" are his last five away Appearances.

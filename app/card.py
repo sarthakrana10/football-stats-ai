@@ -82,6 +82,10 @@ def seasons_line(text, seasons, covered):
     return None if seasons <= named else f"In {names_list([rules.season_name(s) for s in sorted(seasons)])}."
 
 
+def add_to_line(card, text):
+    card["line"] = f"{card.get('line') or ''} {text}".strip()
+
+
 def with_switch(chips, switch):
     """The buttons with the one for the other seasons first, in the place of the same one or else of the first."""
     return [switch, *([c for c in chips if c != switch] if switch in chips else chips[1:])] if chips else chips

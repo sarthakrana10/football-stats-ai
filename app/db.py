@@ -534,6 +534,13 @@ def last_seasons_for(conn, players, teams):
     )}
 
 
+def played_in(conn, players, season):
+    """Which of these players had an Appearance in this season, in any Tracked competition."""
+    return {r["player_id"] for r in conn.execute(
+        "select distinct a.player_id from appearances a join matches m on m.id = a.match_id where a.player_id = any(%s) and m.season = %s", (players, season),
+    )}
+
+
 def top_players(conn, stat_key, n, team_id, only):
     """team_id counts only what players did for that team, whichever team they are at now."""
     return conn.execute(

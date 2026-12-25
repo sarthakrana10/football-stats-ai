@@ -539,9 +539,9 @@ def answer_question(body, conn, ai, state, run_sql):
             answer = unpicked_in_sql(conn, state["sql"][-1], read, question) or answer
     else:
         answer = given or build_answer(conn, request, question)
-    if "message" not in answer:
+    if "message" not in answer or "card" in answer:  # A message with buttons can be followed up.
         answer["request"] = request.model_dump()
-    if "message" not in answer or "rephrasings" in answer:
+    if "message" not in answer or "rephrasings" in answer or "card" in answer:
         answer["names"] = names_shown(conn, answer, read)
     if "message" in answer:
         return answer
