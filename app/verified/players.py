@@ -157,9 +157,9 @@ PLAYER_RECENT_FORM = Definition(
     every_season=False,
     needed=("player",),
     without=None,
-    prompt="""one player's goals, assists, yellow cards or another stat over his last N games, such as "Salah's goals in his last 5 away games".
+    prompt=f"""one player's goals, assists, yellow cards or another stat over his last N games, such as "Salah's goals in his last 5 away games".
 - player: the player's name exactly as written in the question.
-- stat: as for player_season_stat. If the question names no stat, use "goals_and_assists".
+- stat: "goals", "assists" or "goals_and_assists". If the question names no stat, use "goals_and_assists". For {stat_words("yellow_cards")} use "yellow_cards", for minutes played "minutes", for {stat_words("xg")} "xg", for {stat_words("xa")} "xa", for {stat_words("chances_created")} "chances_created", for shots "shots" and for shots on target "shots_on_target".
 - games: N. If the question gives no number, use 5.
 - competition, venue and against.""",
     rules_out=lambda request, question: False,
