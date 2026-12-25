@@ -72,7 +72,7 @@ CASES = [
     ("Manchester City's longest unbeaten run this season", req("team_streak", team="Manchester City", stat="unbeaten", season="this")),
     ("Compare Manchester City and Arsenal this season", req("team_comparison", team="Manchester City", opponent="Arsenal", season="this")),
     ("Who has got more league points this season, Manchester City or Arsenal?", req("team_comparison", team="Manchester City", opponent="Arsenal", stat="points", competition="league", season="this")),
-    ("Who has taken more points from matches they were losing at half-time, Manchester City or Arsenal?", req("none")),
+    ("Who has taken more points from matches they were losing at half-time, Manchester City or Arsenal?", req("not_in_data")),
     ("How many points have Manchester City picked up this season?", req("team_season_record", team="Manchester City", stat="points", competition="league", season="this")),
     ("Which club has won the most points at home this season?", req("team_ranking", stat="points", competition="league", limit=10, season="this", venue="home")),
     ("Which Premier League team has the most points?", req("competition_table", competition="eng.1")),
@@ -87,6 +87,17 @@ CASES = [
     ("In how many games has Erling Haaland scored this season?", req("big_games", player="Erling Haaland", stat="goals", at_least=1, season="this")),
     ("Who does Erling Haaland score against most?", req("favourite_opponents", player="Erling Haaland", stat="goals")),
     ("Who will win the league?", req("none")),
+    ("Fastest goal in the Premier League", req("not_in_data")),
+    ("How many England goals has Phil Foden got?", req("not_in_data")),
+    ("How many goals has Erling Haaland scored for Norway?", req("not_in_data")),
+    ("Who is the oldest player to score in the Premier League this season?", req("not_in_data")),
+    ("Which manager has won the most games with Arsenal?", req("not_in_data")),
+    # Close to those, but in the data.
+    ("How many minutes per goal does Erling Haaland need this season?", req("none")),
+    ("How many goals has Erling Haaland scored in the English league this season?", req("player_season_stat", player="Erling Haaland", stat="goals", competition="eng.1", season="this")),
+    ("Which player has won the most tackles in the Premier League this season?", req("none")),
+    ("What position are Arsenal in the Premier League?", req("competition_table", competition="eng.1")),
+    ("How many games have Arsenal won when Bukayo Saka didn't start?", req("none")),
 ]
 
 
