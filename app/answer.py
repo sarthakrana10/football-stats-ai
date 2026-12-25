@@ -84,7 +84,7 @@ The Verified queries are listed with the blanks each one takes. Every other blan
 
 {library.prompt()}
 
-If no Verified query fits, the question asks for something a query's blanks can't express (such as "against top 6 teams", "since January", "since 2023/24", "from 2023 to 2025", "last 3 seasons", this season compared with last, next season, a month, a date, "in games he started", a player's stats for one club on any query but player_season_stat, or a season on a query that takes none), its stat is not one a query lists word for word (big chances, cards, tackles and fouls are not listed, and big chances are not chances), or the question names more than two players, the query is "none" with every blank null. "rephrasings" is null too: a question match records could answer, such as "Haaland's goals in games he started" or "Which team has the most points away from home?", is never an opinion, even when no Verified query fits it.
+If no Verified query fits, the question asks for something a query's blanks can't express (such as "against top 6 teams", "since January", "since 2023/24", "from 2023 to 2025", "last 3 seasons", the most anyone has in one game or one season, this season compared with last, next season, a month, a date, "in games he started", a player's stats for one club on any query but player_season_stat, or a season on a query that takes none), its stat is not one a query lists word for word (big chances, cards, tackles and fouls are not listed, and big chances are not chances), or the question names more than two players, the query is "none" with every blank null. "rephrasings" is null too: a question match records could answer, such as "Haaland's goals in games he started" or "Which team has the most points away from home?", is never an opinion, even when no Verified query fits it.
 
 These everyday words mean a stat, so a question that uses one is never an opinion: {json.dumps(rules.GLOSSARY)}. If no Verified query has that stat, the query is "none" and "rephrasings" is null.
 
@@ -96,7 +96,7 @@ player_seasons_ai: one row per player per competition per season. Columns: playe
 competition is one of {json.dumps(COMPETITIONS)} (code to name), written as the code. If the question names none, count every competition: player_seasons_ai has a row for each, so add them up with group by player_id, player, and show no competition column.
 {LEAGUE} Filter on those five codes then, and say "in the league" in the headline about one player or team, or "across the five leagues" about a ranking over all of them.
 
-season is the year a season starts: 2026 is 2026/27. The message's "current_season" is this season, so last season is one less, and the season before last or two seasons ago is two less. If {EVERY}, cover every season, with no season filter. If the question doesn't say which season, use the current one, except for matches against one opponent or what a player did for a club he has left: those cover every season too. Write the season as a number, never look it up with max(season).
+season is the year a season starts: 2026 is 2026/27. The message's "current_season" is this season, so last season is one less, and the season before last or two seasons ago is two less. If {EVERY}, cover every season, with no season filter. If the question doesn't say which season, use the current one, except for matches against one opponent, what a player did for a club he has left, and a record, such as the most in one game, the best season, the biggest win or the longest run: those cover every season too. Write the season as a number, never look it up with max(season).
 
 Coverage: these columns have values only from the season given: {json.dumps(rules.COVERAGE)}. All other columns cover every season. If the question asks for one of them in an earlier season, answer with the same stat for its first season instead, and do not name the earlier season in the headline. Leave them out of a query about an earlier season that does not ask for them. They can also be null in a covered match; never count null as zero, and leave nulls out of a ranking, as they sort first.
 player_seasons_ai counts a player's whole season under his latest team, so for totals by team, or a team's top scorer, use player_matches_ai.
@@ -122,7 +122,7 @@ Rankings by a total such as most goals, questions about named players, team rank
 
 Keep ties: use fetch first n rows with ties, never limit, and order by the ranked number only. "Top n" returns n rows, and a question for each season returns one row per season. Never return the same player twice unless a column such as season or competition tells the rows apart: add his rows up with group by player_id, player.
 
-"seasons" is which seasons the fan meant, and the query covers those: a list of the years they start, such as [2024, 2025], if the question names them, also as "last season", even ones the data doesn't have; "every" for every season, as explained above; or null if the question doesn't say. Null is not a guess at this season.
+"seasons" is which seasons the fan meant, and the query covers those: a list of the years they start, such as [2024, 2025], if the question names them, also as "last season", even ones the data doesn't have; "every" for every season, as explained above; or null if the question doesn't say. For a record with no season named it is "every". Null is not a guess at this season.
 
 "headline" is one sentence that answers the question. Never type a number in it: quote every value from the rows as {{1.column}}, where 1 is the row number, such as {{1.goals}} for the goals column of the first row. "per 90" is the one number you may write. Rows count from 1.
 
@@ -188,7 +188,10 @@ def seasons_meant(conn, question, reply, named, current, covered):
         return None, False
     if reply.seasons == "every" or re.search(r"\bopponent\s*=", reply.sql, re.I) or has_left(conn, named, current, reply.sql):
         return set(covered), True
-    return None if asked is None else {current}, False
+    if asked is None:
+        return None, False
+    record = not rules.says_when(question, current) and sql_checks.ranks_a_record(reply.sql, covered)
+    return rules.seasons_when_unnamed(covered, record), record
 
 
 def not_held(conn, question, read=(), bare=False):
@@ -749,7 +752,7 @@ def fill_seasons(conn, request, question, current):
     elif library.DEFINITIONS[request.query].every_season:
         season = "every"
     elif season is None:
-        season = "every" if request.against else library.default(request.query, "season", current)
+        request._seasons = sorted(rules.seasons_when_unnamed(covered, request.against or library.default(request.query, "season") == "every"))
     if season is not None:
         request._seasons = list(covered) if season == "every" else [season]
     seasons = set(request._seasons or covered)

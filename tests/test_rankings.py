@@ -249,7 +249,7 @@ def test_unusual_sql_is_not_rejected(ask, sql):
 def test_a_limit_that_drops_no_tie_passes(ask):
     accepted(ask, "Most goals", f"select player, goals from player_seasons_ai where {LEAGUE} order by goals desc limit 1")
     accepted(ask, "Star's last 5 games", f"select match_date, goals from player_matches_ai where {LEAGUE} and player = 'Star' order by match_date desc limit 5")
-    accepted(ask, "Star's best match for each player", f"select player, goals from (select player, goals, row_number() over (partition by player_id order by goals desc) as n from player_matches_ai where {LEAGUE}) r where n = 1 order by goals desc")
+    accepted(ask, "Star's best match for each player this season", f"select player, goals from (select player, goals, row_number() over (partition by player_id order by goals desc) as n from player_matches_ai where {LEAGUE}) r where n = 1 order by goals desc")
 
 
 def test_duplicate_player_rows_are_caught(ask):

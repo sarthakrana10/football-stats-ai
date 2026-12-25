@@ -365,6 +365,49 @@ class Query:
                     return True
         return False
 
+    def one_each(self, scope):
+        """What each row of a scope is about, "match" or "season", or None if it is neither or can't be told."""
+        if group := scope.expression.args.get("group"):
+            names = self.labels(group.expressions, scope)
+            return "match" if names & MATCH else "season" if "season" in names else None
+        if self.totals(scope):
+            return None
+        # A leaderboard of one season reads the season table too, so its rows count only if they say which season they are.
+        shown = "season" in self.labels([e.unalias() for e in scope.expression.selects], scope)
+        kinds = {self.one_each(s) if isinstance(s, Scope) else "match" if s.name == MATCHES else "season" if shown else None for _, s in scope.selected_sources.values()}
+        return next((k for k in ("match", "season") if k in kinds), None)
+
+    def most_in_one(self, value, scope):
+        """What a highest or lowest value is taken from, "match" or "season", or None if the value is something else, such as a total."""
+        value = value.unnest()
+        # "expand" puts a number in place of a season's total.
+        if not isinstance(value, (exp.Max, exp.Min)) or not is_measure(value) and not isinstance(value.this, exp.Literal):
+            return None
+        for _, source in scope.selected_sources.values():
+            if isinstance(source, Scope) and (found := self.one_each(source) or not value.this.find(exp.AggFunc) and columns_in(value) and self.most_in_one(value, source)):
+                return found
+            if isinstance(source, exp.Table) and source.name == MATCHES:
+                return "match"
+        return None
+
+    def ranks(self):
+        """What the query ranks, or takes the highest or lowest of: "match", "season", both or neither."""
+        found = set()
+        for scope in self.scopes:
+            orders = [scope.expression.args.get("order"), *(w.args.get("order") for w in scope.find_all(exp.Window) if not w.args.get("partition_by"))]
+            keys = [self.expand(o.expressions[0].this, scope) for o in orders if o]
+            keys = [k for k in keys if is_measure(k)]
+            if keys:
+                found |= {self.one_each(scope), *(self.most_in_one(k, scope) for k in keys)}
+            elif not scope.expression.args.get("group"):
+                found |= {self.most_in_one(self.expand(a, scope), scope) for a in self.totals(scope)}
+        return found - {None}
+
+    def takes_games_by_date(self):
+        """Whether it reads only a number of games by date, such as the latest one."""
+        return any(s.expression.args.get("limit") and (order := s.expression.args.get("order")) and columns_in(self.expand(order.expressions[0].this, s)) & MATCH
+                   and not is_measure(self.expand(order.expressions[0].this, s)) for s in self.scopes)
+
     def with_ties(self):
         select, order, limit = self.outer.expression, self.outer.expression.args.get("order"), self.limit()
         found = self.lead(order, self.outer)
@@ -388,6 +431,16 @@ def seasons_read(sql, covered):
         return None if OTHER_SEASONS.search(sql) else {int(s) for s in re.findall(r"\bseason\s*=\s*(\d{4})\b", sql, re.I)} or None
 
 
+def ranks_a_record(sql, covered):
+    """Whether a query ranks single matches, runs of them or whole seasons, as one for a record does. The totals of only one season are a leaderboard."""
+    try:
+        query = Query(sql)
+        ranked = query.ranks()
+        return not query.takes_games_by_date() and ("match" in ranked or "season" in ranked and len(query.seasons_read(query.outer, covered)) > 1)
+    except SqlglotError:
+        return False
+
+
 def season_problem(sql, seasons, question, meant, named, current, covered):
     """What is wrong with the seasons a query covers. "meant" is None if the question doesn't say which it means in a way code can check,
     and "named" is false if it names none."""
@@ -403,7 +456,7 @@ def season_problem(sql, seasons, question, meant, named, current, covered):
     if meant == set(covered):
         return f"The question covers every season, and the query leaves out {', '.join(map(str, left_out))}. Remove the season filter." if left_out else None
     wrong = seasons and (not wanted <= seasons if named else seasons != wanted) or not named and read and lets_in_more(sql, read - wanted, covered)
-    missing = not seasons and not re.search(r"season\b|match_date", sql.replace(SEASONS, ""), re.I)
+    missing = not seasons and (not re.search(r"season\b|match_date", sql.replace(SEASONS, ""), re.I) or read and read - wanted and ranks_a_record(sql, covered))
     if wrong or missing or left_out:
         return (f"The question is about season {' and '.join(map(str, sorted(wanted)))}. Filter on {'those seasons' if len(wanted) > 1 else 'that season'}."
                 + ("" if named else ' If the fan meant every season, set "seasons" to "every" instead.'))

@@ -211,10 +211,10 @@ The teams ranked by goals scored, goals conceded, clean sheets, wins, draws or l
 One stat of one team with a row for each Covered season. A season in which the team wasn't in a Tracked competition is n/a. It takes the same stats as Team ranking.
 
 **Biggest results**:
-The matches with the biggest goal difference, as wins or as defeats, or with the most goals, for one team or a whole competition. Matches tied at the cut-off are all included. A match decided by a penalty shootout is not a win.
+The matches with the biggest goal difference, as wins or as defeats, or with the most goals, for one team or a whole competition. Every Covered season counts unless the question names one. Matches tied at the cut-off are all included. A match decided by a penalty shootout is not a win.
 
 **Team streak**:
-One team's longest run of wins, matches unbeaten, defeats or clean sheets, with its dates and whether it is still going. A run counts only the matches of the season and competition asked for, so one in a named competition ignores the matches in between. Of runs equally long, the latest is shown.
+One team's longest run of wins, matches unbeaten, defeats or clean sheets, with its dates and whether it is still going. Every Covered season counts unless the question names one. A run counts only the matches of the season and competition asked for, so one in a named competition ignores the matches in between. Of runs equally long, the latest is shown.
 _Avoid_: Form (that is Team recent form)
 
 **Team comparison**:
