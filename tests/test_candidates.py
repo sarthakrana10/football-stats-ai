@@ -86,11 +86,9 @@ def stars(conn):
 
 
 @pytest.mark.parametrize("typed, first", [
-    ("Haaland", "Erling Haaland"), ("ERLING HAALAND", "Erling Haaland"), ("Arsenal", "Arsenal"), ("spurs", "Tottenham Hotspur"), ("man utd", "Manchester United"), ("Man-Utd", "Manchester United"),
-    ("psg", "Paris Saint-Germain"), ("Barça", "Barcelona"), ("roma", "AS Roma"), ("milan", "AC Milan"), ("milan skriniar", "Milan Skriniar"), ("vinicius jr", "Vinícius Júnior"),
-    ("heung min son", "Heung-Min Son"), ("ashley young", "Ashley Young"), ("Vini\u0301cius", "Vinícius Júnior"),
+    ("Haaland", "Erling Haaland"), ("ERLING", "Erling Haaland"), ("tottenham", "Tottenham Hotspur"), ("Son", "Heung-Min Son"), ("skriniar", "Milan Skriniar"), ("Vini\u0301cius", "Vinícius Júnior"),
 ])
-def test_every_typed_name_has_to_be_picked_with_the_likeliest_first(ask, stars, conn, typed, first):
+def test_part_of_a_name_has_to_be_picked_with_the_likeliest_first(ask, stars, conn, typed, first):
     body = ask(f"{typed} last 5")
     [(_, options)] = offered(body)
     assert options[0] == first and len(options) <= 5
@@ -109,7 +107,7 @@ def test_a_choice_has_an_id_a_name_and_a_club_and_says_where_it_was_typed(ask, s
     [group] = ask("goals by haaland, HAALAND")["candidates"]
     assert (group["written"], group["at"]) == ("haaland", [[9, 16], [18, 25]])
     assert group["options"][0] == {"id": HAALAND, "name": "Erling Haaland", "club": "Manchester City"}
-    assert "club" not in ask("arsenal")["candidates"][0]["options"][0]
+    assert "club" not in ask("tottenham")["candidates"][0]["options"][0]
 
 
 @pytest.mark.parametrize("question, ids", [("Erling Haaland last 1", {"Erling Haaland": HAALAND}), ("erling haaland last 1", {"Erling Haaland": HAALAND})])
@@ -121,7 +119,9 @@ def test_a_picked_name_is_answered(ask, stars, question, ids):
 
 @pytest.mark.parametrize("ids", [{"Erling Haaland": "p1"}, {"Erling Haaland": "nobody"}, {"Haaland": HAALAND}, {"Mohamed Salah": "p1"}])
 def test_an_id_that_does_not_match_a_full_name_in_the_question_is_no_pick(ask, stars, ids):
-    assert offered(ask("Erling Haaland last 1", chosen=ids))[0][0] == "Erling Haaland"
+    assert offered(ask("Haaland last 1", chosen=ids))[0][0] == "Haaland"
+    body = ask("Erling Haaland last 1", form("Erling Haaland"), chosen=ids)
+    assert body["names"]["Erling Haaland"] == HAALAND
 
 
 @pytest.mark.parametrize("question", ["Top scorers in La Liga", "Best young players this season", "How many goals were scored in the Champions League this season?", "premier leauge top scorers", "who scored most goals"])
@@ -156,12 +156,100 @@ def test_the_best_known_player_is_listed_first(ask, conn):
     assert offered(ask("ronaldo")) == [("ronaldo", ["Bo Ronaldo", "Aaron Ronaldo", "Cy Ronaldo", "Ronaldo Lima"])]
 
 
+# Full names and Nicknames typed exactly
+
+def club_id(conn, club):
+    return conn.execute("select id from teams where name = %s", (club,)).fetchone()["id"]
+
+
+@pytest.mark.parametrize("typed, club", [
+    ("Arsenal", "Arsenal"), ("ARSENAL", "Arsenal"), ("real madrid", "Real Madrid"), ("atletico madrid", "Atlético Madrid"), ("Spurs", "Tottenham Hotspur"), ("man utd", "Manchester United"),
+    ("Man-Utd", "Manchester United"), ("Man U", "Manchester United"), ("psg", "Paris Saint-Germain"), ("Barça", "Barcelona"), ("roma", "AS Roma"), ("milan", "AC Milan"),
+])
+def test_a_club_typed_by_its_full_name_or_nickname_is_answered_without_a_pick(ask, clubs, conn, typed, club):
+    body = ask(f"{typed} last 5 games", team(club))
+    assert body["headline"].startswith(club) and body["names"][club] == club_id(conn, club)
+    assert "rewritten" not in body and len(ask.ai.sent) == 1
+
+
+@pytest.mark.parametrize("typed, player", [
+    ("Erling Haaland", "Erling Haaland"), ("ERLING HAALAND", "Erling Haaland"), ("kylian mbappe", "Kylian Mbappé"), ("vinicius jr", "Vinícius Júnior"), ("heung min son", "Heung-Min Son"),
+    ("milan skriniar", "Milan Skriniar"), ("ashley young", "Ashley Young"),
+])
+def test_a_player_typed_by_his_full_name_is_answered_without_a_pick(ask, stars, conn, typed, player):
+    body = ask(f"{typed} goals last 1", form(player))
+    assert body["headline"].startswith(f"{player} (") and player in body["names"]
+    assert list(json.loads(ask.ai.sent[0][1])["found"]["players"]) == [player]
+
+
+@pytest.mark.parametrize("ai_writes", ["Tottenham Hotspur", "Tottenham"])
+def test_the_ai_reads_a_nickname_as_the_full_name(ask, stars, ai_writes):
+    assert ask("spurs last 5 games", team(ai_writes))["headline"].startswith("Tottenham Hotspur")
+    sent = json.loads(ask.ai.sent[0][1])
+    assert sent["question"] == "Tottenham Hotspur last 5 games" and sent["found"]["teams"] == {"Tottenham Hotspur": ["Tottenham Hotspur"]}
+
+
+def test_an_answer_about_another_club_than_the_one_typed_is_never_shown(ask, clubs):
+    assert "headline" not in ask("Spurs last 5 games", WRONG)
+
+
+def test_a_club_whose_name_is_part_of_a_players_is_settled_and_a_longer_name_wins(ask, conn):
+    play(conn, "e1", 2026, 11, ("e1", "Everton"), ("906", "Al Hilal"), [("e2", "Everton Pereira", "e1")])
+    assert ask("everton last 5 games", team("Everton"))["headline"].startswith("Everton")
+    assert ask("everton pereira goals last 1", form("Everton Pereira"))["headline"].startswith("Everton Pereira (Everton)")
+    assert not json.loads(ask.ai.sent[0][1])["found"]["teams"]
+
+
+@pytest.mark.parametrize("question, written", [("everton periera goals", "everton"), ("Everton Zzyzx goals", "Everton"), ("Inter Zzyzx goals", "Inter"), ("bayern leverkusen goals", "bayern")])
+def test_a_club_beside_a_word_that_may_belong_to_a_longer_name_is_still_asked_about(ask, clubs, conn, question, written):
+    play(conn, "e1", 2026, 11, ("e1", "Everton"), ("906", "Al Hilal"), [("e2", "Everton Pereira", "e1")])
+    assert written in [w for w, _ in offered(ask(question))]
+    assert ask.ai.sent == []
+
+
+def test_a_players_full_name_that_is_part_of_anothers_is_still_asked_about(ask, conn):
+    play(conn, "g1", 2026, 11, ("c1", "Chelsea B"), ("906", "Al Hilal"), [("g1", "Pedrinho", "c1"), ("g2", "João Pedrinho", "c1")])
+    assert offered(ask("Pedrinho goals")) == [("Pedrinho", ["Pedrinho", "João Pedrinho"])]
+    assert "candidates" not in ask("João Pedrinho goals last 1", form("João Pedrinho"))
+
+
+def test_a_full_name_that_is_also_an_ordinary_word_is_still_asked_about(ask, conn):
+    play(conn, "n1", 2026, 11, ("n1", "Nice"), ("906", "Al Hilal"), [("n2", "Best", "n1")])
+    assert offered(ask("nice goals")) == [("nice", ["Nice"])]
+    assert offered(ask("best goals last 5", form("Best"))) == [("best", ["Best"])]
+
+
+def test_a_settled_name_is_not_asked_about_beside_one_that_is(ask, stars):
+    assert [w for w, _ in offered(ask("Spurs or Arsenal or salah"))] == ["salah"]
+
+
+def test_none_of_these_for_a_full_name_still_holds(ask, stars):
+    assert ask("Arsenal last 5", team("Arsenal"), chosen={"Arsenal": None})["message"] == answer.nobody("Arsenal")
+
+
+def test_a_name_only_the_ai_read_is_placed_in_the_question_the_page_gets_with_it(ask, stars):
+    """The nickname was written out, so the places are in the longer question."""
+    request = {**BLANK, "query": "player_recent_form", "player": "White", "stat": "goals"}
+    body = ask("Spurs and white goals", request)
+    [group] = body["candidates"]
+    [[start, end]] = group["at"]
+    assert body["rewritten"][start:end] == group["written"] == "white"
+    again = ask("Spurs and white goals", form("Ben White"), rewritten="Tottenham Hotspur and Ben White goals", chosen={"Ben White": group["options"][0]["id"]})
+    assert "candidates" not in again and [system for system, _ in ask.ai.sent][0] == answer.PICK
+
+
+def test_buttons_about_a_name_typed_in_full_keep_its_id(ask, stars, conn):
+    body = ask("spurs last 5 games", team("Tottenham Hotspur"))
+    for chip in body["card"]["chips"]:
+        assert "candidates" not in ask(chip, team("Tottenham Hotspur"), chosen=body["names"]), chip
+
+
 # Two names and "None of these"
 
 @pytest.mark.parametrize("question, written", [
-    ("halland or mbape", ["halland", "mbape"]), ("Inter, Milan and Juventus", ["Inter", "Milan", "Juventus"]), ("Haaland, Kane and Son goals", ["Haaland", "Kane", "Son"]),
-    ("haaland vs man utd", ["haaland", "man utd"]), ("harry cane goals", ["harry cane"]), ("thierry henry goals", ["thierry henry"]), ("real madird form", ["real madird"]),
-    ("kevin de bruyn assists", ["kevin de bruyn"]), ("arsenal halland", ["arsenal", "halland"]), ("mbappe haaland comparison", ["mbappe", "haaland"]), ("halland mbape", ["halland", "mbape"]),
+    ("halland or mbape", ["halland", "mbape"]), ("salah, kane and mbappe", ["salah", "kane", "mbappe"]), ("Haaland, Kane and Son goals", ["Haaland", "Kane", "Son"]),
+    ("haaland vs man utd", ["haaland"]), ("harry cane goals", ["harry cane"]), ("thierry henry goals", ["thierry henry"]), ("real madird form", ["real madird"]),
+    ("kevin de bruyn assists", ["kevin de bruyn"]), ("arsenal halland", ["halland"]), ("mbappe haaland comparison", ["mbappe", "haaland"]), ("halland mbape", ["halland", "mbape"]),
 ])
 def test_every_name_is_asked_about_once_in_the_order_written(ask, stars, question, written):
     assert [w for w, _ in offered(ask(question))] == written
@@ -197,7 +285,8 @@ def test_a_computed_answer_never_uses_a_player_outside_the_data(ask, stars, conn
 
 def test_a_pick_does_not_settle_part_of_a_longer_name(ask, conn):
     play(conn, "g1", 2026, 11, ("c1", "Chelsea B"), ("906", "Al Hilal"), [("g1", "Pedro", "c1"), ("g2", "João Pedro", "c1")])
-    assert offered(ask("Pedro and João Pedro goals", chosen={"Pedro": "g1"})) == [("João Pedro", ["João Pedro"])]
+    ask("Pedro and João Pedro goals", computed("true"), chosen={"Pedro": "g1"})
+    assert set(json.loads(ask.ai.sent[0][1])["found"]["players"]) == {"Pedro", "João Pedro"}
 
 
 def test_names_with_a_comma_between_them_are_never_one_longer_name(ask, conn):
@@ -255,13 +344,13 @@ def test_a_misspelled_club_is_asked_about_as_one_name(ask, clubs, typed, club):
 
 
 @pytest.mark.parametrize("question, names", [
-    ("arsenal atletico madird", {"arsenal": "Arsenal", "atletico madird": "Atlético Madrid"}), ("atletico real madird", {"atletico": "Atlético Madrid", "real madird": "Real Madrid"}),
-    ("inter juventsu", {"inter": "Internazionale", "juventsu": "Juventus"}), ("atletico, madird", {"atletico": "Atlético Madrid", "madird": "Atlético Madrid"}), ("atletico / madird", {"atletico": "Atlético Madrid", "madird": "Atlético Madrid"}),
+    ("arsenal atletico madird", {"atletico madird": "Atlético Madrid"}), ("atletico real madird", {"real madird": "Real Madrid"}),
+    ("inter juventsu", {"juventsu": "Juventus"}), ("atletico, madird", {"madird": "Atlético Madrid"}), ("atletico / madird", {"madird": "Atlético Madrid"}),
     ("bayern leverkusen", {"bayern": "Bayern Munich", "leverkusen": "Bayer Leverkusen"}), ("bayern leverkussen", {"bayern": "Bayern Munich", "leverkussen": "Bayer Leverkusen"}),
     ("leeds newcastel", {"leeds": "Leeds United", "newcastel": "Newcastle United"}), ("newcastel brighton", {"newcastel": "Newcastle United", "brighton": "Brighton & Hove Albion"}),
     ("manchester untied leeds untied", {"manchester untied": "Manchester United", "leeds untied": "Leeds United"}),
-    ("gordon newcastel", {"gordon": "Anthony Gordon", "newcastel": "Newcastle United"}), ("anthony gordon newcastel untied", {"anthony gordon": "Anthony Gordon", "newcastel untied": "Newcastle United"}),
-    ("james forrest celtic", {"james forrest": "James Forrest", "celtic": "Celtic"}), ("chris wood nottingham forrest", {"chris wood": "Chris Wood", "nottingham forrest": "Nottingham Forest"}),
+    ("gordon newcastel", {"gordon": "Anthony Gordon", "newcastel": "Newcastle United"}), ("anthony gordon newcastel untied", {"newcastel untied": "Newcastle United"}),
+    ("james forrest celtc", {"celtc": "Celtic"}), ("chris wood nottingham forrest", {"nottingham forrest": "Nottingham Forest"}),
     ("forrest notingham", {"forrest": "James Forrest", "notingham": "Nottingham Forest"}), ("julian alvares atletico madird", {"julian alvares": "Julián Alvarez", "atletico madird": "Atlético Madrid"}),
 ])
 def test_two_names_side_by_side_stay_two(ask, clubs, question, names):
@@ -269,9 +358,9 @@ def test_two_names_side_by_side_stay_two(ask, clubs, question, names):
 
 
 def test_a_club_written_in_two_ways_is_asked_about_once(ask, clubs):
-    question = "atletico madird goals and atleti assists"
+    question = "atletico madird goals and athletico madrid assists"
     [group] = ask(question, WRONG)["candidates"]
-    assert [question[start:end] for start, end in group["at"]] == ["atletico madird", "atleti"]
+    assert [question[start:end] for start, end in group["at"]] == ["atletico madird", "athletico madrid"]
     assert [o["name"] for o in group["options"]] == ["Atlético Madrid"]
 
 

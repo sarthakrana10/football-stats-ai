@@ -469,7 +469,11 @@ def shown_rewrite(state):
 
 
 def respond(body, conn, ai, state, run_sql):
-    return {**answer_question(body, conn, ai, state, run_sql), **shown_rewrite(state)}
+    answer = answer_question(body, conn, ai, state, run_sql)
+    if "candidates" in answer and not state.get("rewritten"):
+        # The places of the names asked about are in the question with its nicknames written out.
+        state["rewritten"] = state.get("written_out")
+    return {**answer, **shown_rewrite(state)}
 
 
 def respond_picking(body, conn, ai, state, run_sql):
@@ -498,8 +502,15 @@ def answer_question(body, conn, ai, state, run_sql):
     if not rules.asks_penalties(question):
         if missing := not_held(conn, question):
             return missing
+        # A name typed in full counts as picked from here on.
+        typed = name_finder.read(conn, body.question, body.chosen)
+        if typed.asked:
+            return who_was_meant(typed.asked)
+        settled = {row["name"]: row["id"] for rows in typed.named.values() for row in rows.values()}
+        body = body.model_copy(update={"question": typed.question, "chosen": {**body.chosen, **settled}})
+        state["written_out"] = typed.question if typed.question != question else None
         question = full_question(body, ai)
-        if not question.strip() or too_long(question.strip(), body.chosen):
+        if not question.strip() or question != body.question and too_long(question.strip(), body.chosen):
             return {"message": COULDNT_VERIFY}
         if question != body.question:
             state["rewritten"] = question
@@ -513,6 +524,8 @@ def answer_question(body, conn, ai, state, run_sql):
     else:
         shown = " ; ".join(text for turn in turns_before(body) for text in turn.values())
         read = name_finder.read(conn, question, {**body.known, **body.chosen}, shown)
+        if not read.asked:
+            question = state["rewritten"] = read.question
     if read.asked:
         return who_was_meant(read.asked)
     request = state["request"] = interpret(conn, question, ai, read)

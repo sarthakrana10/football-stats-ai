@@ -37,7 +37,7 @@ Premier League, Current season, basic stats only.
 
 ## 5. Names
 
-- **Candidates**: the visitor always picks each player and team from a list, even when the full name was typed (ADR 0009). Accents, case and small misspellings don't matter.
+- **Candidates**: the visitor picks each player and team from a list (ADR 0009), unless its full name or Nickname was typed (ADR 0012). Accents, case and small misspellings don't matter.
 - Header shows full name and club.
 - Clear messages for "no such player" and "no Appearances this season".
 

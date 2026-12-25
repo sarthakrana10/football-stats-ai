@@ -137,11 +137,11 @@ A player with at least one Appearance in the current season.
 _Avoid_: Current player, playing
 
 **Candidates**:
-Up to five players or teams, from the Covered seasons, that a typed name could mean. They are shown with "Who did you mean?" when a question has a name that wasn't picked from the Suggestions. The user always picks, even for a famous name or a full name typed exactly, and the app never guesses. An exact full name comes first, then the club a Nickname means, then names that contain the typed words, then the closest spellings, with the best known first in each group. How well known a player is comes from his games, goals and assists in the Covered seasons, with the current season counted three times. "None of these" keeps the words as typed. A question held for a pick uses no AI, isn't in the Question log and doesn't count towards the Question limit, unless the name only came up after an AI call.
+Up to five players or teams, from the Covered seasons, that a typed name could mean. They are shown with "Who did you mean?" when a question has a name that wasn't picked from the Suggestions or typed in full. A full name counts as picked if only one club has it, or if it is a player's and isn't part of anyone else's name, and so does a Nickname. Accents and capitals don't matter. The user picks everything else: surnames, first names, misspellings, shared names and full names that are also ordinary words, such as "Nice". The app never guesses. An exact full name comes first, then the club a Nickname means, then names that contain the typed words, then the closest spellings, with the best known first in each group. How well known a player is comes from his games, goals and assists in the Covered seasons, with the current season counted three times. "None of these" keeps the words as typed. A question held for a pick uses no AI, isn't in the Question log and doesn't count towards the Question limit, unless the name only came up after an AI call.
 _Avoid_: Matches, results
 
 **Nickname**:
-A short or everyday name that means one club, such as "Spurs", "PSG" or "Wolves". That club is listed first in the Suggestions and the Candidates, and still has to be picked. A word several clubs share ("United", "City") is not a Nickname.
+A short or everyday name that means one club, such as "Spurs", "PSG" or "Wolves". That club is listed first in the Suggestions, and a Nickname typed exactly counts as picking it. A word several clubs share ("United", "City") is not a Nickname.
 _Avoid_: Alias, abbreviation
 
 **Suggestions**:
