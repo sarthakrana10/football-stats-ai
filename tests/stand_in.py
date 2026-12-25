@@ -27,6 +27,7 @@ TYPED = {}
 def post_picking(client, body, **options):
     """Asks like a fan who picks the first choice each time the page asks who they meant."""
     typed = body["question"]
+    TYPED.pop(typed, None)
     for _ in range(4):
         response = client.post("/api/ask", json=body, **options)
         given = response.json() if response.status_code == 200 else {}

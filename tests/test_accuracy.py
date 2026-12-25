@@ -399,11 +399,13 @@ def test_a_table_and_a_rate_ranking_are_not_cut_to_length(request_, proof):
     assert accuracy.is_correct({**want, "proof": proof}, given)
 
 
-def test_an_answer_that_followed_a_first_choice_is_marked(ai, capsys):
+def test_an_answer_that_followed_a_first_choice_is_marked(ai, capsys, monkeypatch):
+    by_surname = [{**case, "question": case["question"].replace("Erling ", "")} for case in (SEASON_CASE, AWAY_CASE)]
+    monkeypatch.setattr(accuracy, "questions", lambda season: by_surname)
     accuracy.main(["--spend", "1", "--sample", "2"])
     out = capsys.readouterr().out
     assert "2 of 2 answers followed a first choice, 0 of them wrong" in out
     ai.picks[SEASON] = {**GOOD_PICK, "stat": "assists"}
     accuracy.main(["--spend", "1", "--sample", "2"])
     out = capsys.readouterr().out
-    assert "picked:   Erling Haaland = Erling Haaland (the first choice)" in out and "1 of them wrong" in out
+    assert "picked:   Haaland = Erling Haaland (the first choice)" in out and "1 of them wrong" in out

@@ -49,7 +49,9 @@ def test_both_routes_are_sent_the_competitions_as_typed(ask, lookalikes):  # noq
 
 @pytest.mark.parametrize("typed, name", [("Josh Prem", "Josh Prem"), ("liga lions", "Liga Lions")])
 def test_a_full_name_that_holds_a_short_form_is_still_a_name(ask, lookalikes, typed, name):  # noqa: F811
-    assert offered(ask(f"{typed} goals this season"))[0] == (typed, [name])
+    ask(f"{typed} goals this season", NONE)
+    found = json.loads(ask.ai.sent[0][1])["found"]
+    assert [*found["players"], *found["teams"]] == [name] and not found["competitions"]
 
 
 def test_a_picked_player_wins_over_a_short_form(ask, conn):  # noqa: F811
@@ -86,7 +88,9 @@ def test_a_competition_with_its_own_country_or_a_number_beside_it_is_tracked(ask
 
 def test_a_player_named_like_a_country_is_still_found_beside_a_competition(ask, conn):  # noqa: F811
     play(conn, 64, 2026, 28, ("n27", "Westtown"), ("n25", "Oldtown"), [("r30", "Stephen Ireland", "n27")])
-    assert offered(ask("Stephen Ireland Premier League goals")) == [("Stephen Ireland", ["Stephen Ireland"])]
+    ask("Stephen Ireland Premier League goals", NONE)
+    found = json.loads(ask.ai.sent[0][1])["found"]
+    assert list(found["players"]) == ["Stephen Ireland"] and list(found["competitions"].values()) == ["eng.1"]
 
 
 @pytest.mark.parametrize("question", ["most goals in league 1 season", "who will lead the league", "best series a team had"])

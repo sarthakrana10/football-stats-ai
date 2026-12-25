@@ -245,7 +245,7 @@ def test_a_nickname_works_in_the_club_blanks(ask):
 def test_a_club_nobody_picked_is_asked_about(ask, conn):
     request = {**GOALS, "against": "Ajax"}
     app.dependency_overrides[get_client] = lambda: StandInAI(lambda *_: request)
-    body = TestClient(app).post("/api/ask", json={"question": "Ann Bee goals against Ajax", "chosen": {"Ann Bee": "x1"}}).json()
+    body = TestClient(app).post("/api/ask", json={"question": "Ann Bee goals against Ajaxx", "chosen": {"Ann Bee": "x1"}}).json()
     assert [o["name"] for c in body["candidates"] for o in c["options"]] == ["Ajax"]
 
 
@@ -352,7 +352,7 @@ def test_a_club_with_a_number_in_its_name_keeps_its_summary(ask, conn):
 
 def test_the_club_he_played_for_is_picked_among_teams_only(ask):
     app.dependency_overrides[get_client] = lambda: StandInAI(lambda *_: EVER_FOR_AJAX)
-    body = TestClient(app).post("/api/ask", json={"question": "Ann Bee goals for Ajax in the last five seasons", "chosen": {"Ann Bee": "x1"}}).json()
+    body = TestClient(app).post("/api/ask", json={"question": "Ann Bee goals for Ajaxx in the last five seasons", "chosen": {"Ann Bee": "x1"}}).json()
     assert [o["name"] for c in body["candidates"] for o in c["options"]] == ["Ajax"]
     assert "headline" not in ask({**EVER_FOR_AJAX, "team": "Cy Dee"}, "Ann Bee goals for Cy Dee in the last five seasons")
 

@@ -148,7 +148,7 @@ def plain(client, **body):
 
 def test_a_name_typed_in_a_follow_up_is_asked_about_before_the_rewrite(ask, ai, conn):
     client, earlier = TestClient(app), [turn("Erling Haaland goals last 5")]
-    for question in ("and for foden?", "and for Erling Haaland?"):
+    for question in ("and for foden?", "and for haaland?"):
         body = plain(client, question=question, earlier=earlier, known={"Erling Haaland": "253989"})
         assert body["candidates"] and ai.sent == []
     [group] = plain(client, question="and for foden?", earlier=earlier)["candidates"]
@@ -204,7 +204,7 @@ def test_an_earlier_question_a_pick_made_long_is_still_remembered(ask, ai):
 
 
 def test_a_question_cannot_skip_the_pick_by_being_sent_as_rewritten(ask):
-    assert plain(TestClient(app), question="goals", rewritten="Erling Haaland goals")["candidates"]
+    assert plain(TestClient(app), question="goals", rewritten="Haaland goals")["candidates"]
 
 
 def test_none_of_these_still_holds_when_the_rewrite_writes_the_name_in_full(ask, ai, conn):
@@ -241,3 +241,24 @@ def test_a_season_the_app_does_not_have_is_caught_after_the_rewrite(ask, ai, con
 def test_a_follow_up_that_names_a_season_the_app_does_not_have_needs_no_rewrite(ask, ai):
     assert ask("and foden in 2007/08?", earlier=[turn("Erling Haaland goals last 5")])["message"].startswith("I don't have 2007/08.")
     assert ai.sent == []
+
+
+def test_a_full_name_or_nickname_typed_in_a_follow_up_needs_no_pick(ask, ai):
+    earlier = [turn("Erling Haaland goals last 5")]
+    ai.rewrites["and for phil foden?"] = FULL["and for Phil Foden?"]
+    body = plain(TestClient(app), question="and for phil foden?", earlier=earlier, known={"Erling Haaland": "253989"})
+    assert body["headline"] == "Phil Foden has 2 away goals"
+    ai.rewrites["and arsenal?"] = "Arsenal last 5 games"
+    ai.requests = lambda _: {**BLANK, "query": "team_recent_form", "team": "Arsenal", "games": 5}
+    assert plain(TestClient(app), question="and arsenal?", earlier=earlier)["headline"].startswith("Arsenal")
+
+
+def test_a_club_typed_by_its_nickname_is_kept_in_the_next_follow_up(ask, ai, conn):
+    play(conn, 74, 2026, 12, ("c4", "Tottenham Hotspur"), ("906", "Al Hilal"), [("s1", "Ann Bee", "c4")])
+    ai.requests = lambda _: {**BLANK, "query": "team_recent_form", "team": "Tottenham Hotspur", "games": 5}
+    first = plain(TestClient(app), question="Spurs last 5 games")
+    ai.sent.clear()
+    ai.rewrites["and at home?"] = "Spurs last 5 games at home"
+    body = plain(TestClient(app), question="and at home?", earlier=[turn("Spurs last 5 games", first["card"]["say"])], known=first["names"])
+    assert "candidates" not in body and body["rewritten"] == "Tottenham Hotspur last 5 games at home"
+    assert [s["question"] for s in sent(ai, answer.PICK)] == [body["rewritten"]]

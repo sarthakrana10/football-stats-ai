@@ -211,6 +211,18 @@ test('picking who was meant sends the full question once, in the same tab', asyn
   expect(sent[1]).toMatchObject({ question: 'Al Bee goals', chosen: { 'Al Bee': 'x2' } })
 })
 
+test('a nickname typed without a pick is answered at once, and its club goes with the buttons and the next question', async ({ page }) => {
+  const spurs = { ...goals, names: { 'Tottenham Hotspur': 't2' }, card: { say: 'Tottenham Hotspur won 3 of their last 5 games.', chips: ['Tottenham Hotspur top scorers'] } }
+  const sent = await open(page, () => spurs)
+  await ask(page, 'spurs last 5 games')
+  await expect(sentence(page)).toHaveText('Tottenham Hotspur won 3 of their last 5 games.')
+  await expect(page.getByText('Who did you mean')).toHaveCount(0)
+  expect(sent).toEqual([{ question: 'spurs last 5 games', chosen: {} }])
+  await page.getByRole('button', { name: 'Tottenham Hotspur top scorers' }).click()
+  await expect.poll(() => sent.length).toBe(2)
+  expect(sent[1]).toMatchObject({ chosen: { 'Tottenham Hotspur': 't2' }, known: { 'Tottenham Hotspur': 't2' } })
+})
+
 test('two names are asked about in turn, by keyboard, and sent together', async ({ page }) => {
   const sent = await open(page, (body) => (String(body.question).startsWith('bee') ? asked(bee, { ...arsenal, at: [[7, 14], [18, 25]] }) : goals))
   await page.getByRole('combobox').fill('bee vs gunners, 😀 gunners')

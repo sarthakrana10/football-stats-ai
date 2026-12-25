@@ -1,5 +1,7 @@
 # Always pick the player or team
 
+> Narrowed by ADR 0012: a full name that fits only one player or club, and a club's Nickname, are accepted as typed. Everything else is still picked.
+
 The app never guesses which player or team a fan means. A name the fan types has to be picked from a list, either from the suggestions while typing or from "Who did you mean?" after Ask. There is no exception for famous names, nicknames or a full name typed exactly. This replaces ADR 0005, the AI name call in ADR 0008 and "Not who you meant?" in ADR 0006.
 
 Before this, a shared surname went to the better-known player, and a misspelled name cost an extra AI call. Both could give a confident answer about the wrong person. "Wayne Rooney", who isn't in our data, was once answered as another Wayne.
