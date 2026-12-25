@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from app import answer, db
+from app import answer, db, runware
 from app.main import app, get_client, get_conn
 from tests.stand_in import StandInAI, post_picking
 
@@ -329,9 +329,8 @@ def test_comparison_player_not_found(ask):
 def test_ai_client_goes_to_runware_with_the_runware_key(monkeypatch):
     monkeypatch.setenv("RUNWARE_API_KEY", "rw-test-key")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    client = get_client()
-    assert str(client.base_url).rstrip("/") == "https://api.runware.ai"
-    assert client.auth_headers == {"Authorization": "Bearer rw-test-key"}
+    assert get_client().key == "rw-test-key"
+    assert runware.URL == "https://api.runware.ai"
 
 
 def test_every_ai_call_uses_the_runware_haiku_model_and_a_cached_prompt(conn):

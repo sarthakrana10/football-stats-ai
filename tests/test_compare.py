@@ -2,12 +2,10 @@ import json
 import os
 import re
 
-import anthropic
-import httpx
 import psycopg
 import pytest
 
-from app import check_names, compare
+from app import check_names, compare, runware
 from app.compare import figures
 from tests.test_accuracy import schema  # noqa: F401
 
@@ -117,7 +115,7 @@ def test_a_dropped_call_still_counts_towards_the_cap(tmp_path, monkeypatch):
 
         def create(self, **kwargs):
             calls.append(kwargs)
-            raise anthropic.APIConnectionError(request=httpx.Request("POST", "https://example.com"))
+            raise runware.APIConnectionError("dropped")
 
     ledger = tmp_path / "spent"
     ledger.write_text("0")
