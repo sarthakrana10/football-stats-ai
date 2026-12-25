@@ -207,6 +207,31 @@ def test_a_club_beside_a_word_that_may_belong_to_a_longer_name_is_still_asked_ab
     assert ask.ai.sent == []
 
 
+@pytest.mark.parametrize("question, written", [
+    ("Milan Baros goals", ["Milan", "Baros"]), ("David Villa goals", ["David", "Villa"]), ("Everton Ribeiro goals", ["Everton", "Ribeiro"]), ("goals by Milan Reus", ["Milan", "Reus"]),
+])
+def test_a_club_inside_the_name_of_a_player_we_do_not_have_is_never_settled(ask, clubs, conn, question, written):
+    play(conn, "e1", 2026, 11, ("e1", "Everton"), ("906", "Al Hilal"), [("e3", "Tiago Barros", "e1"), ("e4", "David Raya", "e1"), ("e5", "Rafael Ribeiro", "e1"), ("e6", "Bo Reus", "e1")])
+    play(conn, "e2", 2026, 12, ("e7", "Aston Villa"), ("906", "Al Hilal"), [("e8", "Ed Foe", "e7")])
+    assert [w for w, _ in offered(ask(question, team("Everton")))] == written
+    assert ask.ai.sent == []
+
+
+def test_a_club_stays_settled_beside_a_misspelled_ordinary_word_that_is_also_like_a_name(ask, stars, conn):
+    play(conn, "e1", 2026, 11, ("e1", "Everton"), ("906", "Al Hilal"), [("e3", "Erwan Colas", "e1")])
+    assert offered(ask("arsenal golas")) == [("golas", ["Erwan Colas"])]
+
+
+@pytest.mark.parametrize("question, settled", [
+    ("spurs erling haaland goals", {"Tottenham Hotspur", "Erling Haaland"}), ("Erling Haaland Arsenal goals", {"Arsenal", "Erling Haaland"}), ("arsenal spurs goals", {"Arsenal", "Tottenham Hotspur"}),
+    ("arsenal assits", {"Arsenal"}), ("Erling Haaland assits", {"Erling Haaland"}),
+])
+def test_a_full_name_beside_another_or_beside_a_misspelled_ordinary_word_is_settled(ask, stars, question, settled):
+    ask(question, computed("true"))
+    found = json.loads(ask.ai.sent[0][1])["found"]
+    assert {*found["players"], *found["teams"]} == settled
+
+
 def test_a_players_full_name_that_is_part_of_anothers_is_still_asked_about(ask, conn):
     play(conn, "g1", 2026, 11, ("c1", "Chelsea B"), ("906", "Al Hilal"), [("g1", "Pedrinho", "c1"), ("g2", "João Pedrinho", "c1")])
     assert offered(ask("Pedrinho goals")) == [("Pedrinho", ["Pedrinho", "João Pedrinho"])]
@@ -249,7 +274,7 @@ def test_buttons_about_a_name_typed_in_full_keep_its_id(ask, stars, conn):
 @pytest.mark.parametrize("question, written", [
     ("halland or mbape", ["halland", "mbape"]), ("salah, kane and mbappe", ["salah", "kane", "mbappe"]), ("Haaland, Kane and Son goals", ["Haaland", "Kane", "Son"]),
     ("haaland vs man utd", ["haaland"]), ("harry cane goals", ["harry cane"]), ("thierry henry goals", ["thierry henry"]), ("real madird form", ["real madird"]),
-    ("kevin de bruyn assists", ["kevin de bruyn"]), ("arsenal halland", ["halland"]), ("mbappe haaland comparison", ["mbappe", "haaland"]), ("halland mbape", ["halland", "mbape"]),
+    ("kevin de bruyn assists", ["kevin de bruyn"]), ("arsenal halland", ["arsenal", "halland"]), ("mbappe haaland comparison", ["mbappe", "haaland"]), ("halland mbape", ["halland", "mbape"]),
 ])
 def test_every_name_is_asked_about_once_in_the_order_written(ask, stars, question, written):
     assert [w for w, _ in offered(ask(question))] == written

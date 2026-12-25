@@ -3,7 +3,7 @@ import re
 
 from app import db, names
 from app.card import STRIP_GAMES, by_season_card, count, names_list, natural, surname, the, whose
-from app.rules import COVERAGE, season_name, stat_name, stat_unit, stats_note
+from app.rules import COVERAGE, season_name, stat_name, stat_unit, stat_words, stats_note
 from app.verified.shared import (
     AGAINST, AVERAGES, COMPETITIONS, STAT_KEYS, WORST, Definition, every_row, match_url, names_or_count, nothing, number, only_found, player_label, player_url, plural, results_url,
     season_lines, split, wants_else,
@@ -114,7 +114,7 @@ def player_card(request, facts, games, line, last=""):
         return {**made, "say": natural(f"{name}'s {stat_name(stat)} isn't available{games}{request._scope}")}
     made["say"] = natural(f"{name} has {totals_text(totals)}{games}{request._scope}")
     if len(totals) > 1:
-        return {**made, "number": sum(totals.values()), "unit": stat_name(stat)}
+        return {**made, "number": sum(totals.values()), "unit": stat_unit(stat, sum(totals.values()))}
     return {**made, "unit": stat_unit(stat, totals[stat]), "number": totals[stat]}
 
 
@@ -159,7 +159,7 @@ PLAYER_RECENT_FORM = Definition(
     without=None,
     prompt="""one player's goals, assists, yellow cards or another stat over his last N games, such as "Salah's goals in his last 5 away games".
 - player: the player's name exactly as written in the question.
-- stat: "goals", "assists" or "goals_and_assists". If the question names no stat, use "goals_and_assists". For yellow cards or bookings use "yellow_cards", for minutes played "minutes", for xG or expected goals "xg", for xA or expected assists "xa", for chances created or key passes "chances_created", for shots "shots" and for shots on target "shots_on_target".
+- stat: as for player_season_stat. If the question names no stat, use "goals_and_assists".
 - games: N. If the question gives no number, use 5.
 - competition, venue and against.""",
     rules_out=lambda request, question: False,
@@ -223,10 +223,10 @@ PLAYER_SEASON_STAT = Definition(
     every_season=False,
     needed=("player", "stat"),
     without=None,
-    prompt="""one player's goals, assists, yellow cards or another stat in a season, or added up over every season, such as "How many goals has Haaland scored this season?", "Salah's away goals last season", "How many goals does Haaland have against Chelsea?" or "Rice's goals for West Ham".
+    prompt=f"""one player's goals, assists, yellow cards or another stat in a season, or added up over every season, such as "How many goals has Haaland scored this season?", "Salah's away goals last season", "How many goals does Haaland have against Chelsea?" or "Rice's goals for West Ham".
 - player: the player's name exactly as written in the question.
 - team: the one team he played those games for, such as West Ham in "Rice's goals for West Ham", also if he has left it. Null if the question names no such team. The team he played against goes in "against", never here.
-- stat: "goals", "assists" or, if the question asks for both, "goals_and_assists". If the question names no stat, use "goals". For yellow cards or bookings use "yellow_cards", for minutes played "minutes", for xG or expected goals "xg", for xA or expected assists "xa", for chances created or key passes "chances_created", for shots "shots" and for shots on target "shots_on_target".
+- stat: "goals", "assists" or, if the question asks for both, "goals_and_assists". If the question names no stat, use "goals". For {stat_words("yellow_cards")} use "yellow_cards", for minutes played "minutes", for {stat_words("xg")} "xg", for {stat_words("xa")} "xa", for {stat_words("chances_created")} "chances_created", for shots "shots" and for shots on target "shots_on_target".
 - competition, season, venue and against.""",
     rules_out=lambda request, question: False,
     find=find_season,

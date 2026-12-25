@@ -129,9 +129,18 @@ class Index:
         return self.rows[meant[0]] if len(meant) == 1 else None
 
     def may_belong_to(self, run, beside):
-        """Whether these words may be part of a longer name with the ones beside them: a misspelled one, as in "bayern leverkusen", or one we don't know, as in "Inter Miami"."""
+        """Whether these words may be part of a longer name with the ones beside them: a misspelled one, as in "bayern leverkusen", or one we don't know, as in "Inter Miami" or "Milan Baros"."""
         options = self.options(beside)
-        return not options or any(all(any(distance(word, w) is not None for w in row["words"]) for word in run) for row in options)
+        if not options:
+            return True
+        # A club may be a word of a player's name. "Arsenal golas" is only a misspelled "goals".
+        if self.typed_in_full(run)["kind"] == "teams" and options[0]["kind"] == "players" and not self.typed_in_full(beside) and not all(map(self.is_nearly_ordinary, beside)):
+            return True
+        return any(all(any(distance(word, w) is not None for w in row["words"]) for word in run) for row in options)
+
+    def is_nearly_ordinary(self, word):
+        """Whether a word that is in no name is one letter off an ordinary word, such as "golas" or "tabel"."""
+        return word not in self.with_word and any(distance(word, w) == 1 for ordinary in ORDINARY for w in (ordinary, f"{ordinary}s"))
 
     def near(self, word):
         """Everyone with a word like this one, and how far off it is."""

@@ -532,13 +532,13 @@ def answer_question(body, conn, ai, state, run_sql):
     state["step"] = "answer"
     if missing := not_held(conn, question, [request.season] if isinstance(request.season, int) else (), bare=request.query != "none"):
         return missing
-    request, rest = read_since(conn, fill_left_out(request, read, question), question)
+    request, without_since = read_since(conn, fill_left_out(request, read, question), question)
     state["request"] = request
     given = None
-    if another_way(conn, request, rest):
+    if another_way(conn, request, without_since):
         request = state["request"] = request.model_copy(update={"query": "none", "rephrasings": None})
     elif request.query != "none":
-        request = state["request"] = as_table(conn, request, rest)
+        request = state["request"] = as_table(conn, request, without_since)
         given = settle(conn, request, read, question)
         if not given:
             given = build_answer(conn, request, question, read)

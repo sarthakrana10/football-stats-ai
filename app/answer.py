@@ -688,7 +688,9 @@ HAT_TRICK = re.compile(r"\bhat[- ]?tricks?\b", re.I)
 def fill_left_out(request, read, question):
     """The request with the competition, "league", home or away the question names in a blank the AI left empty, where that has only one meaning.
     A League it names also takes the place of "league". Points count League matches only, so with them an empty competition is "league".
-    A "league" the AI wrote is taken out if nothing in the question asks for it."""
+    A "league" the AI wrote is taken out if nothing in the question asks for it. "Record and points" is the record with its points."""
+    if request.query == "team_season_record" and rules.RECORD_AND_POINTS.search(question):
+        request = request.model_copy(update={"stat": "points"})
     blanks, only, venue = library.blanks(request.query), read.only_competitions(), rules.venue(question)
     leaves_out = rules.LEAVES_OUT.search(question)
     if request.competition == "league" and request.stat != "points" and not only and not read.maybe_league and not (leaves_out and (read.excluded or read.competitions)):
@@ -769,9 +771,11 @@ def venue_of_team(request, question, venue):
 
 def names_another_stat(request, question):
     """Whether the question names a recorded stat in full, and the request has another one. Goals, assists and minutes are left out, as they also say other things, such as "in the last 10 minutes"."""
-    named = {c for c in db.MATCH_STATS if re.search(rf"\b{re.escape(rules.stat_name(c))}\b", question, re.I)}
-    # "Big chances created" doesn't name chances created.
-    named = {c for c in named if not any(c != other and c in other for other in named)} - {"goals", "assists", "minutes"}
+    rest = rules.WITHOUT_OWN_GOALS.sub("", question)
+    # A club's goals do count own goals.
+    if (library.takes_a_player(request.query) or request.query in ("top_players", "rate_ranking")) and re.search(r"goal|scor", rest, re.I):
+        question = rest
+    named = rules.stats_named(question) - {"goals", "assists", "minutes"}
     return bool(named) and request.stat not in db.RATIOS and not any(c in (request.stat or "") for c in named)
 
 
@@ -781,7 +785,7 @@ def another_way(conn, request, question):
     if word and (request.query == "none" or "stat" in library.blanks(request.query) and request.stat != word[1]):
         return True
     if request.query == "none" and not re.search(r"\b(?:will|should|could)\b", question, re.I):
-        return any(re.search(rf"\b{re.escape(rules.stat_name(c))}\b", question, re.I) for c in db.MATCH_STATS)
+        return bool(rules.stats_named(question))
     if request.query == "none":
         return False
     blanks = library.blanks(request.query)

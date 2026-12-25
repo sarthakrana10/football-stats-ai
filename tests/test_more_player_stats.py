@@ -78,20 +78,25 @@ def test_one_team_one_venue_and_one_competition_count_for_chances_created(ask, s
     assert ask({**chances, "venue": "home", "team": "Ajax"}, "Ajax's most chances created at home")["message"] == "No chances created recorded for Ajax at home this season yet."
 
 
-def test_all_seasons_of_a_detailed_stat_keep_their_note(ask, stats):  # noqa: F811
-    body = ask({**TOP, "stat": "chances_created", "season": "every"}, "Most chances created in the last five seasons")
-    assert ranking(body)[0] == (1, "Cy Dee", 5)
+@pytest.mark.parametrize("season, when", [("every", "in the last five seasons"), (2022, "since 2022/23")])
+def test_all_seasons_of_a_detailed_stat_keep_their_note(ask, stats, season, when):  # noqa: F811
+    body = ask({**TOP, "stat": "chances_created", "season": season}, f"Most chances created {when}")
+    assert ranking(body)[0] == (1, "Cy Dee", 5) and "in the last five seasons" in body["headline"]
     assert "The data has chances created from 2026/27 on, so this has none for earlier seasons." in body["coverage_note"]
     before = ask({**TOP, "stat": "chances_created", "season": "last"}, "Most chances created last season")
     assert before["message"] == "The data has chances created from 2026/27 on, so this has none for earlier seasons."
 
 
-def test_all_seasons_since_the_first_one_keep_the_note_too(ask, stats):  # noqa: F811
-    body = ask({**TOP, "stat": "chances_created", "season": 2022}, "Most chances created since 2022/23")
-    assert ranking(body)[0] == (1, "Cy Dee", 5) and "in the last five seasons" in body["headline"]
-    assert "The data has chances created from 2026/27 on" in body["coverage_note"]
-    cards = ask({**TOP, "season": 2022}, "Most yellow cards since 2022/23")
+    cards = ask({**TOP, "season": season}, f"Most yellow cards {when}")
     assert ranking(cards)[0] == (1, "Ann Bee", 2) and "coverage_note" not in cards
+
+
+def test_one_goal_or_assist(ask, conn):  # noqa: F811
+    conn.execute("update appearances set stats = case when match_id = '87' and player_id = 'x1' then '{\"totalGoals\": 1}'::jsonb else '{}' end")
+    for request in (q("player_season_stat", player="Ann Bee"), q("favourite_opponents", player="Ann Bee"), TOP):
+        body = ask({**request, "stat": "goals_and_assists"}, "Ann Bee goals and assists this season" if request is not TOP else "Most goals and assists this season")
+        assert (body["card"]["number"], body["card"]["unit"]) == (1, "goal or assist")
+    assert "leads with 1 goal or assist this season" in body["card"]["say"]
 
 
 def test_an_everyday_word_is_a_ranking_by_its_stat(ask, stats):  # noqa: F811
@@ -152,6 +157,26 @@ def test_a_comparison_never_beats_a_player_without_the_stat(ask, stats):  # noqa
 
 
 # The AI picks the wrong stat
+
+@pytest.mark.parametrize("request_, question", [
+    ({**TOP, "stat": "goals"}, "Top scorers excluding own goals"), (q("player_season_stat", player="Ann Bee", stat="goals"), "Ann Bee goals, not counting own goals"),
+    (q("player_season_stat", player="Ann Bee", stat="goals"), "Ann Bee goals but don't count own goals"), ({**TOP, "stat": "chances_created"}, "Who has the most key passes?"),
+    ({**TOP, "stat": "xg"}, "Most expected goals this season"), (TOP, "Most bookings this season"),
+])
+def test_a_stat_that_was_read_right_is_verified(ask, stats, request_, question):  # noqa: F811
+    assert ask(request_, question)["answer_type"] == "verified" and not computed(ask)
+
+
+@pytest.mark.parametrize("request_, question", [
+    ({**TOP, "stat": "goals"}, "Who has scored the most own goals?"), ({**TOP, "stat": "goals"}, "Most own goals excluding the Champions League"),
+    ({**TOP, "stat": "goals"}, "Who has gone longest without own goals?"), (q("team_ranking", stat="goals", limit=10), "Which team has the most goals excluding own goals?"),
+    ({**TOP, "stat": "goals"}, "Who has the most expected goals?"), (q("player_season_stat", player="Ann Bee", stat="assists"), "Ann Bee expected assists"),
+    ({**TOP, "stat": "goals"}, "Who has the most bookings?"), ({**TOP, "stat": "assists"}, "Who has the most key passes?"),
+])
+def test_another_stat_by_any_of_its_names_is_never_shown(ask, stats, request_, question):  # noqa: F811
+    ask(request_, question)
+    assert computed(ask)
+
 
 @pytest.mark.parametrize("request_, question", [
     ({**TOP, "stat": "goals"}, "Who has the most yellow cards?"), (TOP, "Who has the most red cards?"),

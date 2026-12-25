@@ -382,6 +382,24 @@ def test_a_clubs_points_take_a_season_a_venue_and_a_league(ask, cup_win, season,
     assert "before any points deductions" in body["headline"] and "before any points deductions" in body["card"]["say"]
 
 
+@pytest.mark.parametrize("stat", [None, "points", "wins"])
+@pytest.mark.parametrize("question, points, results", [
+    ("PSV record and points this season", 5, "1 win, 2 draws and 1 loss."), ("PSV home record and points", 3, "1 win, no draws and 1 loss."), ("How many wins and points do PSV have?", 5, "1 win, 2 draws and 1 loss."),
+    ("PSV points, wins and draws this season", 5, "1 win, 2 draws and 1 loss."),
+])
+def test_a_clubs_record_and_points_come_together(ask, cup_win, stat, question, points, results):
+    body = ask({**CLUB_POINTS, "stat": stat}, question)
+    assert (body["card"]["number"], body["card"]["line"]) == (points, results)
+    assert "in the league, before any points deductions" in body["card"]["say"] and body["proof"][-1]["points"] == points
+    assert not computed(ask)
+
+
+@pytest.mark.parametrize("question", ["PSV record and points in the Champions League", "PSV record and points in all competitions", "PSV record and points per game", "PSV points from draws"])
+def test_a_record_with_points_of_another_kind_gets_a_computed_answer(ask, cup_win, question):
+    ask({**CLUB_POINTS, "stat": None}, question)
+    assert computed(ask)
+
+
 def test_no_points_and_one_point_are_plain_sentences(ask):
     assert ask({**CLUB_POINTS, "team": "Ajax"}, "Ajax points last season")["card"]["say"].startswith("Ajax have no points in 2025/26")
     card = ask({**CLUB_POINTS, "competition": "esp.1"}, "PSV points in La Liga this season")["card"]
@@ -434,7 +452,8 @@ def test_a_shootout_is_a_draw_in_a_clubs_points(ask, conn):
     *[(CLUB_POINTS, question) for question in (
         "PSV points per game", "PSV points in the Champions League", "PSV points in all competitions", "PSV points in their last 5 games", "PSV points against Ajax",
         "PSV points against relegated sides", "How many points have PSV dropped?", "PSV points in October", "PSV points excluding the Champions League",
-        "What is the most points PSV have got in a season?", "PSV points season by season", "PSV's lowest points total", "PSV points after deductions",
+        "How many points off the top are PSV?", "How many points do PSV need to win the league?", "How many points to win the league for PSV?", "How many points are PSV behind the leaders?",
+        "How many points clear are PSV?", "How many points are PSV away from the top four?", "What is the most points PSV have got in a season?", "PSV points season by season", "PSV's lowest points total", "PSV points after deductions",
     )],
     *[(BY_POINTS, question) for question in (
         "Which team has the most points per game?", "Which team has the most points in the Champions League?", "Which Premier League team has the fewest points?",

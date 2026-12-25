@@ -12,8 +12,8 @@ Accents and capitals don't count. A longer name wins over a club inside it, so "
 
 The rest of ADR 0009 stays. The app still asks about surnames, first names, misspellings, shared names and a word that several clubs share. It also still asks in these cases:
 
-- **The full name is also an ordinary word.** "Nice goals" may not be about the club. Code has a short list of such clubs: Angers, Lens and Nice.
-- **The word beside it may belong to the same name.** "Inter Miami" isn't Internazionale, and "bayern leverkusen" is a misspelled Bayer Leverkusen.
+- **The full name is also an ordinary word.** "Nice goals" may not be about the club. Code asks about any name that isn't a Nickname and has only ordinary words in it, and about the clubs on a short list: Angers, Lens and Nice.
+- **The word beside it may belong to the same name.** "Inter Miami" isn't Internazionale, and "bayern leverkusen" is a misspelled Bayer Leverkusen. A club beside part of a player's name is asked about too, because "Milan Baros" isn't AC Milan. The club stays settled beside another club or a player's full name.
 - **The AI brought the name in.** A name in a rewritten Follow-up is settled only if the fan typed or picked it, or the app showed it.
 
 ## Considered Options
@@ -25,4 +25,5 @@ The rest of ADR 0009 stays. The app still asks about surnames, first names, miss
 
 - If a player who isn't in the data has the same full name as one who is, the fan gets the one in the data. The Answer shows his name and club.
 - A new player whose name contains another player's full name makes the app ask about the shorter name again.
-- When a new club's name is an ordinary word, it has to be added to the list.
+- A fan who types a club and a surname side by side, as in "Arsenal Saka goals", picks both.
+- When a new club's name is a word that fans also use but that isn't in the code's ordinary words, it has to be added to the list.

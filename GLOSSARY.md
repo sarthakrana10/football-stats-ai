@@ -137,7 +137,7 @@ A player with at least one Appearance in the current season.
 _Avoid_: Current player, playing
 
 **Candidates**:
-Up to five players or teams, from the Covered seasons, that a typed name could mean. They are shown with "Who did you mean?" when a question has a name that wasn't picked from the Suggestions or typed in full. A full name counts as picked if only one club has it, or if it is a player's and isn't part of anyone else's name, and so does a Nickname. Accents and capitals don't matter. The user picks everything else: surnames, first names, misspellings, shared names and full names that are also ordinary words, such as "Nice". The app never guesses. An exact full name comes first, then the club a Nickname means, then names that contain the typed words, then the closest spellings, with the best known first in each group. How well known a player is comes from his games, goals and assists in the Covered seasons, with the current season counted three times. "None of these" keeps the words as typed. A question held for a pick uses no AI, isn't in the Question log and doesn't count towards the Question limit, unless the name only came up after an AI call.
+Up to five players or teams, from the Covered seasons, that a typed name could mean. They are shown with "Who did you mean?" when a question has a name that wasn't picked from the Suggestions or typed in full. A full name counts as picked if only one club has it, or if it is a player's and isn't part of anyone else's name, and so does a Nickname. Accents and capitals don't matter. The user picks everything else: surnames, first names, misspellings, shared names and full names that are also ordinary words, such as "Nice". A full name or Nickname is still asked about when the word beside it may belong to the same name, as in "Inter Miami" or "Milan Baros". The app never guesses. An exact full name comes first, then the club a Nickname means, then names that contain the typed words, then the closest spellings, with the best known first in each group. How well known a player is comes from his games, goals and assists in the Covered seasons, with the current season counted three times. "None of these" keeps the words as typed. A question held for a pick uses no AI, isn't in the Question log and doesn't count towards the Question limit, unless the name only came up after an AI call.
 _Avoid_: Matches, results
 
 **Nickname**:
@@ -168,6 +168,9 @@ _Avoid_: Booking, card (it may be a red one)
 Goals plus assists, counted as two separate credits even when they come in the same match.
 _Avoid_: GA, goal involvements, goal contributions
 
+**Club points**:
+3 for a win and 1 for a draw, over League matches only and before any points deductions. A match decided by a penalty shootout is a draw. Team season record, Team ranking and Team comparison count them, for whole seasons and for all matches or only home or away. Points per game, points in the Champions League and points under any further condition get a Computed Answer. The official points of a League this season are in the Competition table.
+
 **Per 90**:
 A stat divided by the minutes the player played and multiplied by 90, using the minutes the Source records. Only matches with known minutes count, so before 2026/27 a Per 90 is n/a.
 _Avoid_: Per game, per match, rate
@@ -197,9 +200,6 @@ One team's Results over its last N matches in Tracked competitions, or in one of
 
 **Team season record**:
 One team's Results, goals, clean sheets or Club points over a season, split by Tracked competition, or for one of them if the question names it. It can count home or away matches only. Over every Covered season it is split by season instead.
-
-**Club points**:
-3 for a win and 1 for a draw, over League matches only and before any points deductions. A match decided by a penalty shootout is a draw. Team season record, Team ranking and Team comparison count them, for whole seasons and for all matches or only home or away. Points per game, points in the Champions League and points under any further condition get a Computed Answer. The official points of a League this season are in the Competition table.
 
 **Competition table**:
 A Tracked competition's standings exactly as the Source publishes them, including deductions and tie-breaks.

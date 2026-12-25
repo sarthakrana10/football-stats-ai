@@ -3,7 +3,7 @@ import re
 
 from app import db, names
 from app.card import count, the
-from app.rules import COVERAGE, stat_name, stat_unit, stats_note
+from app.rules import COVERAGE, stat_name, stat_unit, stat_words, stats_note
 from app.verified.shared import ACROSS_LEAGUES, AGAINST, COMPETITIONS, LEAST, RATES, WORST, Definition, every_row, names_or_count, nothing, number, player_url, wants_else
 
 
@@ -70,8 +70,8 @@ TOP_PLAYERS = Definition(
     every_season=False,
     needed=("stat",),
     without=None,
-    prompt="""the players ranked by goals, assists, goals and assists together, chances created, xG or yellow cards, most first, in one competition or in all of them, for every team or for one team, such as "Top 5 scorers in the Premier League", "Arsenal's top scorer" or "Who has been booked the most?". For the fewest, or a stat per game or per 90, it isn't this query.
-- stat: "goals" for scorers, "assists" for assist providers, "goals_and_assists" for goals and assists added up, "chances_created" for chances created or key passes, "xg" for xG or expected goals, "yellow_cards" for yellow cards or bookings. For any other stat the query is "none".
+    prompt=f"""the players ranked by goals, assists, goals and assists together, chances created, xG or yellow cards, most first, in one competition or in all of them, for every team or for one team, such as "Top 5 scorers in the Premier League", "Arsenal's top scorer" or "Who has been booked the most?". For the fewest, or a stat per game or per 90, it isn't this query.
+- stat: "goals" for scorers, "assists" for assist providers, "goals_and_assists" for goals and assists added up, "chances_created" for {stat_words("chances_created")}, "xg" for {stat_words("xg")}, "yellow_cards" for {stat_words("yellow_cards")}.
 - team: the team's name exactly as written in the question, if it asks about one team's players. Otherwise null.
 - limit: how many players. If the question gives no number, use 10.
 - competition, season and venue.""",

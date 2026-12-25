@@ -17,9 +17,9 @@ DEDUCTIONS = ", before any points deductions"
 # The AI decides what points the question means. If it misses that they are of another kind, these words only make code step back.
 OTHER_POINTS = (
     rf"{RATES}|\b(?:points|pts)[- ]per\b|goal difference|\bdrop|deduct|\blost (?:\w+ )?points|\bpoints lost|\b(?:each other|between them|meetings?|head[- ]to[- ]head)\b"
-    r"|\b(?:first|last|past|latest|opening|after) (?:\w+ )?(?:games?|match(?:es)?|matchdays?|rounds?)\b|\bhalf[- ]?time\b|\bfrom behind\b|\blosing positions?\b")
-# The same for one club's points and a ranking by them, which are never about an opponent or the best season.
-NOT_A_TOTAL = rf"{WORST}|{AGAINST}|\b(?:each|per|by|a|one|any|single) season\b"
+    r"|\b(?:first|last|past|latest|opening|after) (?:\w+ )?(?:games?|match(?:es)?|matchdays?|rounds?)\b|\bhalf[- ]?time\b|\bfrom behind\b|\blosing positions?\b|\bneed|\brequire|\bto (?:win|reach|qualify|stay|avoid|finish|catch|overtake)\b")
+# The same for one club's points and a ranking by them, which are never about an opponent, the best season or the gap to another club.
+NOT_A_TOTAL = rf"{WORST}|{AGAINST}|\b(?:each|per|by|a|one|any|single) season\b|\b(?:off|behind|ahead|clear|adrift|short|gap)\b|\baway from\b(?! home)"
 
 
 def points_blank(whose):
@@ -187,7 +187,7 @@ TEAM_SEASON_RECORD = Definition(
     prompt=f"""one team's wins, draws, losses, goals, clean sheets and points in a season, or added up over every season, such as "What's Barcelona's win/loss record this season?", "Arsenal's home record", "How many clean sheets has Liverpool kept?" or "How many points did Villarreal get last season?".
 - team: the team's name exactly as written in the question.
 - stat: {points_blank("the club's")} Null for anything but points, also for goals, wins or clean sheets.
-- competition, season and venue. For points, competition is "league" unless the question names one of the five leagues.""",
+- competition, season and venue.""",
     rules_out=record_rules_out,
     find=find_record,
     headline=record_headline,
@@ -365,7 +365,7 @@ TEAM_RANKING = Definition(
     prompt=f"""the teams ranked by one stat, such as "Which Premier League team has the most clean sheets?", "Best defence in Serie A" or "Which team won the most points on the road last season?". It can't rank from the other end, such as most goals conceded, fewest wins or fewest points: for those the query is "none".
 - stat: "goals" for goals scored, "goals_conceded" for the fewest goals conceded or the best defence, "clean_sheets", "wins", "draws", "losses" or "points". {points_blank("each club's")} All the points in one of the five leagues this season, home and away together, are the competition_table.
 - limit: how many teams. If the question gives no number, use 10.
-- competition, season and venue. For points, competition is "league" unless the question names one of the five leagues.""",
+- competition, season and venue.""",
     rules_out=ranking_rules_out,
     find=find_ranking,
     headline=ranking_headline,
@@ -672,7 +672,7 @@ TEAM_COMPARISON = Definition(
 - team: the first team's name exactly as written in the question.
 - opponent: the second team's name exactly as written in the question.
 - stat: {points_blank("each club's")} Null for anything but points, also for goals or wins.
-- competition, season and venue. For points, competition is "league" unless the question names one of the five leagues.""",
+- competition, season and venue.""",
     rules_out=comparison_rules_out,
     find=find_comparison,
     headline=comparison_headline,
