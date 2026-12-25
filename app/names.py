@@ -232,6 +232,8 @@ def distance(typed, word):
 # Beside "league" these make it another competition, or ask which one, as in "Spanish league", "Nations League", "League Two" or "each league".
 NOT_JUST_LEAGUE = PLACES | LEVELS | set("nations national major super minor second non other another which what each every any per".split())
 AFTER_LEAGUE = set("one two cup 1 2".split())
+# With one of these the fan may mean the league or its country, so code leaves the "league" the AI wrote.
+MAYBE_LEAGUE = PLACES | set("championship continental country cup cups division divisional divisions domestic domestically euro europe european flight lge national nationally premiership tier topflight".split())
 FULL_NAMES = {word_list(name): code for code, name in COMPETITIONS.items()}
 COMPETITION_NAMES = {**FULL_NAMES, **{tuple(name.split()): code for code, short in SHORT_NAMES.items() for name in short}, **{tuple(name.split()): None for name in NOT_HELD}}
 
@@ -284,6 +286,7 @@ class Read:
         self.named = {"players": {}, "teams": {}}
         self.competitions = {}  # The code of each Tracked competition, by its name as typed.
         self.league = False  # Whether it says "league" on its own.
+        self.maybe_league = False  # Whether any word in it could ask for the league, such as "domestic". The AI decides then.
         self.excluded = set()  # The codes of those it leaves out, as in "outside the Premier League".
         self.any_competition = False  # Whether it says "all competitions". One it names is then only a description.
         self.asked, self.unknown, self.free = [], [], []
@@ -394,6 +397,7 @@ def read(conn, question, settled=None, shown=None):
             result.competitions[question[start:end]] = code
     text = "".join(text)
     result.free = words(text)
+    result.maybe_league = any(word in MAYBE_LEAGUE or distance(word, "league") is not None for word, _, _ in result.free)
     league = says_league(text, result.free)
     result.league = league is not None
     if result.league and rules.JUST_OUTSIDE.search(text[:league]):

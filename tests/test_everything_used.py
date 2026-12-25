@@ -183,6 +183,13 @@ def test_a_follow_up_is_checked_by_its_rewritten_question(ask, conn):  # noqa: F
     assert "headline" not in body and answer.COMPUTE in [system for system, _ in ai.sent]
 
 
+def test_a_follow_up_to_league_goals_still_counts_the_league(ask, cup):  # noqa: F811
+    ask(GOALS, "Ann Bee goals")
+    app.dependency_overrides[get_client] = lambda: StandInAI(lambda *_: {**GOALS, "competition": "league", "season": "last"}, {"and last season?": "Ann Bee league goals last season"})
+    follow_up = {"earlier": [{"question": "Ann Bee league goals", "headline": "Ann Bee has 4 goals in the league"}], "known": {"Ann Bee": "x1"}}
+    assert "3 goals in 2025/26 in the league" in TestClient(app).post("/api/ask", json={"question": "and last season?", **follow_up}).json()["headline"]
+
+
 def test_the_log_says_which_check_rejected_a_query_and_why(ask, conn):  # noqa: F811
     ask(GOALS, "Ann Bee goals against Ajax this season")
     first = last_trace(conn)["rejected"][0]
