@@ -2,10 +2,11 @@
 name = "soccer-stats-ai"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["fastapi", "psycopg[binary]", "anthropic", "httpx2", "sqlglot>=30"]
+dependencies = ["fastapi", "psycopg[binary]", "httpx2", "sqlglot>=30"]
 
 [dependency-groups]
 dev = [
+    "anthropic",
     "httpx>=0.29.0",
     "pytest",
     "uvicorn",
