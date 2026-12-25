@@ -169,8 +169,13 @@ class Headline(BaseModel):
 REPAIR_ROWS = 12
 # What makes the Covered seasons sound like a whole career.
 CAREER = re.compile(r"^in (?:his|her|their) career,? |\s+(?:in|of|during|throughout|over|across) (?:his|her|their|the|a) (?:\w+ )?career\b|\bcareer[- ](?=\w)|\s+ever\b(?![- ]since)", re.I)
+# Words that make a number the name of a group of clubs, as in "big six". Any other word, as in "scored 20", may claim a total.
+GROUP = r"(?:big|bottom|leading|promoted|relegated)"
+GROUP_HYPHEN = re.compile(rf"\b({GROUP})-(?=\d)", re.I)
+# After one of these, the fan's "4 goals" is another number or a team's goals against.
+CHANGES_A_NUMBER = ("than", "over", "under", "least", "most", "to", "another", "nearly", "almost", "conceded", "let in", "shipped")
 PLACEHOLDER = re.compile(r"\{(\d+)\.(\w+)\}")
-REPEATABLE = re.compile(r"\b(?:top|last|first|at least|more than|minimum) \w+\b|\b\w+ or more\b|\bsince (?:\d+ )?[a-z]+ 20\d\d\b(?!/)|\b(?:20)?\d\d/\d\d\b|\b20\d\d\b|\b\d-\d\b", re.I)
+REPEATABLE = re.compile(rf"\b{GROUP} \d+\b(?! (?:times|seasons|years|points)\b)|" r"\b(?:top|last|first|at least|more than|minimum) \w+\b|\b\w+ or more\b|\bsince (?:\d+ )?[a-z]+ 20\d\d\b(?!/)|\b(?:20)?\d\d/\d\d\b|\b20\d\d\b|\b\d-\d\b", re.I)
 
 
 def seasons_meant(conn, question, reply, named, current, covered, not_played):
@@ -293,7 +298,7 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
             if not problem:
                 rows = [{k: quoted(v) if k == "season" or v is None else COMPETITIONS.get(v, v) if k == "competition" else v for k, v in r.items()} for r in rows]
                 usable = {s for s in covered if s >= rules.first_covered(reply.sql) or s in seasons}
-                wrong = lambda headline: headline_fault(headline, rows, question, seasons, usable, current, tie)
+                wrong = lambda headline: headline_fault(headline, rows, question, seasons, usable, current, tie, reply.sql)
                 season = one_season(reply.sql, seasons)
                 reply.headline = tidy_headline(reply.headline, season, current)
                 if tie and tie.listed and not wrong(reply.headline) and tie.names_all(filled(reply.headline, rows)):
@@ -468,12 +473,39 @@ def without_tied(text, tie):
     return re.sub(rf"(?<![\w.{{-])({NUMBER})[- ](?:(?:different|separate) )?([a-z][a-z-]*)", counted, text, flags=re.I)
 
 
-def typed_numbers(headline, question, covered, seasons=()):
-    text = re.sub(rf"\bper[- ]90\b|\b(?:top|big)[- ](?:5|five)\b|\bone of\b|{'|'.join(COMPETITIONS.values())}", "", PLACEHOLDER.sub("", headline), flags=re.I)
+def numbers_asked_for(headline, question, sql, rows, seasons):
+    """Patterns for the fan's own number where the query proves it, such as "scored 4 in a game" if it takes only games with 4 goals."""
+    asked = numbers_in(question)
+    if not asked or not rows or re.search(r"\baverag|\bper\b(?![- ]90)", headline, re.I):
+        return []
+    said = {"game": r"\b(?:game|match|matches|games)\b|\.(?:opponent|match_date)\}", "season": r"\bseasons?\b|\b20\d\d\b"}
+    found = []
+    for kept in sql_checks.numbers_kept(sql, rows):
+        one = kept.per is None or kept.per == "season" and one_season(sql, seasons) is not None or re.search(said[kept.per], headline, re.I)
+        # Players counted by their number each have it. One whose seasons are added up doesn't.
+        if kept.number not in asked or not one or kept.counted and kept.per != "game" and not re.search(r"\} (?:players|teams|clubs|seasons)\b", headline, re.I):
+            continue
+        goals = kept.stat == "goals" or kept.stat in sql_checks.TEAM_GOALS
+        unit = "goals?" if goals else {"games": "(?:games?|match(?:es)?)", "apps": "(?:games?|match(?:es)?|appearances?)"}.get(kept.stat) or re.sub(r"s\b", "s?", rules.stat_unit(kept.stat, 2))
+        number = rf"(?<![\w.,/-]){kept.number}"
+        if kept.stat == "goals_against":
+            found.append(rf"\b(?:conced\w+|let in|shipped) {number}(?:[\s-]+goals?)?\b(?![,/-]\d)")
+            continue
+        found.append("".join(rf"(?<!\b{word} )" for word in CHANGES_A_NUMBER) +
+                     rf"{number}[\s-]+{unit}\b(?! (?:an?|every|each) (?:game|match)\b| (?:conceded|on target|involvements?|contributions?|difference|(?:and|or) assists)\b)")
+        if goals:
+            found.append(rf"\bscor\w+ {number}(?=\s+(?:in|against|at|on|for|versus|vs?|away)\b|\s*(?:[.!?;:]|,(?!\d)|$))")
+    return found
+
+
+def typed_numbers(headline, question, covered, seasons=(), asked_for=()):
+    text = re.sub(rf"\bper[- ]90\b|\b(?:top|big)[- ](?:5|five)\b|\bone of\b|{'|'.join(COMPETITIONS.values())}", "", PLACEHOLDER.sub("_", headline), flags=re.I)
     text = rules.SEASON_WORDS.sub("", text)
     for season in seasons:
         text = re.sub(rf"\b{season_name(season)}\b", "", text)
-    text, question = in_digits(text), in_digits(question)
+    text, question = (GROUP_HYPHEN.sub(r"\1 ", in_digits(t)) for t in (text, question))
+    for pattern in asked_for:
+        text = re.sub(pattern, "", text, flags=re.I)
     asked = numbers_in(" ".join(m[0] for m in THRESHOLD.finditer(question)))
     text = THRESHOLD.sub(lambda m: "" if numbers_in(m[0]) <= asked else m[0], text)
     for phrase in REPEATABLE.findall(question):
@@ -501,14 +533,14 @@ def check_computed(reply, rows, seasons, covered):
     return None
 
 
-def headline_fault(headline, rows, question, seasons, usable, current, tie):
+def headline_fault(headline, rows, question, seasons, usable, current, tie, sql):
     """Whether the headline is wrong for rows that are right."""
     named = {rules.meant_season(w, current) for w in rules.SEASON_WORDS.findall(headline)}
     return (
         not headline.strip()
         or bool(named - usable or seasons and named - seasons)
         or re.search(r"\b(?:history|career|all[- ]time)\b", headline, re.I)
-        or typed_numbers(without_tied(headline, tie) if tie else headline, question, usable, seasons)
+        or typed_numbers(without_tied(headline, tie) if tie else headline, question, usable, seasons, numbers_asked_for(headline, question, sql, rows, seasons))
         or any(not 0 < int(m[1]) <= len(rows) or m[2] not in rows[0] for m in PLACEHOLDER.finditer(headline))
         or re.search(r"[{}]", filled(headline, rows))
         or len(rows) > 1 and re.search(r"\bthe only\b", headline, re.I)

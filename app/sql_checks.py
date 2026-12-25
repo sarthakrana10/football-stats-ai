@@ -1,4 +1,5 @@
 import re
+from dataclasses import dataclass
 from decimal import Decimal
 
 import psycopg
@@ -220,6 +221,44 @@ class Query:
             if not inner.expression.find_ancestor(exp.Where, exp.Join, exp.Having):
                 read |= self.seasons_read(inner, covered)
         return read
+
+    def source_of(self, e, scope):
+        """An expression followed through subqueries to where it is worked out, with that scope."""
+        while True:
+            e = e.unnest()
+            if isinstance(e, exp.Coalesce):
+                e = e.this
+            elif isinstance(e, exp.Column) and isinstance(source := scope.sources.get(e.table), Scope):
+                inner = next((i.unalias() for i in source.expression.selects if i.alias_or_name == e.name), None)
+                if inner is None:
+                    return e, scope
+                e, scope = inner, source
+            else:
+                return e, scope
+
+    def number_kept(self, test, scope, rows):
+        """The number, the stat and what it is per, if a condition takes one number of a stat only. "At least 4" does if every row shows 4."""
+        if not isinstance(test, (exp.EQ, exp.GTE)) or not isinstance(test.expression, exp.Literal) or not test.expression.this.isdigit():
+            return None
+        number, (e, scope) = test.expression.this, self.source_of(test.this, scope)
+        if isinstance(test, exp.GTE):
+            shown = [s.alias_or_name for s in self.outer.expression.selects if (at := self.source_of(s.unalias(), self.outer))[0] == e and at[1] is scope]
+            if not shown or any(r[shown[0]] != int(number) for r in rows):
+                return None
+        inner, at = self.source_of(e.this, scope) if isinstance(e, exp.Sum) else (e, scope)
+        if isinstance(inner, exp.Column) and inner.name not in LABELS and isinstance(table := at.sources.get(inner.table), exp.Table):
+            stat = inner.name
+        elif isinstance(e, exp.Count) and self.rows_level(scope) == "match" and (isinstance(e.this, exp.Star) or self.labels([e.this], scope) == {"match_id"}):
+            stat = "games"
+        else:
+            return None
+        if e is inner and stat != "games":
+            if table.name == MATCHES:
+                return number, stat, "game"
+            return (number, stat, "season") if "competition" in columns_in(self.root) else None
+        group = scope.expression.args.get("group")
+        by = self.labels(group.expressions, scope) if group else set()
+        return number, stat, "game" if by - PLAYER - SCOPING else "season" if "season" in by else None
 
     def scope_of(self, query):
         return next(s for s in self.scopes if s.expression is query.unnest())
@@ -594,6 +633,46 @@ class Used:
                 return True
         tested = set().union(*(self.columns(t) for t in self.tree.find_all(*self.TESTS)))
         return used and "opponent" in tested and not tested & PLAYER
+
+
+@dataclass(frozen=True)
+class Kept:
+    """A number that every row of a query stands for, such as 4 for "goals = 4"."""
+    number: str
+    stat: str  # A column of the views, or "games" for a count of them.
+    per: str | None  # "game" or "season" if it is the number of one of them.
+    counted: bool  # Whether rows with that number are added up or counted.
+
+
+def numbers_kept(sql, rows):
+    """The numbers a query keeps its rows or groups to. One that may not hold for all it returns is left out."""
+    try:
+        query = Query(sql)
+    except SqlglotError:
+        return []
+    found, scope, counted, used = [], query.outer, False, columns_in(query.root)
+    while isinstance(scope, Scope):
+        select, group, having = scope.expression, scope.expression.args.get("group"), scope.expression.args.get("having")
+        if len(scope.selected_sources) != 1 or select.args.get("joins") or select.args.get("laterals") or group and any(v for k, v in group.args.items() if k != "expressions"):
+            break
+        tests = [(t, counted) for t in (having.this.flatten() if isinstance(having.this, exp.And) else [having.this])] if having else []
+        one_row = not group and bool(having or query.totals(scope))
+        # A total of nothing is still a row, so a count or sum has to show that it found something.
+        some = not one_row or scope is query.outer and any(
+            isinstance(e.unalias(), exp.AggFunc) and isinstance(v := rows[0].get(e.alias_or_name), (int, float)) and v for e in select.selects)
+        if some:
+            tests += [(t, counted or bool(group) or one_row) for t in query.conditions(scope)]
+        for test, above in tests:
+            if kept := query.number_kept(test.unnest(), scope, rows):
+                number, stat, per = kept
+                # A player's goals are not his team's, and a season's row is for one competition.
+                of_team = used & {"team", "team_id"} and not used & PLAYER
+                if not (used & PLAYER if stat in TEAM_GOALS else of_team and stat != "games"):
+                    found.append(Kept(number, stat, per, above))
+        if not some:
+            break
+        scope, counted = next(s for _, s in scope.selected_sources.values()), counted or bool(group) or one_row
+    return found
 
 
 def counts_both_kinds(sql):

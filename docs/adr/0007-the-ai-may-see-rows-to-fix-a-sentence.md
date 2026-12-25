@@ -30,5 +30,5 @@ The owner decided that a tie of four or more says how many share it and names th
 
 - **What is tied comes from the query and its rows**, never from words in the question such as "most" or "record" (ADR 0011): what it ranks by, and whether it picks out the top. A query that returns everything it found may be a plain list, such as who scored in one match, so an AI headline that names everyone stays.
 - **Whether players or games are counted comes from the AI's headline**: players if it quotes the player and no opponent, date or season.
-- **A number of tied is no longer always a typed number.** `without_tied` lets a headline say "Four players share the record", but only when code counted the same number of the same thing. Any other typed number is still refused.
+- **A number of tied is no longer always a typed number.** `without_tied` lets a headline say "Four players share the record", but only when code counted the same number of the same thing. The fan's own number may also be repeated when it names a group ("big six") or when the query keeps only rows or groups with it (`numbers_asked_for`). Any other typed number is still refused.
 - The few words code knows for this ("players", "share", "leads") are only looked for in the AI's headline. A word that is missing there gives code's own sentence or a repair, never another Answer.
