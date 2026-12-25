@@ -99,7 +99,7 @@ def stat_name(column):
 
 def stat_unit(stat, n):
     """What a number of a stat is called, such as "goal" for 1."""
-    return re.sub(r"^(goal|assist|shot|minute|chance)s\b", r"\1", stat_name(stat)) if n == 1 else stat_name(stat)
+    return re.sub(r"^(goal|assist|shot|minute|chance|yellow card)s\b(?! and)", r"\1", stat_name(stat)) if n == 1 else stat_name(stat)
 
 
 def season_name(season):

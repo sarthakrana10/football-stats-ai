@@ -1,25 +1,37 @@
 """The Verified queries about a whole competition: its players and its table."""
+import re
+
 from app import db, names
 from app.card import count, the
-from app.rules import COVERAGE, stat_name, stats_note
-from app.verified.shared import ACROSS_LEAGUES, AGAINST, COMPETITIONS, STAT_KEYS, WORST, Definition, every_row, names_or_count, nothing, number, player_url, wants_else
+from app.rules import COVERAGE, stat_name, stat_unit, stats_note
+from app.verified.shared import ACROSS_LEAGUES, AGAINST, COMPETITIONS, LEAST, RATES, WORST, Definition, every_row, names_or_count, nothing, number, player_url, wants_else
 
 
 def find_top(conn, request):
+    first = COVERAGE.get(request.stat, 0)
+    if max(request._seasons) < first:
+        return {"message": stats_note([request.stat], first)}
     team, competition = request._named["team"] if request.team else None, COMPETITIONS.get(request.competition)
     title = team["name"] if team else competition or ("All five leagues" if request.competition else "All competitions")
     if competition and not team:
         # The title already names it.
         request._scope = request._scope.removesuffix(f" in {the(competition)}")
-    rows = db.top_players(conn, STAT_KEYS[request.stat], request.limit, team and team["id"], request.only())
+    rows = db.top_players(conn, request.stat, request.limit, team and team["id"], request.only())
     if not rows:
         where = f" for {title}" if team else f" in {the(title)}" if competition else ""
-        return nothing(request, db.current_season(conn), f"No {request.stat} recorded{where}")
-    best = rows[0]["total"]
+        return nothing(request, db.current_season(conn), f"No {stat_name(request.stat)} recorded{where}")
+    best = number(rows[0]["total"])
+    note = {"coverage_note": f"Some of these players' games have no {stat_name(request.stat)}, and aren't counted."} if first and any(r["counted"] < r["games"] for r in rows) else {}
     leaders = names.leaders(conn, "players", [r for r in rows if r["total"] == best])
     return {
-        "proof": [{"rank": 1 + sum(o["total"] > r["total"] for o in rows), "player": r["name"], "total": r["total"], "url": player_url(r["player_id"])} for r in rows],
-        "seasons": request._seasons,
+        "proof": [{
+            "rank": r["pos"], "player": r["name"],
+            **({"goals": r["goals"], "assists": r["assists"]} if request.stat == "goals_and_assists" else {}),
+            "total": number(r["total"]),
+            **({"games": r["games"], "games counted": r["counted"]} if first else {}),
+            "url": player_url(r["player_id"]),
+        } for r in rows],
+        "seasons": request._seasons, **note,
         "facts": {"title": title, "leaders": [r["name"] for r in leaders], "best": best},
         # A button is about the leader, who may share his name with another player.
         "names": {leaders[0]["name"]: leaders[0]["player_id"]},
@@ -30,7 +42,7 @@ def top_headline(request, found):
     shown, limit = len(found["proof"]), request.limit
     ties = f" ({shown} players, as ties at the cut-off are included)" if shown > limit else ""
     # The title already says it is over all five.
-    return f"{found['facts']['title']}, most {request.stat}{request._scope.removesuffix(f' {ACROSS_LEAGUES}')}: top {min(limit, shown)}{ties}"
+    return f"{found['facts']['title']}, most {stat_name(request.stat)}{request._scope.removesuffix(f' {ACROSS_LEAGUES}')}: top {min(limit, shown)}{ties}"
 
 
 def top_summary(request, found):
@@ -40,11 +52,11 @@ def top_summary(request, found):
 
 def top_card(request, found, question):
     title, leaders, best = (found["facts"][k] for k in ("title", "leaders", "best"))
-    named, one = request.team or request.competition in COMPETITIONS, request.stat[:-1]
+    named, unit = request.team or request.competition in COMPETITIONS, stat_unit(request.stat, best)
     return {
-        "tab": f"{title if named else 'Top'} {'scorers' if request.stat == 'goals' else 'assists'}",
-        "number": best, "unit": one if best == 1 else request.stat,
-        "say": f"{names_or_count(leaders, 'players')} {'leads' if len(leaders) == 1 else 'lead'} {f'{the(title)} ' if named else ''}with {count(best, one)}{request._scope}{'' if named or request.competition else ' in all competitions'}.",
+        "tab": f"{title if named else 'Top'} {'scorers' if request.stat == 'goals' else stat_name(request.stat)}",
+        "number": best, "unit": unit,
+        "say": f"{names_or_count(leaders, 'players')} {'leads' if len(leaders) == 1 else 'lead'} {f'{the(title)} ' if named else ''}with {best} {unit}{request._scope}{'' if named or request.competition else ' in all competitions'}.",
         "bars": [{"name": r["player"], "value": r["total"]} for r in found["proof"]],
         "chips": ["And assists?" if request.stat == "goals" else "And goals?", f"{leaders[0]} last 5 games", *([f"{title} last 5 games" if request.team else f"{title} table"] if named else [])],
     }
@@ -53,17 +65,17 @@ def top_card(request, found, question):
 TOP_PLAYERS = Definition(
     label="Top players",
     blanks=("stat", "team", "competition", "limit", "season", "venue"),
-    stats=("goals", "assists"),
+    stats=("goals", "assists", "goals_and_assists", "chances_created", "xg", "yellow_cards"),
     defaults={},
     every_season=False,
     needed=("stat",),
     without=None,
-    prompt="""the players ranked by goals or assists, in one competition or in all of them, for every team or for one team, such as "Top 5 scorers in the Premier League" or "Arsenal's top scorer".
-- stat: "goals" for scorers, "assists" for assist providers.
+    prompt="""the players ranked by goals, assists, goals and assists together, chances created, xG or yellow cards, most first, in one competition or in all of them, for every team or for one team, such as "Top 5 scorers in the Premier League", "Arsenal's top scorer" or "Who has been booked the most?". For the fewest, or a stat per game or per 90, it isn't this query.
+- stat: "goals" for scorers, "assists" for assist providers, "goals_and_assists" for goals and assists added up, "chances_created" for chances created or key passes, "xg" for xG or expected goals, "yellow_cards" for yellow cards or bookings. For any other stat the query is "none".
 - team: the team's name exactly as written in the question, if it asks about one team's players. Otherwise null.
 - limit: how many players. If the question gives no number, use 10.
 - competition, season and venue.""",
-    rules_out=lambda request, question: False,
+    rules_out=lambda request, question: bool(re.search(rf"{LEAST}|{RATES}|\bper 90\b", question, re.I)),
     find=find_top,
     headline=top_headline,
     summary=top_summary,
