@@ -565,7 +565,9 @@ def last_seasons_for(conn, players, teams):
 def played_in(conn, players, since):
     """The seasons, from this one on, and Tracked competitions in which each of these players had an Appearance, as (player, season, competition)."""
     return {(r["player_id"], r["season"], r["competition"]) for r in conn.execute(
-        "select distinct a.player_id, m.season, m.competition from appearances a join matches m on m.id = a.match_id where a.player_id = any(%s) and m.season >= %s", (players, since),
+        """select distinct a.player_id, m.season, m.competition from appearances a join matches m on m.id = a.match_id
+           where a.player_id = any(%(players)s) and a.player_id || '' = any(%(players)s) and m.season >= %(since)s""",
+        {"players": players, "since": since},
     )}
 
 
