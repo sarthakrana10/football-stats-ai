@@ -65,15 +65,21 @@ const COMMON = new Set(`a an and any are as at best better by can compare did do
   scorers season show stats table team teams than that the their them they this top versus vs was were what whats who will win with about since year champions
   underrated overrated worst good all time against between clean sheets shots minutes`.split(/\s+/))
 
+/** Each name's folded words, worked out once per list. */
+const PARTS = new WeakMap<Name[], string[][]>()
+
 /** The players and teams that the words just before the cursor could mean, and how many characters those words take up. */
 export function suggest(before: string, names: Name[]) {
+  // Up here so that it runs when the names arrive, not at the first letters typed.
+  if (!PARTS.has(names)) PARTS.set(names, names.map(([, name]) => fold(name).split(/[\s-]+/)))
+  const allParts = PARTS.get(names)!
   const words = before.split(/\s+/)
   for (let size = Math.min(3, words.length); size; size--) {
     const typed = words.slice(-size)
     const tail = typed.map((word) => fold(word).replace(/'s?$/, ''))
     if (tail.join('').replaceAll('-', '').length < 3 || tail.some((word) => !word || COMMON.has(word))) continue
-    const found = names.filter(([, name, , nicknames]) => {
-      const parts = fold(name).split(/[\s-]+/)
+    const found = names.filter(([, , , nicknames], i) => {
+      const parts = allParts[i]
       return tail.every((word) => word.split('-').every((bit) => parts.some((part) => part.startsWith(bit)))) || nicknames?.some((nickname) => nickname.startsWith(tail.join(' ')))
     })
     // A club typed by its whole nickname comes first: "roma" is AS Roma before Romano.

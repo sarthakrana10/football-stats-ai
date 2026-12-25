@@ -28,6 +28,23 @@ test('suggestions ignore accents and know short names', async ({ page }) => {
   await expect(names(page)).toHaveText(['Pascal Groß'])
 })
 
+test('another letter does not strip the accents from every name again', async ({ page }) => {
+  await page.addInitScript(() => {
+    const normalize = String.prototype.normalize
+    Object.assign(window, { folds: 0 })
+    String.prototype.normalize = function (form) { (window as unknown as { folds: number }).folds++; return normalize.call(this, form) }
+  })
+  const folds = () => page.evaluate(() => (window as unknown as { folds: number }).folds)
+  await open(page)
+  await type(page, 'col')
+  await expect(options(page)).toHaveCount(5)
+  const before = await folds()
+  await type(page, 'e')
+  await expect(box(page)).toHaveValue('cole')
+  // One for the typed word, not one for each of the 14 names.
+  expect(await folds() - before).toBeLessThan(5)
+})
+
 test('question words bring up nobody, but names that are also ordinary words do', async ({ page }) => {
   await open(page)
   await type(page, 'who scored')
