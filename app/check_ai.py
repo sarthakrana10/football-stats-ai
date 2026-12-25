@@ -53,6 +53,7 @@ CASES = [
     ("How many goals did Erling Haaland manage during his whole time at Manchester City?", req("player_season_stat", player="Erling Haaland", team="Manchester City", stat="goals", season="every")),
     ("Phil Foden's assists, all added together", req("player_season_stat", player="Phil Foden", stat="assists", season="every")),
     ("Phil Foden assists", req("player_season_stat", player="Phil Foden", stat="assists")),
+    ("Phil Foden's assists since 2023/24", req("player_season_stat", player="Phil Foden", stat="assists", season=2023)),
     ("Manchester City's record last season", req("team_season_record", team="Manchester City", season="last")),
     ("Manchester City's top scorer", req("top_players", team="Manchester City", stat="goals", limit=10)),
     ("Manchester City's last 5 Champions League games", req("team_recent_form", team="Manchester City", games=5, competition="uefa.champions")),

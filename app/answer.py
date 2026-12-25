@@ -76,7 +76,7 @@ found.competitions gives the code of each competition the question names, keyed 
 
 These blanks mean the same on every query that takes them. Each is null unless the question asks for it:
 - competition: one of {json.dumps(COMPETITIONS)} (code to name), written as the code, or "league". {LEAGUE} For those five the blank is "league", except on competition_table and rate_ranking, which need one competition: there it is null. "Domestic" and "top flight" mean "league" too. If the question names no competition and no league, as in "Compare Rice and Palmer in shots last season", it is null, which counts every competition: never write "league" as a guess. Only points on team_comparison are always "league" then.
-- season: "this" for this season, "last" for last season (also "last term" or "the previous season"), "before last" for the season before last or two seasons ago, and "every" if {EVERY}. Null if the question doesn't say, as in "Salah goals" or "Rice's goals for West Ham": never write "this" as a guess. For a season written as a year, the year it starts, such as 2023 for "2023/24" or "23/24". Never work out a year from words like "last season".
+- season: "this" for this season, "last" for last season (also "last term" or "the previous season"), "before last" for the season before last or two seasons ago, and "every" if {EVERY}. Null if the question doesn't say, as in "Salah goals" or "Rice's goals for West Ham": never write "this" as a guess. For a season written as a year, the year it starts, such as 2023 for "2023/24" or "23/24". Never work out a year from words like "last season". "Since" a season or a year, as in "Salah goals since 2022/23", is that year too, and the query is the one that fits the rest of the question: the app works out which seasons count.
 - venue: "home" or "away", for home games only or away games only.
 - against: the one team the matches were played against, such as Chelsea in "Haaland's goals against Chelsea".
 
@@ -84,7 +84,7 @@ The Verified queries are listed with the blanks each one takes. Every other blan
 
 {library.prompt()}
 
-If no Verified query fits, the question asks for something a query's blanks can't express (such as "against top 6 teams", "since January", "since 2023/24", "from 2023 to 2025", "last 3 seasons", the most anyone has in one game or one season, this season compared with last, next season, a month, a date, "in games he started", a player's stats for one club on any query but player_season_stat, or a season on a query that takes none), its stat is not one a query lists word for word (big chances, cards, tackles and fouls are not listed, and big chances are not chances), or the question names more than two players, the query is "none" with every blank null. "rephrasings" is null too: a question match records could answer, such as "Haaland's goals in games he started" or "Which team has the most points away from home?", is never an opinion, even when no Verified query fits it.
+If no Verified query fits, the question asks for something a query's blanks can't express (such as "against top 6 teams", "since January", "from 2023 to 2025", "last 3 seasons", the most anyone has in one game or one season, this season compared with last, next season, a month, a date, "in games he started", a player's stats for one club on any query but player_season_stat, or a season on a query that takes none), its stat is not one a query lists word for word (big chances, cards, tackles and fouls are not listed, and big chances are not chances), or the question names more than two players, the query is "none" with every blank null. "rephrasings" is null too: a question match records could answer, such as "Haaland's goals in games he started" or "Which team has the most points away from home?", is never an opinion, even when no Verified query fits it.
 
 These everyday words mean a stat, so a question that uses one is never an opinion: {json.dumps(rules.GLOSSARY)}. If no Verified query has that stat, the query is "none" and "rephrasings" is null.
 
@@ -180,7 +180,7 @@ def seasons_meant(conn, question, reply, named, current, covered, not_played):
     if asked:
         return asked & set(covered) or None, True
     # "Since 2019/20" is every season there is.
-    if rules.since_before_the_data(question, covered):
+    if rules.since_before_the_data(question, covered) or rules.without_since(question, covered) is not None:
         return set(covered), True
     if rules.part_of_seasons(question):
         return None, False
@@ -709,6 +709,18 @@ def fill_left_out(request, read, question):
     if venue and "venue" in blanks and not request.venue and request.query != "head_to_head":
         filled["venue"] = venue
     return request.model_copy(update=filled)
+
+
+def read_since(conn, request, question):
+    """The request for every season and the question without its "since 2022/23", if that is all the seasons there are. Else both as they are."""
+    current = db.current_season(conn)
+    rest = rules.without_since(question, range(current - 4, current + 1))
+    if request.query == "none" or rest is None:
+        return request, question
+    # "His best season since 2022/23" isn't a total, so there the AI has to have read it as every season itself.
+    if rules.asked_seasons(rest, current) is None and request.season != "every" and not library.DEFINITIONS[request.query].every_season:
+        return request, question
+    return request.model_copy(update={"season": "every"}), rest
 
 
 def left_out(request, read, question, rows):
