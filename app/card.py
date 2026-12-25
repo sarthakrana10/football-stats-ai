@@ -86,6 +86,11 @@ def add_to_line(card, text):
     card["line"] = f"{card.get('line') or ''} {text}".strip()
 
 
+def add_competitions(card):
+    """Says after the rest of the line which competitions an Answer over all of them counts."""
+    add_to_line(card, "League and Champions League games only.")
+
+
 def with_switch(chips, switch):
     """The buttons with the one for the other seasons first, in the place of the same one or else of the first."""
     return [switch, *([c for c in chips if c != switch] if switch in chips else chips[1:])] if chips else chips

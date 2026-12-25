@@ -526,7 +526,7 @@ def answer_question(body, conn, ai, state, run_sql):
     elif request.query != "none":
         given = settle(conn, request, read, question)
         if not given:
-            given = build_answer(conn, request, question)
+            given = build_answer(conn, request, question, read)
             if unused := left_out(request, read, question, given.get("proof", [])):
                 state["rejected"].append({"check": "everything used", "reason": f"Not used: {', '.join(unused)}", "query": request.query})
                 request = state["request"] = request.model_copy(update={"query": "none", "rephrasings": None})

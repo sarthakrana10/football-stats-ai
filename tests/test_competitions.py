@@ -127,7 +127,7 @@ def test_the_card_and_summary_of_recent_form_show_a_shootout_as_a_draw(ask, conn
     body = ask("City form")
     assert body["summary"] == "Latest: Draw (won 4-3 on penalties) against Barcelona (Away), 1-1, on 2026-12-20."
     card = body["card"]
-    assert (card["number"], card["unit"], card["line"]) == (0, "wins", "In 2026/27.")
+    assert (card["number"], card["unit"], card["line"]) == (0, "wins", "In 2026/27. League and Champions League games only.")
     assert card["say"] == "Manchester City have no wins, 2 draws and no losses in their last 2 matches."
     assert card["strip"][-1] == {"value": "Drew", "name": "Barcelona", "hit": False, "note": "1-1, won 4-3 on penalties"}
 
@@ -136,7 +136,7 @@ def test_fewer_matches_than_asked_for_says_so_in_the_headline_and_on_the_card(as
     body = ask("Leeds last 5")
     assert body["headline"] == "Leeds United: 0 wins, 0 draws and 1 loss in their last 1 match (only 1 in the last five seasons)"
     assert body["card"]["say"] == "Leeds United have no wins, no draws and 1 loss in their last match."
-    assert body["card"]["line"] == "Only 1 in the last five seasons."
+    assert body["card"]["line"] == "Only 1 in the last five seasons. League and Champions League games only."
 
 
 def test_lost_shootout_is_a_draw_too(ask, conn):
@@ -211,7 +211,7 @@ def test_the_card_of_a_single_meeting_decided_by_a_shootout_calls_it_a_draw(ask,
     assert body["card"] == {
         "tab": "Manchester City v Barcelona", "say": "They drew their last meeting.",
         "versus": [{"name": "Manchester City", "value": 0}, {"name": "Barcelona", "value": 0}],
-        "line": "Manchester City no wins, Barcelona no wins, 1 draw. Only 1 in the last five seasons.",
+        "line": "Manchester City no wins, Barcelona no wins, 1 draw. Only 1 in the last five seasons. League and Champions League games only.",
         "chips": ["Manchester City last 5 games", "Barcelona last 5 games"],
         "strip": [{"value": "1-1", "name": "Barcelona v Manchester City", "note": "2026", "hit": False}],
     }

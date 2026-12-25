@@ -172,20 +172,20 @@ def test_the_longest_unbeaten_run_has_its_dates(ask):
     assert [r["result"] for r in body["proof"]] == ["Draw", "Win"]
     card = body["card"]
     assert (card["number"], card["unit"], card["say"]) == (2, "games unbeaten", "PSV's longest unbeaten run this season: 2 matches.")
-    assert card["line"] == "From 1 Nov 2026 to 5 Nov 2026."
+    assert card["line"] == "From 1 Nov 2026 to 5 Nov 2026. League and Champions League games only."
     assert body["proof"][0]["url"].endswith("/gameId/85")
     assert body["season"] == "2026/27" and not {"facts", "seasons"} & set(body)
 
 
 def test_a_run_that_has_not_ended_says_so(ask):
     body = ask({**RUN, "team": "Ajax"}, "Ajax's longest unbeaten run")
-    assert body["card"]["line"] == "From 5 Nov 2026 to 20 Nov 2026, and it is still going."
+    assert body["card"]["line"] == "From 5 Nov 2026 to 20 Nov 2026, and it is still going. League and Champions League games only."
 
 
 def test_a_run_can_cross_seasons_or_stay_in_one_competition(ask):
     assert ask({**RUN, "season": "every"}, "PSV's longest unbeaten run ever")["card"]["number"] == 4
     wins = ask({**RUN, "season": "every", "stat": "wins"}, "PSV's longest winning run ever")["card"]
-    assert (wins["number"], wins["unit"], wins["line"]) == (3, "wins in a row", "From 1 Nov 2025 to 1 Nov 2026.")
+    assert (wins["number"], wins["unit"], wins["line"]) == (3, "wins in a row", "From 1 Nov 2025 to 1 Nov 2026. League and Champions League games only.")
     # In La Liga alone the league draws in between don't count.
     league = ask({**RUN, "season": "every", "competition": "esp.1"}, "PSV's longest unbeaten run ever in La Liga")
     assert league["card"]["line"] == "On 12 Nov 2026, and it is still going. It is the latest of 2 runs this long."

@@ -34,7 +34,7 @@ def gus(ask, conn):  # noqa: F811
 def test_every_season_counts_and_the_line_says_why(ask, request_, question, say):  # noqa: F811
     body = ask(request_, question)
     assert body["card"]["say"] == say and not computed(ask)
-    assert NOT_PLAYED in body["card"]["line"]
+    assert body["card"]["line"].endswith(f"{NOT_PLAYED} League and Champions League games only.")
     assert not any("this season" in chip for chip in body["card"]["chips"])
 
 

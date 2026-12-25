@@ -299,6 +299,10 @@ class Read:
         allowed = named | set(LEAGUES) if self.league and not named & set(LEAGUES) else named
         return allowed if allowed and allowed != set(COMPETITIONS) else None
 
+    def names_competitions(self):
+        """Whether it says which competitions count."""
+        return bool(self.excluded or not self.any_competition and (self.competitions or self.league))
+
     def settle(self, row):
         self.named[row["kind"]][row["name"]] = row
 

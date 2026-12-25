@@ -100,7 +100,7 @@ def test_no_season_named_means_this_one_and_says_so(ask):
 def test_every_season_is_split_by_season(ask):
     body = ask({**GOALS, "season": "every"}, "Ann Bee goals in every season")
     assert body["headline"] == "Ann Bee (PSV): 11 goals in the last five seasons (4 2024/25, 3 2025/26, 4 2026/27)"
-    assert body["card"]["line"] == "In 7 games. 4 in 2024/25, 3 in 2025/26, 4 in 2026/27."
+    assert body["card"]["line"] == "In 7 games. 4 in 2024/25, 3 in 2025/26, 4 in 2026/27. League and Champions League games only."
     assert body["season"] == "2022/23 to 2026/27"
     assert {r["season"] for r in body["proof"]} == {"2024/25", "2025/26", "2026/27"}
 
@@ -318,7 +318,7 @@ def test_a_players_total_for_one_club_leaves_out_his_others_and_names_it(ask):
     assert body["headline"] == "Ann Bee (PSV): 4 goals for Ajax in the last five seasons"
     assert body["summary"] == "Most goals in a game for Ajax: 4, against Manchester United (H) on 2024-11-01."
     assert body["card"]["say"] == "Ann Bee has 4 goals for Ajax in the last five seasons."
-    assert (body["card"]["number"], body["card"]["line"]) == (4, "In 1 game.")
+    assert (body["card"]["number"], body["card"]["line"]) == (4, "In 1 game. League and Champions League games only.")
     assert body["read_as"] == "Player season stat: Ann Bee (PSV), for Ajax, goals, all competitions, 2022/23 to 2026/27"
     assert len(body["proof"]) == 1 and not computed(ask)
     assert "11 goals in the last five seasons" in ask({**EVER_FOR_AJAX, "team": None}, "Ann Bee goals in the last five seasons")["headline"]

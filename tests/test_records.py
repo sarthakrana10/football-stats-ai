@@ -58,7 +58,7 @@ def test_the_button_gives_the_run_of_this_season(press):  # noqa: F811
 def test_a_record_the_ai_says_no_season_for_is_accepted_at_once(ask_sql, ask, question, sql, best):  # noqa: F811
     body = ask_sql(question, (None, sql))
     assert body.get("headline") == f"{best} goals", ask_sql.problems()
-    assert body["card"]["line"] == "In the last five seasons." and "Seasons: 2022/23 to 2026/27" in body["assumptions"]
+    assert body["card"]["line"] == "In the last five seasons. League and Champions League games only." and "Seasons: 2022/23 to 2026/27" in body["assumptions"]
     assert [system for system, _ in ask.ai.sent] == [answer.PICK, answer.COMPUTE]
 
 
