@@ -237,28 +237,63 @@ class Query:
                 return e, scope
 
     def number_kept(self, test, scope, rows):
-        """The number, the stat and what it is per, if a condition takes one number of a stat only. "At least 4" does if every row shows 4."""
+        """The number, the stat and what each number is of, if a condition takes one number of a stat only. "At least 4" does if every row shows 4."""
         if not isinstance(test, (exp.EQ, exp.GTE)) or not isinstance(test.expression, exp.Literal) or not test.expression.this.isdigit():
             return None
         number, (e, scope) = test.expression.this, self.source_of(test.this, scope)
         if isinstance(test, exp.GTE):
             shown = [s.alias_or_name for s in self.outer.expression.selects if (at := self.source_of(s.unalias(), self.outer))[0] == e and at[1] is scope]
-            if not shown or any(r[shown[0]] != int(number) for r in rows):
+            if not shown or any(r.get(shown[0]) != int(number) for r in rows):
                 return None
         inner, at = self.source_of(e.this, scope) if isinstance(e, exp.Sum) else (e, scope)
-        if isinstance(inner, exp.Column) and inner.name not in LABELS and isinstance(table := at.sources.get(inner.table), exp.Table):
+        if isinstance(inner, exp.Column) and inner.name not in LABELS | set(RATES) and isinstance(table := at.sources.get(inner.table), exp.Table):
             stat = inner.name
         elif isinstance(e, exp.Count) and self.rows_level(scope) == "match" and (isinstance(e.this, exp.Star) or self.labels([e.this], scope) == {"match_id"}):
             stat = "games"
         else:
             return None
         if e is inner and stat != "games":
-            if table.name == MATCHES:
-                return number, stat, "game"
-            return (number, stat, "season") if "competition" in columns_in(self.root) else None
+            return number, stat, {"match_id"} if table.name == MATCHES else {"season", "competition"}
         group = scope.expression.args.get("group")
-        by = self.labels(group.expressions, scope) if group else set()
-        return number, stat, "game" if by - PLAYER - SCOPING else "season" if "season" in by else None
+        keys = [self.expand(k, scope) for k in group.expressions] if group else []
+        by = {k.name for k in keys if isinstance(k, exp.Column)}
+        whose = PLAYER if by & PLAYER else {"team", "team_id"}
+        if by & PLAYER or not self.several_players(scope):
+            if stat != "games" and "match_id" in by:
+                return number, stat, {"match_id"}
+            whose = PLAYER
+        elif not by & whose or stat != "games" and stat not in TEAM_GOALS:
+            return None
+        if len(by) < len(keys) or not by <= whose | {"season", "competition"} or not self.takes_all(scope, whose):
+            return None
+        return number, stat, by - whose
+
+    def takes_all(self, scope, whose):
+        """Whether a total leaves out no games but by the season, the competition and whose they are."""
+        if any(not (by := self.labels([t], scope)) or not by <= whose and by not in ({"season"}, {"competition"}) for t in self.conditions(scope)):
+            return False
+        source = next(s for _, s in scope.selected_sources.values())
+        # A club's goals are added up from one row a match.
+        return not isinstance(source, Scope) or whose != PLAYER and not any(source.expression.args.get(k) for k in ("limit", "offset", "group", "having")) and self.takes_all(source, whose)
+
+    def competitions_read(self, tests):
+        """The competitions these conditions let through, or None if that can't be told."""
+        found = set(COMPETITIONS)
+        for test in tests:
+            results = {code: worked_out(test, code) for code in COMPETITIONS}
+            if test.find(exp.Select) or not set(results.values()) <= {exp.true(), exp.false()}:
+                return None
+            found -= {code for code, result in results.items() if result == exp.false()}
+        return found
+
+    def table_tests(self, scope, above=()):
+        """For each table a scope reads, the conditions on its rows in that scope and in those above and below it."""
+        for alias, (_, source) in scope.selected_sources.items():
+            tests = [*above, *(self.expand(t, scope) for t in self.tests(scope) if {c.table for c in t.find_all(exp.Column)} == {alias})]
+            if isinstance(source, Scope):
+                yield from self.table_tests(source, tests)
+            else:
+                yield tests
 
     def scope_of(self, query):
         return next(s for s in self.scopes if s.expression is query.unnest())
@@ -640,39 +675,48 @@ class Kept:
     """A number that every row of a query stands for, such as 4 for "goals = 4"."""
     number: str
     stat: str  # A column of the views, or "games" for a count of them.
-    per: str | None  # "game" or "season" if it is the number of one of them.
-    counted: bool  # Whether rows with that number are added up or counted.
+    by: set  # Empty for a total, {"match_id"} for one game's number, or what splits it: "season", "competition" or both.
+    seasons: set
+    competitions: set
 
 
-def numbers_kept(sql, rows):
+def numbers_kept(sql, rows, covered):
     """The numbers a query keeps its rows or groups to. One that may not hold for all it returns is left out."""
     try:
         query = Query(sql)
     except SqlglotError:
         return []
-    found, scope, counted, used = [], query.outer, False, columns_in(query.root)
+    found, scope, used = [], query.outer, columns_in(query.root)
+    # A player's goals are not his team's.
+    of_team = used & {"team", "team_id"} and not used & PLAYER
     while isinstance(scope, Scope):
         select, group, having = scope.expression, scope.expression.args.get("group"), scope.expression.args.get("having")
         if len(scope.selected_sources) != 1 or select.args.get("joins") or select.args.get("laterals") or group and any(v for k, v in group.args.items() if k != "expressions"):
-            break
-        tests = [(t, counted) for t in (having.this.flatten() if isinstance(having.this, exp.And) else [having.this])] if having else []
-        one_row = not group and bool(having or query.totals(scope))
+            return []
+        tests = list(having.this.flatten() if isinstance(having.this, exp.And) else [having.this]) if having else []
         # A total of nothing is still a row, so a count or sum has to show that it found something.
-        some = not one_row or scope is query.outer and any(
+        some = group or not having and not query.totals(scope) or scope is query.outer and any(
             isinstance(e.unalias(), exp.AggFunc) and isinstance(v := rows[0].get(e.alias_or_name), (int, float)) and v for e in select.selects)
-        if some:
-            tests += [(t, counted or bool(group) or one_row) for t in query.conditions(scope)]
-        for test, above in tests:
-            if kept := query.number_kept(test.unnest(), scope, rows):
-                number, stat, per = kept
-                # A player's goals are not his team's, and a season's row is for one competition.
-                of_team = used & {"team", "team_id"} and not used & PLAYER
-                if not (used & PLAYER if stat in TEAM_GOALS else of_team and stat != "games"):
-                    found.append(Kept(number, stat, per, above))
+        found += [kept for t in tests + (query.conditions(scope) if some else []) if (kept := query.number_kept(t.unnest(), scope, rows))]
         if not some:
             break
-        scope, counted = next(s for _, s in scope.selected_sources.values()), counted or bool(group) or one_row
-    return found
+        scope = next(s for _, s in scope.selected_sources.values())
+    tests = [t for tests in query.table_tests(query.outer) for t in tests]
+    competitions, seasons = query.competitions_read([t for t in tests if columns_in(t) == {"competition"}]), seasons_read(sql, covered)
+    if not competitions or not seasons:
+        return []
+    return [Kept(number, stat, by, seasons, competitions) for number, stat, by in found if not (used & PLAYER if stat in TEAM_GOALS else of_team and stat != "games")]
+
+
+def keeps_player_to(sql, competitions):
+    """Whether a query reads only games in these competitions for the players it names. False if that can't be told."""
+    try:
+        query = Query(sql)
+    except SqlglotError:
+        return False
+    his = [tests for scope in query.scopes if scope is query.outer or not any(scope is s for q in query.scopes for _, s in q.selected_sources.values())
+           for tests in query.table_tests(scope) if any(columns_in(t) and columns_in(t) <= PLAYER and t.find(exp.Literal) for t in tests)]
+    return bool(his) and all((query.competitions_read([t for t in tests if columns_in(t) == {"competition"}]) or set(COMPETITIONS)) <= competitions for tests in his)
 
 
 def counts_both_kinds(sql):

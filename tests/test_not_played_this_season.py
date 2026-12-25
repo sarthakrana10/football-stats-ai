@@ -229,15 +229,15 @@ def test_a_computed_answer_counts_every_season_of_the_competition(ask_sql):  # n
 
 
 @pytest.mark.usefixtures("cup")
-def test_a_computed_question_about_the_competition_this_season_offers_all_five(ask_sql, ask):  # noqa: F811
+def test_a_computed_question_about_the_competition_this_season_offers_all_five(ask_sql):  # noqa: F811
     body = ask_sql(f"{CUP_QUESTION} this season", (None, CUP_SQL.format(" and season = 2026")))
-    assert (body["message"], body["card"]["chips"]) == (IN_UCL, [ALL_FIVE]) and not computed(ask)
+    assert (body["message"], body["card"]["chips"]) == (IN_UCL, [ALL_FIVE])
 
 
 @pytest.mark.parametrize("when", ["", " this season"])
-def test_a_computed_question_about_one_who_never_played_there_gets_no_button(ask_sql, ask, when):  # noqa: F811
+def test_a_computed_question_about_one_who_never_played_there_gets_no_button(ask_sql, when):  # noqa: F811
     body = ask_sql(f"Cy Dee Champions League goals in games he started{when}", (None, CUP_SQL.format("")))
-    assert (body["message"], body["card"]["chips"]) == ("Cy Dee hasn't played in the Champions League in the last five seasons.", []) and not computed(ask)
+    assert (body["message"], body["card"]["chips"]) == ("Cy Dee hasn't played in the Champions League in the last five seasons.", [])
 
 
 @pytest.mark.usefixtures("cup")
@@ -252,3 +252,26 @@ def test_a_competition_left_out_is_not_the_one_asked_about(ask_sql):  # noqa: F8
     sql = "select sum(goals) as goals from player_matches_ai where player = 'Cy Dee' and competition <> 'uefa.champions' and season = 2026"
     body = ask_sql("Cy Dee goals in games he started outside the Champions League", (None, f"{sql} and started"))
     assert body["card"]["say"] == "1 goals." and "played" not in body["card"]["line"]
+
+
+HERS = "select sum(goals) as goals from player_matches_ai where player = 'Ann Bee' and season = 2026"
+
+
+@pytest.mark.parametrize("question, sql", [
+    ("Ann Bee goals against Champions League clubs this season", f"{HERS} and opponent in (select team from player_matches_ai where competition = 'uefa.champions')"),
+    ("Has Ann Bee scored more goals than the top Champions League scorer this season?",
+     f"with hers as ({HERS}), top as (select max(goals) as most from player_seasons_ai where competition = 'uefa.champions' and season = 2026) select hers.goals, top.most from hers, top"),
+])
+def test_a_competition_that_is_not_about_the_players_own_games(ask_sql, conn, question, sql):  # noqa: F811
+    play(conn, 45, 2026, 24, UTD, AJAX, (1, 0), [("x2", "Cy Dee", UTD, 1, 0)], UCL)
+    body = ask_sql(question, (None, sql), headline="Ann Bee has {1.goals}")
+    assert body.get("headline") and "played" not in str(body["card"]), body
+
+
+@pytest.mark.usefixtures("cup")
+@pytest.mark.parametrize("sql", [
+    "with t as (select * from player_matches_ai where competition = 'uefa.champions') select sum(goals) as goals from t where player = 'Cy Dee' and started",
+    "with t as (select * from player_matches_ai where player = 'Cy Dee') select sum(goals) as goals from t where competition in ('uefa.champions') and started",
+])
+def test_the_competition_may_be_kept_to_in_another_part_of_the_query(ask_sql, sql):  # noqa: F811
+    assert ask_sql(CUP_QUESTION, (None, sql))["card"]["line"] == f"In the last five seasons. {IN_UCL}"
