@@ -47,6 +47,7 @@ def test_both_routes_are_sent_the_competitions_as_typed(ask, lookalikes):  # noq
     assert told(ask, answer.PICK) == told(ask, answer.COMPUTE) == {"prem": "eng.1", "seria a": "ita.1"}
 
 
+@pytest.mark.usefixtures("read_by_ai")
 @pytest.mark.parametrize("typed, name", [("Josh Prem", "Josh Prem"), ("liga lions", "Liga Lions")])
 def test_a_full_name_that_holds_a_short_form_is_still_a_name(ask, lookalikes, typed, name):  # noqa: F811
     ask(f"{typed} goals this season", NONE)
@@ -54,6 +55,7 @@ def test_a_full_name_that_holds_a_short_form_is_still_a_name(ask, lookalikes, ty
     assert [*found["players"], *found["teams"]] == [name] and not found["competitions"]
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_a_picked_player_wins_over_a_short_form(ask, conn):  # noqa: F811
     play(conn, 63, 2026, 28, ("n26", "Northtown"), ("n25", "Oldtown"), [("r29", "Prem", "n26")])
     ask("Prem goals", NONE, chosen={"Prem": "r29"})
@@ -86,6 +88,7 @@ def test_a_competition_with_its_own_country_or_a_number_beside_it_is_tracked(ask
     assert list(told(ask, answer.PICK).values()) == [code]
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_a_player_named_like_a_country_is_still_found_beside_a_competition(ask, conn):  # noqa: F811
     play(conn, 64, 2026, 28, ("n27", "Westtown"), ("n25", "Oldtown"), [("r30", "Stephen Ireland", "n27")])
     ask("Stephen Ireland Premier League goals", NONE)

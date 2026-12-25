@@ -77,6 +77,7 @@ def test_all_five_seasons_of_two_teams_are_not_their_last_five_meetings(press, a
 
 # The seasons on the Card
 
+@pytest.mark.usefixtures("read_by_ai")
 @pytest.mark.parametrize("question, seasons, sql, headline, line", [
     ("Ann Bee goals altogether", "every", HERS.format(""), "Ann Bee has {1.goals} goals", "In the last five seasons."),
     ("Ann Bee goals", None, HERS.format(" and season = 2026"), "Ann Bee has {1.goals} goals", "In 2026/27."),

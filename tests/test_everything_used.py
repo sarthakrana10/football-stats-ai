@@ -37,6 +37,7 @@ def test_code_fills_a_competition_the_league_and_home_or_away(ask, cup, request_
     assert not computed(ask)
 
 
+@pytest.mark.usefixtures("read_by_ai")
 @pytest.mark.parametrize("request_, question", [
     (GOALS, "Ann Bee goals for Ajax"), (GOALS, "Ann Bee goals against Ajax this season"), ({**GOALS, "team": "Ajax"}, "Ann Bee goals for Ajax against PSV"),
     ({**GOALS, "team": "Ajax"}, "Ann Bee goals against Ajax"), (GOALS, "Who has Ann Bee scored against most?"), (GOALS, "Ann Bee goals and those of Cy Dee"),
@@ -56,6 +57,7 @@ def test_anything_else_left_out_of_a_verified_query_gets_a_computed_answer(ask, 
 
 # Computed Answers: the one retry is told what was left out
 
+@pytest.mark.usefixtures("read_by_ai")
 @pytest.mark.parametrize("question, dropped, right, told", [
     ("Ann Bee goals against Ajax this season", THIS, " and opponent = 'Ajax'" + THIS, "Ajax"),
     ("Ann Bee goals for PSV this season", THIS, " and team = 'PSV'" + THIS, "PSV"),

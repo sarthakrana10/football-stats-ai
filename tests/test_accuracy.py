@@ -100,6 +100,7 @@ def saved():
         return conn.execute("select * from test_runs").fetchall()
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_a_full_run_asks_everything_three_times_and_saves_one_row(ai, capsys):
     assert accuracy.main(["--spend", "1"]) == 0
     assert len(ai.sent) == 3 * (1 + 2)
@@ -113,6 +114,7 @@ def test_a_full_run_asks_everything_three_times_and_saves_one_row(ai, capsys):
     assert GONE["question"] in capsys.readouterr().out
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_a_different_number_is_wrong_and_misses_the_bar(ai, capsys):
     ai.sql = WRONG_SQL
     ai.picks[SEASON] = {**GOOD_PICK, "stat": "assists"}
@@ -144,11 +146,13 @@ def test_it_refuses_to_run_in_ci(ai, monkeypatch):
     assert ai.sent == [] and saved() == []
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_a_sample_asks_fewer_questions_once_and_is_not_saved(ai):
     assert accuracy.main(["--spend", "1", "--sample", "1"]) == 0
     assert len(ai.sent) == 1 and saved() == []
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_the_cap_stops_the_run_before_it_is_passed_and_nothing_is_saved(ai, capsys):
     assert accuracy.main(["--spend", "0.005"]) == 1
     assert 0 < len(ai.sent) < 9
@@ -157,6 +161,7 @@ def test_the_cap_stops_the_run_before_it_is_passed_and_nothing_is_saved(ai, caps
     assert "not saved" in capsys.readouterr().out
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_the_setup_is_chosen_on_the_command_line(ai):
     args = ["--spend", "1", "--model", "other-model", "--effort", "high"]
     with pytest.raises(SystemExit):
@@ -399,6 +404,7 @@ def test_a_table_and_a_rate_ranking_are_not_cut_to_length(request_, proof):
     assert accuracy.is_correct({**want, "proof": proof}, given)
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_an_answer_that_followed_a_first_choice_is_marked(ai, capsys, monkeypatch):
     by_surname = [{**case, "question": case["question"].replace("Erling ", "")} for case in (SEASON_CASE, AWAY_CASE)]
     monkeypatch.setattr(accuracy, "questions", lambda season: by_surname)

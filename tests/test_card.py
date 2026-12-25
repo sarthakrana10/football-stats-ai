@@ -207,6 +207,7 @@ def test_a_computed_answer_gets_a_big_number_only_when_it_has_one(ask):
     assert (card["number"], card["unit"], card["say"]) == (3, "goals", "Ann Bee has 3 goals against Ajax.")
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_a_computed_answer_about_two_numbers_has_no_big_number(ask):
     computed = {**q("none"), "computed": [{"sql": "select player, goals, assists from player_seasons_ai where season = 2026", "headline": "Ann Bee has {1.goals} goals and {1.assists} assists"}]}
     card = ask(computed, "Ann Bee goals and assists this season", run_sql=lambda sql, timeout_ms: [{"player": "Ann Bee", "goals": 3, "assists": 2}])["card"]
@@ -269,6 +270,7 @@ def test_a_name_picked_while_typing_is_not_asked_about_again(ask, rios):
     assert body["headline"].startswith("Rio (PSV): 1 goal")
 
 
+@pytest.mark.usefixtures("read_by_ai")
 def test_a_picked_player_is_kept_when_the_ai_shortens_the_name(ask, rios):
     body = ask(rio(), "Rio Ray goals", chosen={"Rio Ray": "x4"})
     assert body["headline"].startswith("Rio Ray (Ajax): 1 goal")

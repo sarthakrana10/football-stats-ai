@@ -37,6 +37,7 @@ def test_a_verified_card_leaves_it_out_for_a_named_competition_or_the_league(ask
     assert LINE not in body["card"].get("line", "") and not computed(ask)
 
 
+@pytest.mark.usefixtures("read_by_ai")
 @pytest.mark.parametrize("question, sql, said", [
     ("Ann Bee goals", HERS.format(" and season = 2026"), True),
     ("Ann Bee goals this season in all competitions", HERS.format(" and season = 2026"), True),
