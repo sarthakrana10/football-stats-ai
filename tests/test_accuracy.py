@@ -192,6 +192,20 @@ def test_a_provider_that_keeps_failing_stops_the_run_unsaved(ai, failures):
     assert saved() == []
 
 
+@pytest.mark.parametrize("pick, sql, verdict", [
+    (req("not_in_data"), GOOD_SQL, None), (req("none"), {"sql": "", "headline": ""}, None),
+    (GOOD_PICK, GOOD_SQL, "WRONG"), (req("none"), {"sql": "select nothing", "headline": "x"}, "NEITHER"),
+])
+def test_a_declined_case_is_right_only_if_it_is_refused(ai, monkeypatch, capsys, pick, sql, verdict):
+    question = "How many Norway goals has Erling Haaland got?"
+    monkeypatch.setattr(accuracy, "questions", lambda season: [{"answer_type": "declined", "question": question, "names": {}, "reference": None}])
+    ai.picks[question], ai.sql = pick, sql
+    accuracy.main(["--spend", "1", "--sample", "1"])
+    out = capsys.readouterr().out
+    assert f"declined: {0 if verdict else 100}.0% correct" in out
+    assert verdict is None or f"{verdict} (declined): {question}" in out and "'a refusal'" in out
+
+
 def test_a_verified_case_can_have_sql_as_its_expected_answer(ai, monkeypatch):
     monkeypatch.setattr(accuracy, "questions", lambda season: [{**AWAY_CASE, "answer_type": "verified"}, {**SEASON_CASE, "answer_type": "computed"}])
     ai.picks[AWAY] = {**GOOD_PICK, "venue": "away"}
@@ -247,10 +261,10 @@ def test_every_reference_runs_on_the_local_schema(schema):
     assert sum(found) > 20
 
 
-def test_the_set_has_299_verified_and_66_computed_questions():
+def test_the_set_has_299_verified_68_computed_and_5_declined_questions():
     cases = list(questions(2026))
     assert len({c["question"] for c in cases}) == len(cases)
-    assert Counter(c["answer_type"] for c in cases) == {"verified": 299, "computed": 66}
+    assert Counter(c["answer_type"] for c in cases) == {"verified": 299, "computed": 68, "declined": 5}
 
 
 def computed(proof, headline="Done"):

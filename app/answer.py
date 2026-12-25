@@ -30,7 +30,7 @@ NAMES = ("player", "team", "opponent", "against")
 class Request(BaseModel):
     # The AI must fill in every blank, even with null, or it could leave out a condition without noticing.
     model_config = ConfigDict(extra="forbid", json_schema_extra=lambda schema: schema.update(required=[k for k in schema["properties"] if k != "rephrasings"]))
-    query: Literal[(*library.DEFINITIONS, "none")]
+    query: Literal[(*library.DEFINITIONS, "none", "not_in_data")]
     player: str | None
     team: str | None
     opponent: str | None
@@ -67,6 +67,8 @@ If the latest question only makes sense after the earlier ones, write it out in 
 Keep season words as they were asked, such as "last season". If the latest question already makes sense on its own, return it unchanged.
 Never answer it, and never add a condition nobody asked for."""
 
+MISSING = """a competition not listed above (such as the World Cup or a domestic cup), a national team's games (such as a player's goals for England; the country of a club or a competition is not a national team) or a fact with no column and no way to work it out from the columns (such as goal minutes, penalty goals or misses, players' positions, ages, managers, possession or saves)"""
+
 PICK = f"""You pick the Verified query that answers a football stats question and fill its blanks, as a JSON request.
 
 The message is a JSON object with "question" and "found". "found" lists the players and teams the question names, each with the records that match it. found.players and found.teams are keyed by the name as written in the question. A player blank, and the opponent blank of {library.with_opponent(player=True)}, takes one of the found.players keys. A team or against blank, and the opponent blank of {library.with_opponent(player=False)}, takes one of the found.teams keys. Never copy one of the matching records into a blank. Never put a player in a team blank or a team in a player blank.
@@ -87,7 +89,9 @@ If no Verified query fits, the question asks for something a query's blanks can'
 
 These everyday words mean a stat, so a question that uses one is never an opinion: {json.dumps(rules.GLOSSARY)}. If no Verified query has that stat, the query is "none" and "rephrasings" is null.
 
-Only if the question asks for an opinion or a prediction, such as "Who is the most underrated player?", "Who is the most important player at Arsenal?" or "Who will win the league?", the query is "none" and "rephrasings" lists exactly two questions that ask for a number one of the Verified queries can measure, such as "Top 10 players by assists in the Premier League". For every other question "rephrasings" is null."""
+Only if the question asks for an opinion or a prediction, such as "Who is the most underrated player?", "Who is the most important player at Arsenal?" or "Who will win the league?", the query is "none" and "rephrasings" lists exactly two questions that ask for a number one of the Verified queries can measure, such as "Top 10 players by assists in the Premier League". For every other question "rephrasings" is null.
+
+Only if you are sure that the data can't answer the question at all, because it needs {MISSING}, the query is "not_in_data" with every blank null, also when a Verified query has the stat: a player's club goals never answer a question about his goals for a national team. The columns, for each player in each match, are his team, the opponent, competition, season, date, home or away, both teams' goals, whether he started, {", ".join(db.MATCH_STATS)}. head_to_head also has who won a penalty shootout and its score, so a match two teams decided on penalties is not missing. What can be worked out from those is not missing, such as minutes per goal, a team's results or its place in the table, and nor is a stat no Verified query has or an unusual question: those are "none" if no Verified query fits. If you aren't sure, the query is "none" too."""
 
 RULES = f"""You may read only these two views:
 player_matches_ai: one row per player per match. Columns: player_id, player, team_id, team, match_id, competition, season, match_date, at_home, opponent, goals_for, goals_against, started, {", ".join(db.MATCH_STATS)}.
@@ -127,7 +131,7 @@ Keep ties: use fetch first n rows with ties, never limit, and order by the ranke
 
 If the message has a "problem", your query in "previous_sql" failed a check. Write a new query that fixes the problem.
 
-Only if the views cannot answer the question at all, because it needs a competition not listed above (such as the World Cup or a domestic cup) or a fact with no column and no way to work it out from the columns (such as goal minutes, penalties, positions, ages, managers, possession or saves), return "sql" and "headline" as empty strings. Never answer with a different stat or competition instead. Team results, points, streaks and records can be worked out from goals_for and goals_against, one row per match_id and team."""
+Only if the views cannot answer the question at all, because it needs {MISSING}, return "sql" and "headline" as empty strings. Never answer with a different stat or competition instead. Team results, points, streaks and records can be worked out from goals_for and goals_against, one row per match_id and team."""
 
 FIX = """You write the one-sentence headline that answers a football stats question from the rows a query returned, as JSON: "headline".
 
@@ -247,8 +251,8 @@ def has_left(conn, named, current, sql):
     return any(last and (team not in there_now or sql_checks.counts_games_for(sql, {player, players[player]}, {team, teams[team]})) for (player, team), last in gone.items())
 
 
-def computed_answer(conn, question, client, run_sql, probe, read, rejected):
-    """Answers with a query the AI writes. "rejected" gets each query a check turned down, with the check and its reason."""
+def computed_answer(conn, question, client, run_sql, probe, read, rejected, refused):
+    """Answers with a query the AI writes, unless the first call "refused" the question as not in the data. "rejected" gets each query a check turned down, with the check and its reason."""
     current = db.current_season(conn)
     context = {"current_season": current, **as_found(conn, read)}
     context["found"] = {k: v for k, v in context["found"].items() if v}
@@ -265,6 +269,8 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
     not_played, not_played_text, _ = anywhere
     if nobody(not_played) and rules.asked_seasons(question, current) == {current}:
         return not_played_reply(not_played_text, [ALL_FIVE])
+    if refused:
+        return {"message": OUTSIDE_DATA}
     sent = {"question": question, **context}
     covered = range(current - 4, current + 1)
     word = rules.everyday_word(question)

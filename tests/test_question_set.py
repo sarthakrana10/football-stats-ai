@@ -69,7 +69,7 @@ EXPECTED = {
     "Manchester City's longest unbeaten run this season": "Manchester City's longest unbeaten run this season: 4 matches, from 21 Nov 2026 to 5 Dec 2026",
     "Compare Manchester City and Arsenal this season": "Manchester City: 1 win, 4 draws and 1 loss, 10 goals for and 9 against, 1 clean sheet; Arsenal: 0 wins, 1 draw and 0 losses, 2 goals for and 2 against, 0 clean sheets this season",
     "Who has got more league points this season, Manchester City or Arsenal?": "Manchester City: 7 points; Arsenal: 1 point this season in the league, before any points deductions",
-    "Who has taken more points from matches they were losing at half-time, Manchester City or Arsenal?": answer.COULDNT_VERIFY,
+    "Who has taken more points from matches they were losing at half-time, Manchester City or Arsenal?": answer.OUTSIDE_DATA,
     "How many points have Manchester City picked up this season?": "Manchester City: 7 points this season in the league, before any points deductions",
     "Which club has won the most points at home this season?": "Most points at home this season across the five leagues: Manchester City with 5, before any points deductions",
     "Which Premier League team has the most points?": "Premier League table",
@@ -91,6 +91,18 @@ EXPECTED = {
     "Compare Erling Haaland and Phil Foden by xG": "Erling Haaland (Manchester City): 4.39 xG from 4 of 6 games; Phil Foden (Manchester City): xG n/a this season",
     "How many yellow cards has Phil Foden picked up?": "Phil Foden (Manchester City): 0 yellow cards this season",
     "Who will win the league?": answer.COULDNT_VERIFY,
+    "Fastest goal in the Premier League": answer.OUTSIDE_DATA,
+    "How many England goals has Phil Foden got?": answer.OUTSIDE_DATA,
+    "How many goals has Erling Haaland scored for Norway?": answer.OUTSIDE_DATA,
+    "Who is the oldest player to score in the Premier League this season?": answer.OUTSIDE_DATA,
+    "Which manager has won the most games with Arsenal?": answer.OUTSIDE_DATA,
+    "How many minutes per goal does Erling Haaland need this season?": answer.COULDNT_VERIFY,
+    "How many goals has Erling Haaland scored in the English league this season?": "Erling Haaland (Manchester City): 4 goals this season in the Premier League",
+    "Which player has won the most tackles in the Premier League this season?": answer.COULDNT_VERIFY,
+    "What position are Arsenal in the Premier League?": "Premier League table",
+    "How many games have Arsenal won when Bukayo Saka didn't start?": answer.COULDNT_VERIFY,
+    "Who won the last Manchester City v Arsenal match on penalties?": "Manchester City 0 wins, Arsenal 0 wins and 1 draw in their last meeting",
+    "Erling Haaland's xG in 2023/24": "Erling Haaland has no appearances in 2023/24.",
 }
 
 
@@ -131,7 +143,7 @@ def test_question_is_answered_from_the_data(ask, question, expected):
     body = ask(question)
     shown = body.get("headline") or body["message"]
     assert shown == EXPECTED[question]
-    if expected["query"] != "none" and ("message" not in body or "candidates" in body):
+    if expected["query"] not in ("none", "not_in_data") and ("message" not in body or "candidates" in body):
         assert body["request"] == expected
     if "headline" in body:
         assert body["answer_type"] == "verified" and body["read_as"]
@@ -187,9 +199,9 @@ def test_a_default_is_not_a_missing_detail(ask, question, request_, assumption):
 
 
 def test_there_are_a_few_dozen_questions_covering_every_type():
-    assert 30 <= len(CASES) <= 80
+    assert 30 <= len(CASES) <= 90
     assert {e["query"] for _, e in CASES} == {
-        *library.DEFINITIONS, "none",
+        *library.DEFINITIONS, "none", "not_in_data",
     }
 
 

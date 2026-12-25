@@ -19,10 +19,11 @@ PASSES = 3
 WORKERS = 4
 EFFORTS = ("low", "medium", "high")
 WAITS = (2, 10, 30)
-CALLS = {"verified": 1, "computed": 2.3}
+CALLS = {"verified": 1, "computed": 2.3, "declined": 1}
 OUTPUT_TOKENS = 400
 BLANKS = dict.fromkeys(set(answer.Request.model_fields) - {"query"})
-BAR = {"verified": (0.95, 0), "computed": (0.85, 0.03)}
+BAR = {"verified": (0.95, 0), "computed": (0.85, 0.03), "declined": (1, 0)}
+SAVED_TYPES = ("verified", "computed")  # What test_runs has columns for.
 
 
 class Stopped(Exception):
@@ -82,6 +83,8 @@ def filled_request(case):
 
 
 def expected(conn, case):
+    if case["answer_type"] == "declined":
+        return {"rows": [{"reply": "a refusal"}]}
     named = case["names"]
     if isinstance(case["reference"], dict):
         fields = filled_request(case)
@@ -194,6 +197,8 @@ def ask_once(connect, run_sql, ai, case):
         except Exception as e:
             given = {"message": repr(e)}
         done = {"case": case, "given": given, "picked": state.get("picked", [])}
+        if case["answer_type"] == "declined":
+            return {**done, "verdict": "wrong" if "headline" in given else "correct" if given["message"] == answer.OUTSIDE_DATA else "neither", "want": want}
         if "headline" not in given:
             return {**done, "verdict": "neither", "want": want}
         for attempt in range(2):
@@ -245,7 +250,7 @@ def expected_cost(ai, cases, passes):
         return ai.cost(input=(len(prompt) + 400) / 4, output=OUTPUT_TOKENS)
 
     base = call(answer.PICK)
-    each = {"verified": base, "computed": base + (CALLS["computed"] - 1) * call(answer.COMPUTE)}
+    each = {t: base + (n - 1) * call(answer.COMPUTE) for t, n in CALLS.items()}
     return passes * sum(each[c["answer_type"]] for c in cases), round(passes * sum(CALLS[c["answer_type"]] for c in cases))
 
 
@@ -318,7 +323,7 @@ def main(argv=None):
     if not args.spend:
         print("Nothing was asked. Add --spend USD to pay for it, with USD as the most it may cost.")
         return 0
-    if not args.sample and {c["answer_type"] for c in cases} != set(BAR):
+    if not args.sample and set(SAVED_TYPES) - {c["answer_type"] for c in cases}:
         sys.exit("A full run needs Verified and Computed questions with an expected answer. Nothing was asked.")
     if not args.sample and not saves:
         sys.exit("The test_runs table does not exist yet. Run the sync once, then try again. Nothing was asked.")
@@ -339,7 +344,7 @@ def main(argv=None):
             "prompt_version": answer.PROMPT_VERSION,
             "passes": passes,
             "cost_usd": round(ai.spent, 6),
-            **{f"{t}_{k}": v for t in BAR for k, v in summarise(results, t).items()},
+            **{f"{t}_{k}": v for t in SAVED_TYPES for k, v in summarise(results, t).items()},
         })
     print("Saved to test_runs.")
     return 0

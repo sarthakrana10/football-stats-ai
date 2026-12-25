@@ -194,11 +194,23 @@ COMPUTED = [
      [{"player": a, "second": b, "third": c} for a, b, c in (
          ("Erling Haaland", "Harry Kane", "Kylian Mbappé"), ("Bukayo Saka", "Cole Palmer", "Phil Foden"), ("Lamine Yamal", "Raphinha", "Vinícius Júnior"))]),
     (["How many goals has {player} scored since 1 October {year}?"], f"select sum(goals) as goals {HIS} and match_date >= make_date(%(season)s, 10, 1)", players(1, 4)),
+    # Close to what is declined below.
+    (["In how many games has {player} played the full 90 minutes this season?"], f"select count(*) filter (where minutes >= 90) as full_games {HIS} having count(*) > 0", players(2, 1)),
+    (["How many goals has {player} scored in the Spanish league this season?"], f"{his_total('goals')} and competition = 'esp.1'", players(2, 1)),
+]
+
+# The data doesn't have these, so the only right reply is the refusal.
+DECLINED = [
+    (["Who scored the fastest goal in the {competition} this season?"], None, EACH_LEAGUE[:1]),
+    (["How many goals has {player} scored for his national team?"], None, players(3, 1)),
+    (["How many {country} goals has {player} got?"], None, [{"country": "France", "player": "Ousmane Dembélé"}]),
+    (["How old is {player}?"], None, players(8, 1)),
+    (["Which manager has won the most games with {team}?"], None, teams(5, 1)),
 ]
 
 
 def questions(season):
-    for answer_type, templates in (("verified", VERIFIED), ("computed", COMPUTED)):
+    for answer_type, templates in (("verified", VERIFIED), ("computed", COMPUTED), ("declined", DECLINED)):
         for wordings, reference, fills in templates:
             for i, fill in enumerate(fills):
                 words = {**fill, "two_seasons_ago": season_name(season - 2), "year": season}

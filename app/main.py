@@ -532,6 +532,8 @@ def answer_question(body, conn, ai, state, run_sql):
     blanks = plain.read_plain(question, read, db.current_season(conn)) if question == body.question else None
     state["read_by"] = "code" if blanks else "ai"
     request = state["request"] = AnswerRequest(**{**dict.fromkeys(AnswerRequest.model_fields), **blanks}) if blanks else interpret(conn, question, ai, read)
+    if refused := request.query == "not_in_data":
+        request = state["request"] = request.model_copy(update={"query": "none"})
     state["step"] = "answer"
     if missing := not_held(conn, question, [request.season] if isinstance(request.season, int) else (), bare=request.query != "none"):
         return missing
@@ -550,7 +552,7 @@ def answer_question(body, conn, ai, state, run_sql):
                 request = state["request"] = request.model_copy(update={"query": "none", "rephrasings": None})
     if request.query == "none" and len(request.rephrasings or []) < 2:
         state["step"] = "compute"
-        answer = computed_answer(conn, question, ai, lambda sql: state["sql"].append(sql) or timed(sql), timed, read, state["rejected"])
+        answer = computed_answer(conn, question, ai, lambda sql: state["sql"].append(sql) or timed(sql), timed, read, state["rejected"], refused)
         if (missing := [n for n, i in {**body.known, **body.chosen}.items() if i is None and n in read.unknown]) and answer.get("message") == OUTSIDE_DATA:
             answer = {"message": nobody(missing[0])}
         elif state["sql"]:

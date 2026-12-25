@@ -97,7 +97,7 @@ Whether an answered question was Correct or wrong, judged after the fact by a Te
 _Avoid_: Grade, score, rating
 
 **Test run**:
-The owner's paid check of one setup (model and effort): the whole test set asked three times and given Verdicts, set against the bar for Verified and Computed Answers.
+The owner's paid check of one setup (model and effort): the whole test set asked three times and given Verdicts, set against the bar for Verified and Computed Answers, and for questions that must be declined.
 _Avoid_: Benchmark, eval
 
 ### Data
