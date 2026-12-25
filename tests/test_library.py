@@ -41,7 +41,7 @@ def test_what_is_missing_is_named():
     ("team_streak", {"needed": ("team", "player")}, ["blank for needed player"]),
     ("team_streak", {"defaults": {"limit": 5}}, ["blank for default limit"]),
     ("team_recent_form", {"defaults": {"venue": "home"}}, ["use for default venue"]),
-    ("team_streak", {"blanks": (), "needed": ()}, ["blanks"]),
+    ("team_streak", {"blanks": (), "defaults": {}, "needed": ()}, ["blanks"]),
     ("team_streak", {"stats": ()}, ["stats"]),
     ("team_streak", {"prompt": library.DEFINITIONS["team_streak"].prompt + " More."}, ["its paragraph in PICK"]),
 ])

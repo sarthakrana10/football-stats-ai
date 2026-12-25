@@ -1,6 +1,7 @@
 import json
 import os
 import uuid
+from contextlib import contextmanager
 
 import psycopg
 import pytest
@@ -23,8 +24,9 @@ BY_HAND = ("select rank() over (order by sum(goals) / nullif(sum(shots), 0) desc
 QUALIFIED_IN = f"player_id in (select player_id from player_seasons_ai where qualified_shots and {LEAGUE})"
 
 
-@pytest.fixture(scope="module")
-def schema():
+@contextmanager
+def ai_schema(add):
+    """A schema of its own, with the players "add" puts in it, that the AI's database role can read."""
     if not os.environ.get("DATABASE_URL"):
         pytest.skip("DATABASE_URL is not set")
     if conninfo_to_dict(os.environ["DATABASE_URL"]).get("host") not in ("localhost", "127.0.0.1"):
@@ -34,7 +36,7 @@ def schema():
         conn.execute(f"create schema {name}")
         conn.execute(f"set search_path to {name}")
         db.create_tables(conn)
-        add_players(conn)
+        add(conn)
         db.refresh_ai_views(conn)
         conn.commit()
         ai_db.create_role(conn, "test")
@@ -44,6 +46,12 @@ def schema():
     with db.connect() as conn:
         conn.execute(f"drop schema {name} cascade")
         conn.commit()
+
+
+@pytest.fixture(scope="module")
+def schema():
+    with ai_schema(add_players) as name:
+        yield name
 
 
 def add_players(conn):
@@ -249,7 +257,7 @@ def test_unusual_sql_is_not_rejected(ask, sql):
 def test_a_limit_that_drops_no_tie_passes(ask):
     accepted(ask, "Most goals", f"select player, goals from player_seasons_ai where {LEAGUE} order by goals desc limit 1")
     accepted(ask, "Star's last 5 games", f"select match_date, goals from player_matches_ai where {LEAGUE} and player = 'Star' order by match_date desc limit 5")
-    accepted(ask, "Star's best match for each player", f"select player, goals from (select player, goals, row_number() over (partition by player_id order by goals desc) as n from player_matches_ai where {LEAGUE}) r where n = 1 order by goals desc")
+    accepted(ask, "Star's best match for each player this season", f"select player, goals from (select player, goals, row_number() over (partition by player_id order by goals desc) as n from player_matches_ai where {LEAGUE}) r where n = 1 order by goals desc")
 
 
 def test_duplicate_player_rows_are_caught(ask):
@@ -634,8 +642,8 @@ def test_two_of_three_tied_players_are_not_enough(ask):
     headline_rejected(ask, "Most goals", sql, headline="{1.player} and {2.player} lead")
     accepted(ask, "Most goals", sql, headline="{1.player}, {2.player} and {3.player} lead")
     many = TOTALS.replace(" order", " and goals = 1 order")
-    headline_rejected(ask, "Most goals", many, headline="{1.player} leads")
-    accepted(ask, "Most goals", many, headline="{1.player} is one of many tied on {1.goals}")
+    assert accepted(ask, "Most goals", many, headline="{1.player} leads")["headline"].startswith("24 players lead. The three best known are ")
+    assert accepted(ask, "Most goals", many, headline="{1.player} is one of many tied on {1.goals}")["headline"].startswith("24 players are level on 1 goal in the Premier League. ")
 
 
 @pytest.mark.parametrize("question, headline", [("Goals against the top 6", "Against the top six"), ("Goals in the last five games", "In the last 5 games")])

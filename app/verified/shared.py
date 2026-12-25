@@ -18,6 +18,8 @@ COMPETITIONS = {
 LEAGUES = [code for code in COMPETITIONS if code != "uefa.champions"]
 COMPETITION_BLANK = {**COMPETITIONS, "league": "the league"}
 ACROSS_LEAGUES = "across the five leagues"
+# How many of those tied for first an Answer names.
+MOST_NAMED = 3
 STAT_KEYS = {"goals": "totalGoals", "assists": "goalAssists"}
 
 
@@ -69,8 +71,9 @@ def plural(n, word):
     return f"{n} {word}" if n == 1 else f"{n} {word}{'es' if word.endswith(('ch', 'ss')) else 's'}"
 
 
-def names_or_count(names, word):
-    return names_list(names) if len(names) < 4 else f"{len(names)} {word}"
+def names_or_count(names, word, end=","):
+    """All the names, or how many there are and the first three. That ends in a comma if the sentence goes on."""
+    return names_list(names) if len(names) <= MOST_NAMED else f"{len(names)} {word}, including {names_list(names[:MOST_NAMED])}{end}"
 
 
 def nothing(request, current, text):

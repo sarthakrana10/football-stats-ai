@@ -100,7 +100,7 @@ def test_no_season_named_means_this_one_and_says_so(ask):
 def test_every_season_is_split_by_season(ask):
     body = ask({**GOALS, "season": "every"}, "Ann Bee goals in every season")
     assert body["headline"] == "Ann Bee (PSV): 11 goals in the last five seasons (4 2024/25, 3 2025/26, 4 2026/27)"
-    assert body["card"]["line"] == "In 7 games. 4 in 2024/25, 3 in 2025/26, 4 in 2026/27."
+    assert body["card"]["line"] == "In 7 games. 4 in 2024/25, 3 in 2025/26, 4 in 2026/27. League and Champions League games only."
     assert body["season"] == "2022/23 to 2026/27"
     assert {r["season"] for r in body["proof"]} == {"2024/25", "2025/26", "2026/27"}
 
@@ -318,7 +318,7 @@ def test_a_players_total_for_one_club_leaves_out_his_others_and_names_it(ask):
     assert body["headline"] == "Ann Bee (PSV): 4 goals for Ajax in the last five seasons"
     assert body["summary"] == "Most goals in a game for Ajax: 4, against Manchester United (H) on 2024-11-01."
     assert body["card"]["say"] == "Ann Bee has 4 goals for Ajax in the last five seasons."
-    assert (body["card"]["number"], body["card"]["line"]) == (4, "In 1 game.")
+    assert (body["card"]["number"], body["card"]["line"]) == (4, "In 1 game. League and Champions League games only.")
     assert body["read_as"] == "Player season stat: Ann Bee (PSV), for Ajax, goals, all competitions, 2022/23 to 2026/27"
     assert len(body["proof"]) == 1 and not computed(ask)
     assert "11 goals in the last five seasons" in ask({**EVER_FOR_AJAX, "team": None}, "Ann Bee goals in the last five seasons")["headline"]
@@ -388,9 +388,9 @@ def test_league_goals_leave_out_the_champions_league_and_name_each_league(ask, c
     (q("team_ranking", stat="goals", limit=1), "Most league goals by a team", "Most goals this season across the five leagues: Manchester City with 9"),
     (q("team_ranking", stat="goals_conceded", limit=5), "Fewest league goals conceded", "Fewest goals conceded this season across the five leagues"),
     (q("team_by_season", team="PSV", stat="goals", season="every"), "PSV league goals each season", "2024/25 n/a, 2025/26 3, 2026/27 5"),
-    (q("biggest_results", team="PSV", stat="wins", limit=1), "PSV biggest league win", "PSV's biggest win this season in the league: PSV 3-1 Ajax"),
-    (q("team_streak", team="PSV", stat="wins"), "PSV longest league winning run", "PSV's longest winning run this season in the league: 1 match"),
-    (q("biggest_results", stat="wins", limit=1), "Biggest league win", "The biggest win this season across the five leagues: "),
+    (q("biggest_results", team="PSV", stat="wins", limit=1), "PSV biggest league win", "PSV's biggest win in the last five seasons in the league: PSV 3-1 Ajax"),
+    (q("team_streak", team="PSV", stat="wins"), "PSV longest league winning run", "PSV's longest winning run in the last five seasons in the league: 3 matches"),
+    (q("biggest_results", stat="wins", limit=1), "Biggest league win", "The biggest win in the last five seasons across the five leagues: "),
     ({**TOP, "team": "PSV"}, "PSV top league scorer", "PSV, most goals this season in the league: top 1"),
     (TOP, "Top scorers in the league", "All five leagues, most goals this season: top 5"),
 ])

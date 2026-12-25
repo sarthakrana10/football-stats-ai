@@ -3,7 +3,7 @@ import re
 import time
 
 from app import db, rules
-from app.verified.shared import COMPETITIONS, LEAGUES
+from app.verified.shared import COMPETITIONS, LEAGUES, MOST_NAMED
 
 RELOAD_SECONDS = 600
 WORDS_IN_A_NAME = 5
@@ -189,6 +189,24 @@ def names_index(conn):
     return index
 
 
+def fame(conn, kind):
+    """A function that gives the place of a player or team, by id or name, among the best known."""
+    place, rows = {}, names_index(conn).rows
+    for i, row in enumerate(rows):
+        if row["kind"] == kind:
+            place.setdefault(row["name"], i)
+            place[row["id"]] = i
+    return lambda who: place.get(who, len(rows))
+
+
+def leaders(conn, kind, rows):
+    """Those tied for first, best known first if there are too many to name them all."""
+    if len(rows) <= MOST_NAMED:
+        return rows
+    place = fame(conn, kind)
+    return sorted(rows, key=lambda r: place(r["player_id" if kind == "players" else "team_id"]))
+
+
 def words(text):
     """Each word without accents and capitals, with where it starts and ends."""
     folded = "".join(db.FOLD.get(c, c.lower() if len(c.lower()) == 1 else " ") for c in text)
@@ -298,6 +316,10 @@ class Read:
         named = set(self.competitions.values())
         allowed = named | set(LEAGUES) if self.league and not named & set(LEAGUES) else named
         return allowed if allowed and allowed != set(COMPETITIONS) else None
+
+    def names_competitions(self):
+        """Whether it says which competitions count."""
+        return bool(self.excluded or not self.any_competition and (self.competitions or self.league))
 
     def settle(self, row):
         self.named[row["kind"]][row["name"]] = row

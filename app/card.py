@@ -47,6 +47,10 @@ def team_strip(proof):
     ][::-1]
 
 
+def short_date(day):
+    return f"{day.day} {day:%b %Y}"
+
+
 def names_list(names):
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
@@ -56,7 +60,8 @@ def by_season_card(request, rows, name, tab, have, chip):
     word = stat_name(request.stat)
     value = lambda r: r[word] if word in r else "n/a" if r["goals"] == "n/a" else r["goals"] + r["assists"]
     best = max(v for v in map(value, rows) if v != "n/a")
-    top = names_list([r["season"] for r in rows if value(r) == best])
+    top = [r["season"] for r in rows if value(r) == best]
+    top = names_list(top) if len(top) < 4 else f"{len(top)} seasons, most recently {names_list(top[:-4:-1])}"
     where = request._scope.replace(" in the last five seasons", "")
 
     def note(r):
@@ -80,6 +85,15 @@ def seasons_line(text, seasons, covered):
         return None if re.search(r"\b(?:last|past) (?:five|5) seasons\b", text, re.I) else f"{FIVE_SEASONS}."
     named = rules.season_text(text)[1] | rules.bare_years(text) | {rules.meant_season(words, covered[-1]) for words in rules.SEASON_WORDS.findall(text)}
     return None if seasons <= named else f"In {names_list([rules.season_name(s) for s in sorted(seasons)])}."
+
+
+def add_to_line(card, text):
+    card["line"] = f"{card.get('line') or ''} {text}".strip()
+
+
+def add_competitions(card):
+    """Says after the rest of the line which competitions an Answer over all of them counts. Not for one match, which was in only one."""
+    add_to_line(card, "League and Champions League games only.")
 
 
 def with_switch(chips, switch):

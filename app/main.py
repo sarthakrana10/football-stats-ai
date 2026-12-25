@@ -526,7 +526,7 @@ def answer_question(body, conn, ai, state, run_sql):
     elif request.query != "none":
         given = settle(conn, request, read, question)
         if not given:
-            given = build_answer(conn, request, question)
+            given = build_answer(conn, request, question, read)
             if unused := left_out(request, read, question, given.get("proof", [])):
                 state["rejected"].append({"check": "everything used", "reason": f"Not used: {', '.join(unused)}", "query": request.query})
                 request = state["request"] = request.model_copy(update={"query": "none", "rephrasings": None})
@@ -539,9 +539,9 @@ def answer_question(body, conn, ai, state, run_sql):
             answer = unpicked_in_sql(conn, state["sql"][-1], read, question) or answer
     else:
         answer = given or build_answer(conn, request, question)
-    if "message" not in answer:
+    if "message" not in answer or "card" in answer:  # A message with buttons can be followed up.
         answer["request"] = request.model_dump()
-    if "message" not in answer or "rephrasings" in answer:
+    if "message" not in answer or "rephrasings" in answer or "card" in answer:
         answer["names"] = names_shown(conn, answer, read)
     if "message" in answer:
         return answer

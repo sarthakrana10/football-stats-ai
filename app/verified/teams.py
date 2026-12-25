@@ -2,11 +2,11 @@
 import re
 from itertools import groupby
 
-from app import db
-from app.card import STRIP_GAMES, by_season_card, count, names_list, natural, team_strip, whose
+from app import db, names
+from app.card import STRIP_GAMES, by_season_card, count, names_list, natural, short_date, team_strip, whose
 from app.rules import ALL_COMPETITIONS, stat_name
 from app.verified.shared import (
-    AGAINST, AVERAGES, COMPETITIONS, LEAGUES, LEAST, RATES, WORST, Definition, every_row, match_url, names_or_count, nothing, only_found, plural, results_url, season_lines,
+    AGAINST, AVERAGES, COMPETITIONS, LEAGUES, LEAST, MOST_NAMED, RATES, WORST, Definition, every_row, match_url, names_or_count, nothing, only_found, plural, results_url, season_lines,
     split, team_match, wants_else,
 )
 
@@ -273,7 +273,7 @@ def find_ranking(conn, request):
     found = {
         "proof": [{"rank": r["pos"], "team": r["name"], "played": r["played"], word: r["total"], "url": results_url(r["team_id"], current, season, request.competition)} for r in rows],
         "seasons": request._seasons,
-        "facts": {"leaders": [r["name"] for r in rows if r["pos"] == 1], "best": rows[0]["total"]},
+        "facts": {"leaders": [r["name"] for r in names.leaders(conn, "teams", [r for r in rows if r["pos"] == 1])], "best": rows[0]["total"]},
     }
     if uneven:
         found["cutoff_note"] = f"Only clubs with at least {plural(rows[0]['cutoff'], 'match')}, half as many as the club with the most."
@@ -282,11 +282,11 @@ def find_ranking(conn, request):
 
 def ranking_headline(request, found):
     facts = found["facts"]
-    return f"{'Fewest' if request.stat == 'goals_conceded' else 'Most'} {stat_name(request.stat)}{request._scope}: {names_list(facts['leaders'])} with {facts['best']}"
+    return f"{'Fewest' if request.stat == 'goals_conceded' else 'Most'} {stat_name(request.stat)}{request._scope}: {names_or_count(facts['leaders'], 'clubs')} with {facts['best']}"
 
 
 def ranking_summary(request, found):
-    return f"{names_list(found['facts']['leaders'])} lead with {found['facts']['best']}."
+    return f"{names_or_count(found['facts']['leaders'], 'clubs')} lead with {found['facts']['best']}."
 
 
 def ranking_card(request, found, question):
@@ -397,17 +397,20 @@ def find_biggest(conn, request):
     size = "goals" if request.stat == "goals" else "goal difference"
     proof = [{"rank": r["pos"], **fixture(r), size: r["size"], "url": match_url(r)} for r in rows]
     top = [f"{r['home']} {r['score']} {r['away']}" for r in proof if r["rank"] == 1]
+    # Two clubs can have the same score in more than one season.
+    top = [f"{text} {run_dates(day, day)}" if top.count(text) > 1 else text for text, day in zip(top, (r["kickoff"].date() for r in rows))]
     return {"proof": proof, "seasons": request._seasons, "facts": {"team": team and team["name"], "top": top}}
 
 
 def biggest_text(request, facts):
     top = facts["top"]
-    shown = names_list(top) if len(top) < 4 else f"{len(top)} matches, such as {top[0]}"
+    shown = names_list(top) if len(top) <= MOST_NAMED else f"{len(top)} matches. The three most recent are {names_list(top[:MOST_NAMED])}"
     return f"{whose(facts['team']) if facts['team'] else 'The'} {RESULTS[request.stat][0]}{request._scope}: {shown}"
 
 
 def biggest_summary(request, found):
-    return f"Top of the list: {found['facts']['top'][0]} on {found['proof'][0]['date']}."
+    first = found["proof"][0]
+    return f"Top of the list: {first['home']} {first['score']} {first['away']} on {first['date']}."
 
 
 def biggest_card(request, found, question):
@@ -431,7 +434,7 @@ BIGGEST_RESULTS = Definition(
     label="Biggest results",
     blanks=("team", "stat", "competition", "limit", "season", "venue"),
     stats=tuple(RESULTS),
-    defaults={"limit": 5},
+    defaults={"limit": 5, "season": "every"},
     every_season=False,
     needed=("stat",),
     without=None,
@@ -468,11 +471,13 @@ def find_streak(conn, request):
         return nothing(request, current, f"{team['name']} has no {name}" if rows else f"{team['name']} has no matches")
     # The newest matches come first, so of runs as long as each other this is the latest.
     run = max(runs, key=len)
+    tied = [r for r in runs if len(r) == len(run)]
     return {
-        "proof": [team_match(r) for r in run], "seasons": request._seasons,
+        "proof": [team_match(r) for each in tied for r in each], "seasons": request._seasons,
         "facts": {
             "team": team["name"], "length": len(run), "first": run[-1]["kickoff"].date(), "last": run[0]["kickoff"].date(),
-            "going": run[0] is rows[0] and rows[0]["season"] == current, "tied": sum(len(r) == len(run) for r in runs),
+            "going": run[0] is rows[0] and rows[0]["season"] == current, "tied": len(tied),
+            "earlier": [(r[-1]["kickoff"].date(), r[0]["kickoff"].date()) for r in tied[1:MOST_NAMED]],
         },
     }
 
@@ -481,14 +486,26 @@ def streak_length(request, facts):
     return f"{whose(facts['team'])} longest {RUNS[request.stat][0]}{request._scope}: {plural(facts['length'], 'match')}"
 
 
+def run_dates(first, last):
+    first, last = map(short_date, (first, last))
+    return f"on {last}" if first == last else f"from {first} to {last}"
+
+
+def streak_ties(facts):
+    """The other runs as long as this one: both if there are three, or the two before it if there are more."""
+    if facts["tied"] == 1:
+        return ""
+    others = "The two before it were" if facts["tied"] > MOST_NAMED else "The other was" if facts["tied"] == 2 else "The others were"
+    return f" It is the latest of {facts['tied']} runs this long. {others} {names_list([run_dates(*run) for run in facts['earlier']])}."
+
+
 def streak_dates(facts):
-    first, last = (f"{day.day} {day:%b %Y}" for day in (facts["first"], facts["last"]))
-    return (f"from {first} to {last}" if facts["length"] > 1 else f"on {last}") + (", and it is still going" if facts["going"] else "")
+    return run_dates(facts["first"], facts["last"]) + (", and it is still going" if facts["going"] else "")
 
 
 def streak_headline(request, found):
     facts = found["facts"]
-    return f"{streak_length(request, facts)}, {streak_dates(facts)}" + (f" (the latest of {facts['tied']} runs this long)" if facts["tied"] > 1 else "")
+    return f"{streak_length(request, facts)}, {streak_dates(facts)}" + (f".{ties}" if (ties := streak_ties(facts)) else "")
 
 
 def streak_summary(request, found):
@@ -501,11 +518,11 @@ def streak_card(request, found, question):
     *_, one, more = RUNS[request.stat]
     made = {
         "tab": f"{name}, longest run", "number": n, "unit": one if n == 1 else more, "say": f"{streak_length(request, facts)}.",
-        "line": f"{dates[0].upper()}{dates[1:]}." + (f" It is the latest of {facts['tied']} runs this long." if facts["tied"] > 1 else ""),
+        "line": f"{dates[0].upper()}{dates[1:]}.{streak_ties(facts)}",
         "chips": [f"{name} longest {'unbeaten' if request.stat != 'unbeaten' else 'winning'} run", f"{name} last 5 games"],
     }
     if n <= STRIP_GAMES:
-        made["strip"] = team_strip(found["proof"])
+        made["strip"] = team_strip(found["proof"][:n])
     return made
 
 
@@ -515,7 +532,7 @@ TEAM_STREAK = Definition(
     label="Team streak",
     blanks=("team", "stat", "competition", "season"),
     stats=tuple(RUNS),
-    defaults={},
+    defaults={"season": "every"},
     every_season=False,
     needed=("team", "stat"),
     without=None,

@@ -19,8 +19,12 @@ The short text in an Answer that puts the numbers in context. It may only mentio
 _Avoid_: Commentary, explanation
 
 **Card**:
-The short version of an Answer that the page draws: one plain sentence, and where it fits one big number, a side-by-side score, a row of games or bars. Built by code from the same rows as the Proof, never by the AI. It names the seasons it covers, and when the question named none, its first button asks for the other choice: all five seasons or this one. "This season" is not offered when the player has left the club asked about.
+The short version of an Answer that the page draws: one plain sentence, and where it fits one big number, a side-by-side score, a row of games or bars. Built by code from the same rows as the Proof, never by the AI. It names the seasons it covers, and when the question named none, its first button asks for the other choice: all five seasons or this one. "This season" is not offered when the player has left the club asked about or has not played this season. When the question named no competition and more than one match counts, its line ends with "League and Champions League games only." A reply that a player hasn't played this season is not an Answer, but uses a Card for its one button.
 _Avoid_: Widget, tile, headline
+
+**Tie**:
+Several players, teams, seasons or games that share the top value. Two or three are all named. For four or more the Answer says how many there are and names three: the most recent if they are games on different days, otherwise the best known. The Proof has them all, up to its limit on rows.
+_Avoid_: Draw (that is a Result), joint record
 
 **Correct**:
 An Answer is correct when every number in it matches the Source. Disagreement with another site (FotMob, the official league site) is not an error.
@@ -53,7 +57,7 @@ A short label on an Answer for one default the app applied: the season, the stat
 _Avoid_: Tag, hint
 
 **Coverage note**:
-The line on an Answer that says the data covers only part of what was asked, such as "since 2019/20", or that a stat starts later. If the app has none of the seasons asked for, there is no Answer and no nearest season: the reply is "I don't have 2007/08. My data covers 2022/23 to 2026/27."
+The line on an Answer that says the data covers only part of what was asked, such as "since 2019/20", or that a stat starts later. In a comparison over this season it also says which player hasn't played in it. If the app has none of the seasons asked for, there is no Answer and no nearest season: the reply is "I don't have 2007/08. My data covers 2022/23 to 2026/27."
 _Avoid_: Warning, disclaimer
 
 **Verified Answer**:
@@ -179,7 +183,7 @@ _Avoid_: H2H record, rivalry history
 ### Verified queries
 
 **Player season stat**:
-One player's Season total for one stat, or for goals and assists as two separate counts, for example "How many goals has Haaland scored this season?" It can count one past season or every Covered season, home or away games only, games against one team, or only the games he played for one team, even one he has left. Against a team, or for a team he has left, every Covered season counts unless the question names one.
+One player's Season total for one stat, or for goals and assists as two separate counts, for example "How many goals has Haaland scored this season?" It can count one past season or every Covered season, home or away games only, games against one team, or only the games he played for one team, even one he has left. Against a team, for a team he has left, or for a player without an Appearance this season, every Covered season counts unless the question names one.
 
 **Player recent form**:
 One player's stats over his last N Appearances, for example "Salah's goals in his last 9 games". It can count only home or away games, games against one team or games in one Tracked competition: his "last 5 away games" are his last five away Appearances.
@@ -211,10 +215,10 @@ The teams ranked by goals scored, goals conceded, clean sheets, wins, draws or l
 One stat of one team with a row for each Covered season. A season in which the team wasn't in a Tracked competition is n/a. It takes the same stats as Team ranking.
 
 **Biggest results**:
-The matches with the biggest goal difference, as wins or as defeats, or with the most goals, for one team or a whole competition. Matches tied at the cut-off are all included. A match decided by a penalty shootout is not a win.
+The matches with the biggest goal difference, as wins or as defeats, or with the most goals, for one team or a whole competition. Every Covered season counts unless the question names one. Matches tied at the cut-off are all included. A match decided by a penalty shootout is not a win.
 
 **Team streak**:
-One team's longest run of wins, matches unbeaten, defeats or clean sheets, with its dates and whether it is still going. A run counts only the matches of the season and competition asked for, so one in a named competition ignores the matches in between. Of runs equally long, the latest is shown.
+One team's longest run of wins, matches unbeaten, defeats or clean sheets, with its dates and whether it is still going. Every Covered season counts unless the question names one. A run counts only the matches of the season and competition asked for, so one in a named competition ignores the matches in between. Of runs equally long, the latest is shown, with how many there are and the dates of up to two others.
 _Avoid_: Form (that is Team recent form)
 
 **Team comparison**:

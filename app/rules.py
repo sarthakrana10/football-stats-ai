@@ -92,6 +92,11 @@ def stat_name(column):
     return re.sub(r"^x([ga])\b", lambda m: f"x{m[1].upper()}", text)
 
 
+def stat_unit(stat, n):
+    """What a number of a stat is called, such as "goal" for 1."""
+    return re.sub(r"^(goal|assist|shot|minute|chance)s\b", r"\1", stat_name(stat)) if n == 1 else stat_name(stat)
+
+
 def season_name(season):
     return f"{season}/{(season + 1) % 100:02d}"
 
@@ -189,6 +194,11 @@ def part_of_seasons(question):
 def names_one_season(question):
     """Whether a question names a season in words asked_seasons can't read, such as "in 2023" or "last term"."""
     return bool(re.search(r"\b20\d\d\b|\bprevious season\b|\b(?:last|previous) (?:year|term|campaign)\b", question, re.I))
+
+
+def seasons_when_unnamed(covered, every):
+    """The seasons that count when a question names none, for Verified and Computed Answers alike. "every" is whether this kind of question covers them all, as a record does."""
+    return set(covered) if every else {covered[-1]}
 
 
 def says_when(question, current):

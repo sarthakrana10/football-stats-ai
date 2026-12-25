@@ -110,6 +110,19 @@ test('the season button asks the same question for all five seasons, with the pi
   expect(sent[1]).toMatchObject({ question: all, earlier: [{ question: 'goals by Ann Bee' }], follow_up_of: 7, known: { 'Ann Bee': 'x1', Arsenal: 't1' } })
 })
 
+test('a player who has not played this season has a button for all five seasons, with the picked player kept', async ({ page }) => {
+  const all = 'What about all five seasons?'
+  const text = "Ann Bee hasn't played this season."
+  const five = { ...goals, rewritten: 'Ann Bee goals in all five seasons', card: { say: 'Ann Bee has 11 goals in the last five seasons.' } }
+  const sent = await open(page, (body) => (body.question === all ? five : { message: text, card: { say: text, chips: [all] }, request: goals.request, names: { 'Ann Bee': 'x1' }, question_id: 8 }))
+  await ask(page, 'Ann Bee goals this season')
+  await expect(sentence(page)).toHaveText(text)
+  await expect(page.locator('.dock .chips button')).toHaveText([all])
+  await page.getByRole('button', { name: all }).click()
+  await expect(sentence(page)).toHaveText('Ann Bee has 11 goals in the last five seasons.')
+  expect(sent[1]).toMatchObject({ question: all, earlier: [{ question: 'Ann Bee goals this season', headline: text }], follow_up_of: 8, known: { 'Ann Bee': 'x1' } })
+})
+
 test('a suggested rephrasing is asked as a new question', async ({ page }) => {
   const sent = await open(page, (body) => (body.question === 'who is underrated' ? { message: 'That is an opinion.', rephrasings: ['Most goals per shot', 'Most goals per 90'] } : goals))
   await ask(page, 'ann goals')

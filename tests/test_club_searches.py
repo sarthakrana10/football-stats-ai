@@ -139,7 +139,7 @@ def test_all_the_biggest_wins_are_named_when_tied(ask):
 
 
 def test_the_worst_defeat_and_a_whole_competition(ask):
-    assert ask({**BIGGEST, "stat": "losses"}, "PSV's worst defeat")["headline"] == "PSV's biggest defeat this season: PSV 1-2 Ajax"
+    assert ask({**BIGGEST, "stat": "losses"}, "PSV's worst defeat")["headline"] == "PSV's biggest defeat in the last five seasons: PSV 1-2 Ajax"
     body = ask({**BIGGEST, "team": None, "competition": "eng.1", "season": "before last"}, "Biggest win in the Premier League the season before last")
     assert body["headline"] == "The biggest win in 2024/25 in the Premier League: Ajax 4-0 Manchester United"
     away = {**BIGGEST, "team": None, "season": "last"}
@@ -149,14 +149,14 @@ def test_the_worst_defeat_and_a_whole_competition(ask):
 
 def test_the_highest_scoring_matches_in_a_competition(ask):
     body = ask({**BIGGEST, "team": None, "stat": "goals", "competition": "esp.1"}, "Highest-scoring matches in La Liga")
-    assert [(r["score"], r["goals"]) for r in body["proof"]] == [("1-2", 3), ("1-1", 2)]
-    assert body["card"]["say"] == "The highest-scoring match this season in La Liga: PSV 1-2 Ajax."
-    assert [r["score"] for r in ask({**BIGGEST, "stat": "goals", "venue": "away"}, "PSV's highest-scoring away game")["proof"]] == ["1-1", "0-0"]
+    assert [(r["score"], r["goals"]) for r in body["proof"]] == [("1-2", 3), ("1-1", 2), ("0-1", 1)]
+    assert body["card"]["say"] == "The highest-scoring match in the last five seasons in La Liga: PSV 1-2 Ajax."
+    assert [r["score"] for r in ask({**BIGGEST, "stat": "goals", "venue": "away"}, "PSV's highest-scoring away game this season")["proof"]] == ["1-1", "0-0"]
 
 
 def test_no_wins_is_a_plain_sentence_and_a_shootout_is_not_a_win(ask, conn):
     conn.execute("update matches set home_shootout = 3, away_shootout = 4 where id = '87'")
-    assert ask({**BIGGEST, "competition": "esp.1"}, "PSV's biggest win in La Liga")["message"] == "PSV has no wins this season in La Liga yet."
+    assert ask({**BIGGEST, "competition": "esp.1"}, "PSV's biggest win in La Liga this season")["message"] == "PSV has no wins this season in La Liga yet."
 
 
 def test_the_smallest_win_gets_a_computed_answer(ask):
@@ -172,23 +172,24 @@ def test_the_longest_unbeaten_run_has_its_dates(ask):
     assert [r["result"] for r in body["proof"]] == ["Draw", "Win"]
     card = body["card"]
     assert (card["number"], card["unit"], card["say"]) == (2, "games unbeaten", "PSV's longest unbeaten run this season: 2 matches.")
-    assert card["line"] == "From 1 Nov 2026 to 5 Nov 2026."
+    assert card["line"] == "From 1 Nov 2026 to 5 Nov 2026. League and Champions League games only."
     assert body["proof"][0]["url"].endswith("/gameId/85")
     assert body["season"] == "2026/27" and not {"facts", "seasons"} & set(body)
 
 
 def test_a_run_that_has_not_ended_says_so(ask):
     body = ask({**RUN, "team": "Ajax"}, "Ajax's longest unbeaten run")
-    assert body["card"]["line"] == "From 5 Nov 2026 to 20 Nov 2026, and it is still going."
+    assert body["card"]["line"] == "From 5 Nov 2026 to 20 Nov 2026, and it is still going. League and Champions League games only."
 
 
 def test_a_run_can_cross_seasons_or_stay_in_one_competition(ask):
     assert ask({**RUN, "season": "every"}, "PSV's longest unbeaten run ever")["card"]["number"] == 4
     wins = ask({**RUN, "season": "every", "stat": "wins"}, "PSV's longest winning run ever")["card"]
-    assert (wins["number"], wins["unit"], wins["line"]) == (3, "wins in a row", "From 1 Nov 2025 to 1 Nov 2026.")
+    assert (wins["number"], wins["unit"], wins["line"]) == (3, "wins in a row", "From 1 Nov 2025 to 1 Nov 2026. League and Champions League games only.")
     # In La Liga alone the league draws in between don't count.
     league = ask({**RUN, "season": "every", "competition": "esp.1"}, "PSV's longest unbeaten run ever in La Liga")
-    assert league["card"]["line"] == "On 12 Nov 2026, and it is still going. It is the latest of 2 runs this long."
+    assert league["card"]["line"] == "On 12 Nov 2026, and it is still going. It is the latest of 2 runs this long. The other was on 5 Nov 2025."
+    assert len(league["proof"]) == 2 and "strip" in league["card"] and len(league["card"]["strip"]) == 1
 
 
 def test_a_run_at_the_end_of_a_past_season_is_not_still_going(ask):
@@ -206,7 +207,7 @@ def test_a_shootout_is_a_draw_in_a_run(ask, conn):
 
 def test_clean_sheet_and_losing_runs(ask):
     assert ask({**RUN, "stat": "clean_sheets"}, "PSV's most clean sheets in a row")["card"]["unit"] == "clean sheet"
-    assert ask({**RUN, "stat": "losses", "competition": "eng.1"}, "PSV's longest losing run in the Premier League")["message"] == "PSV has no losing run this season in the Premier League yet."
+    assert ask({**RUN, "stat": "losses", "competition": "eng.1"}, "PSV's longest losing run in the Premier League")["message"] == "PSV has no losing run in the last five seasons in the Premier League."
 
 
 @pytest.mark.parametrize("request_, question", [
@@ -244,7 +245,7 @@ def test_a_comparison_shows_the_stat_that_was_asked_about(ask, question, say, va
 
 def test_two_clubs_joined_by_vs_can_still_be_compared(ask):
     assert ask(PAIR, "PSV vs Ajax this season")["read_as"] == "Team comparison: PSV, Ajax, all competitions, 2026/27"
-    assert ask(RUN, "PSV's longest run without losing")["card"]["number"] == 2
+    assert ask(RUN, "PSV's longest run without losing")["card"]["number"] == 4
 
 
 def test_a_comparison_of_losses_names_who_lost_more(ask):
@@ -259,7 +260,7 @@ def test_every_club_search_works_without_any_matches(ask, conn):
     db.save_match(conn, {"id": "89", "competition": "ita.1", "season": 2023, "kickoff": "2023-11-20T15:00Z", "home_team_id": "804", "away_team_id": "802",
                          "home_score": 0, "away_score": 0, "home_shootout": None, "away_shootout": None}, [("804", "Genk"), AJAX], [
                              {"player_id": "x9", "player_name": "Gil Roe", "team_id": "804", "started": True, "stats": {}}])
-    for request in (RUN, BIGGEST, q("team_by_season", stat="goals", competition="eng.1")):
+    for request in ({**RUN, "stat": "losses"}, BIGGEST, q("team_by_season", stat="goals", competition="eng.1")):
         assert ask({**request, "team": "Genk"}, "Genk")["message"].startswith("Genk has no ")
 
 

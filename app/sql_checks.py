@@ -30,9 +30,7 @@ COUNT_ONCE = ("Count matches with count(distinct match_id), players with count(d
 SHARED, SIDE = MATCH | {"competition", "season"}, {"team", "team_id", "opponent", "at_home"}
 OTHER_SIDE = {"team": "opponent", "opponent": "team", "goals_for": "goals_against", "goals_against": "goals_for", **{c: c for c in SHARED}}
 MAX_ROWS = 20
-NAME_ALL_TIED = 5
 TOP_N = re.compile(r"^(?:show me |who are )?(?:the )?top (\d+)\b(?! (?:leagues|teams|clubs))(?!.*\b(?:each|every|(?:by|per) (?:season|league|competition|team|club))\b)", re.I)
-SUPERLATIVE = re.compile(r"\b(?:most|best|highest|top|fewest|least|lowest|worst|longest|shortest|biggest|largest|greatest)\b(?! recent)", re.I)
 # A season filter that is more than "season = 2026".
 OTHER_SEASONS = re.compile(r"\bseason\s*(?:<|>|!|(?:not\s+)?(?:in|between)\b|=(?!\s*\d{4}\b(?!\s*[-+])))", re.I)
 WHO_MOST = re.compile(r"^(?:who|which player)\b.*\b(?:most|best|highest|fewest|lowest|worst)\b(?! recent)", re.I)
@@ -365,6 +363,65 @@ class Query:
                     return True
         return False
 
+    def one_each(self, scope):
+        """What each row of a scope is about, "match" or "season", or None if it is neither or can't be told."""
+        if group := scope.expression.args.get("group"):
+            names = self.labels(group.expressions, scope)
+            return "match" if names & MATCH else "season" if "season" in names else None
+        if self.totals(scope):
+            return None
+        # A leaderboard of one season reads the season table too, so its rows count only if they say which season they are.
+        shown = "season" in self.labels([e.unalias() for e in scope.expression.selects], scope)
+        kinds = {self.one_each(s) if isinstance(s, Scope) else "match" if s.name == MATCHES else "season" if shown else None for _, s in scope.selected_sources.values()}
+        return next((k for k in ("match", "season") if k in kinds), None)
+
+    def most_in_one(self, value, scope):
+        """What a highest or lowest value is taken from, "match" or "season", or None if the value is something else, such as a total."""
+        value = value.unnest()
+        # "expand" puts a number in place of a season's total.
+        if not isinstance(value, (exp.Max, exp.Min)) or not is_measure(value) and not isinstance(value.this, exp.Literal):
+            return None
+        for _, source in scope.selected_sources.values():
+            if isinstance(source, Scope) and (found := self.one_each(source) or not value.this.find(exp.AggFunc) and columns_in(value) and self.most_in_one(value, source)):
+                return found
+            if isinstance(source, exp.Table) and source.name == MATCHES:
+                return "match"
+        return None
+
+    def ranks(self):
+        """What the query ranks, or takes the highest or lowest of: "match", "season", both or neither."""
+        found = set()
+        for scope in self.scopes:
+            orders = [scope.expression.args.get("order"), *(w.args.get("order") for w in scope.find_all(exp.Window) if not w.args.get("partition_by"))]
+            keys = [self.expand(o.expressions[0].this, scope) for o in orders if o]
+            keys = [k for k in keys if is_measure(k)]
+            if keys:
+                found |= {self.one_each(scope), *(self.most_in_one(k, scope) for k in keys)}
+            elif not scope.expression.args.get("group"):
+                found |= {self.most_in_one(self.expand(a, scope), scope) for a in self.totals(scope)}
+        return found - {None}
+
+    def takes_games_by_date(self):
+        """Whether it reads only a number of games by date, such as the latest one."""
+        return any(s.expression.args.get("limit") and (order := s.expression.args.get("order")) and columns_in(key := self.expand(order.expressions[0].this, s)) & MATCH
+                   and not is_measure(key) for s in self.scopes)
+
+    def one_match(self, scope):
+        """Whether a scope reads one match only: one that it names, that another query picks out, or the latest."""
+        order = scope.expression.args.get("order")
+        if self.limit(scope) == 1 and order and columns_in(key := self.expand(order.expressions[0].this, scope)) & MATCH and not is_measure(key):
+            return True
+        for test in self.tests(scope):
+            if isinstance(test, (exp.EQ, exp.In)) and not test.this.find(exp.Select) and self.labels([test.this], scope) and self.labels([test.this], scope) <= MATCH:
+                picked = test.args.get("query") or test.args.get("expression")
+                if isinstance(picked, exp.Subquery):
+                    members = self.scope_of(picked)
+                    if self.limit(members) == 1 or isinstance(members.expression.selects[0].unalias(), (exp.Max, exp.Min)) or self.one_match(members):
+                        return True
+                elif test.find(exp.Literal) and len(test.expressions) < 2:
+                    return True
+        return any(isinstance(s, Scope) and self.one_match(s) for _, s in scope.selected_sources.values())
+
     def with_ties(self):
         select, order, limit = self.outer.expression, self.outer.expression.args.get("order"), self.limit()
         found = self.lead(order, self.outer)
@@ -388,6 +445,16 @@ def seasons_read(sql, covered):
         return None if OTHER_SEASONS.search(sql) else {int(s) for s in re.findall(r"\bseason\s*=\s*(\d{4})\b", sql, re.I)} or None
 
 
+def ranks_a_record(sql, covered):
+    """Whether a query ranks single matches, runs of them or whole seasons, as one for a record does. The totals of only one season are a leaderboard."""
+    try:
+        query = Query(sql)
+        ranked = query.ranks()
+        return not query.takes_games_by_date() and ("match" in ranked or "season" in ranked and len(query.seasons_read(query.outer, covered)) > 1)
+    except SqlglotError:
+        return False
+
+
 def season_problem(sql, seasons, question, meant, named, current, covered):
     """What is wrong with the seasons a query covers. "meant" is None if the question doesn't say which it means in a way code can check,
     and "named" is false if it names none."""
@@ -403,7 +470,7 @@ def season_problem(sql, seasons, question, meant, named, current, covered):
     if meant == set(covered):
         return f"The question covers every season, and the query leaves out {', '.join(map(str, left_out))}. Remove the season filter." if left_out else None
     wrong = seasons and (not wanted <= seasons if named else seasons != wanted) or not named and read and lets_in_more(sql, read - wanted, covered)
-    missing = not seasons and not re.search(r"season\b|match_date", sql.replace(SEASONS, ""), re.I)
+    missing = not seasons and (not re.search(r"season\b|match_date", sql.replace(SEASONS, ""), re.I) or read and read - wanted and ranks_a_record(sql, covered))
     if wrong or missing or left_out:
         return (f"The question is about season {' and '.join(map(str, sorted(wanted)))}. Filter on {'those seasons' if len(wanted) > 1 else 'that season'}."
                 + ("" if named else ' If the fan meant every season, set "seasons" to "every" instead.'))
@@ -529,6 +596,21 @@ class Used:
         return used and "opponent" in tested and not tested & PLAYER
 
 
+def counts_both_kinds(sql):
+    """Whether a query counts League and Champions League matches alike. False if that can't be told."""
+    try:
+        used = Used(sqlglot.parse_one(sql, dialect="postgres"), [])
+    except SqlglotError:
+        return not re.search(r"\bcompetition\b", sql, re.I)
+    for test in used.tree.find_all(*used.TESTS):
+        compared = used.columns(test.this) if test.this else set()
+        if "competition" in compared and used.limits(test) and (compared != {"competition"} and test.find(exp.Literal) or test.find(exp.Select)):
+            return False
+    taken = [{code for code, result in results.items() if result != exp.false()} for test, results in used.on_competitions() if used.limits(test) and not test.find_ancestor(exp.Or)]
+    counted = set().union(*taken) if taken else set(COMPETITIONS)
+    return "uefa.champions" in counted and bool(counted & set(LEAGUES))
+
+
 def spells(literal, name):
     """Whether a text in a query is made of words of a name, or is a pattern that has them, such as '%ajax%' or '^(psv|ajax)$'."""
     regex = isinstance(literal.parent, (exp.RegexpLike, exp.RegexpILike))
@@ -555,6 +637,42 @@ def seasons_by_date(sql, probe):
             except psycopg.Error:
                 return set()
     return None
+
+
+def one_date(sql, probe):
+    """The day a query limits its matches to, however it is written, or None if there isn't just one or that can't be told."""
+    try:
+        query = Query(sql)
+    except SqlglotError:
+        return None
+    limits = []
+    for scope in query.scopes:
+        for test in query.tests(scope):
+            if test.find(exp.Select):
+                # The conditions inside "in (select ...)" are read as those of its own scope.
+                if "match_date" in columns_in(test) and not (isinstance(test, exp.In) and test.args.get("query")):
+                    return None
+                continue
+            test = query.expand(test, scope).transform(lambda n: exp.true() if isinstance(n, (exp.Predicate, exp.Column)) and "match_date" not in columns_in(n) else n)
+            if "match_date" in columns_in(test):
+                limits.append(f"({test.transform(lambda n: exp.column(n.name) if isinstance(n, exp.Column) else n).sql('postgres')})")
+    if not limits:
+        return None
+    try:
+        days = probe("select match_date from (select d::date as match_date from generate_series(date '2000-01-01', date '2100-12-31', interval '1 day') d) days "
+                     f"where {' and '.join(limits)} fetch first 2 rows only")
+    except psycopg.Error:
+        return None
+    return days[0]["match_date"] if len(days) == 1 else None
+
+
+def about_one_match(sql, probe):
+    """Whether a query is about one date or one match, so that it can't add up competitions."""
+    try:
+        query = Query(sql)
+        return query.one_match(query.outer) or one_date(sql, probe) is not None
+    except SqlglotError:
+        return False
 
 
 def counts_games_for(sql, players, teams):
@@ -672,34 +790,18 @@ def row_problems(query, raw, names, question):
             break
 
 
-def leaves_out_a_tie(sql, raw, headline, question):
-    """Whether the headline names some of the rows tied for first but not all. When many are tied, saying so is enough."""
-    try:
-        query = Query(sql)
-    except SqlglotError:
-        return False
-    column = ranked_column(query, list(raw[0]))[1]
-    split = any(w.args.get("partition_by") for e in query.shown for w in e.find_all(exp.Window))
-    if not column or split or not SUPERLATIVE.search(question):
-        return False
-    who = next((c for c in ("player", "team") if c in raw[0]), None)
-    tied = [i for i, r in enumerate(raw, 1) if r[column] == raw[0][column]]
-    named = [i for i in tied if f"{{{i}." in headline or who and str(raw[i - 1][who]) in headline]
-    says_so = len(tied) > NAME_ALL_TIED and re.search(r"\b(?:tied|joint|level|shares?)\b", headline, re.I)
-    return bool(named) and len(named) < len(tied) and not says_so
-
-
 def check_query(sql, raw, question, probe):
+    """What is wrong with a query, and the note on its cutoff. If it found nothing, only what can be told without rows."""
     problems = []
     try:
         query = Query(sql)
-        rankings, names = list(query.rate_rankings()), list(raw[0])
+        rankings, names = list(query.rate_rankings()), list(raw[0]) if raw else query.outer.expression.named_selects
         if "competition" in names and not rankings and not re.search(r"\bcompetition\s*(?:=|in\b)", sql, re.I) \
                 and not any(map(rates, query.shown)) and query.level(query.outer) != "match" and not re.search(r"competition|league", question, re.I):
             problems.append("The question names no competition, so add up every competition with group by player_id, player, and leave out the competition column.")
         if not rankings:
             problems.append(team_problem(query))
-        problems += [match_problem(query, probe), *rate_problems(query, rankings, names, question), *row_problems(query, raw, names, question)]
+        problems += [match_problem(query, probe), *rate_problems(query, rankings, names, question), *(row_problems(query, raw, names, question) if raw else ())]
         note = None if any(problems) else cutoff_note(query, rankings, probe)
         tied = query.with_ties()
     except SqlglotError:

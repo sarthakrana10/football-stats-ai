@@ -367,8 +367,8 @@ def test_an_answer_gives_the_id_of_every_name_the_app_wrote(ask, stars, conn):
 def test_a_player_with_no_appearances_this_season(ask, conn):
     play(conn, 7, 2026, 15, ("905", "Al Nassr"), ("906", "Al Hilal"), [("p7", "Someone Else", "905")])
     play(conn, 8, 2025, 15, ("907", "Real Madrid"), ("906", "Al Hilal"), [("p5", "Ronaldo Nazario", "907")])
-    body = ask("Ronaldo Nazario goals", {**form("Ronaldo Nazario"), "query": "player_season_stat"}, chosen={"Ronaldo Nazario": "p5"})
-    assert body["message"] == "Ronaldo Nazario has no appearances this season yet."
+    body = ask("Ronaldo Nazario goals this season", {**form("Ronaldo Nazario"), "query": "player_season_stat"}, chosen={"Ronaldo Nazario": "p5"})
+    assert body["message"] == "Ronaldo Nazario hasn't played this season."
 
 
 def test_the_page_gets_the_nicknames_with_the_names(conn, ask, stars):
