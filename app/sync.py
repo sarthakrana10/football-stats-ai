@@ -72,7 +72,7 @@ def run_all(conn, today, nightly=False):
         except Exception:
             traceback.print_exc()
             failed.append(competition)
-    db.refresh_ai_views(conn)
+    db.refresh_ai_views(conn, only_if_changed=not nightly)
     if failed:
         raise RuntimeError(f"{db.SYNC_FAILED}{', '.join(failed)}")
     db.mark_synced(conn)

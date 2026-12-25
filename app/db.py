@@ -258,10 +258,20 @@ def create_tables(conn):
     conn.execute(INDEXES)
 
 
-def refresh_ai_views(conn):
+def refresh_ai_views(conn, only_if_changed=False):
+    """The mark says which rows the stored tables were built from. Every write to a row, by hand too, gives it a new place
+    or transaction number (ctid, xmin). It is kept as the match table's comment, so it goes when that table is replaced."""
     with conn.transaction():  # both or neither, so the two never disagree
+        # Read before refreshing: a row written meanwhile then only costs one more refresh next time.
+        rows = " union all ".join(f"select concat(tableoid, ctid, xmin) as version from {table}"
+                                  for table in ("appearances", "detailed_stats", "matches", "players", "teams"))
+        now = conn.execute(f"""select coalesce(sum(hashtextextended(version, 0)), 0)::text as mark,
+                                      obj_description('player_matches_ai'::regclass, 'pg_class') as built_from from ({rows}) r""").fetchone()
+        if only_if_changed and now["mark"] == now["built_from"]:
+            return
         conn.execute("refresh materialized view concurrently player_matches_ai")
         conn.execute("refresh materialized view concurrently player_seasons_ai")
+        conn.execute(sql.SQL("comment on materialized view player_matches_ai is {}").format(now["mark"]))
 
 
 def known_match_ids(conn):
