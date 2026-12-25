@@ -541,21 +541,30 @@ def played_in(conn, players, season):
     )}
 
 
-def top_players(conn, stat_key, n, team_id, only):
-    """team_id counts only what players did for that team, whichever team they are at now."""
+def top_players(conn, stat, n, team_id, only):
+    """team_id counts only what players did for that team, whichever team they are at now. A game without a Detailed stat isn't counted, and "counted" is how many have it."""
+    parts = stat.split("_and_")
+    detailed = MATCH_STATS[parts[0]][0] == "d"
+    value = lambda s: f"({MATCH_STATS[s][0]}.stats->>'{MATCH_STATS[s][1]}')::numeric"
+    # The source has the other stats for every game. Reading the stats is slow, so each is read only once.
+    sums = {s: f"sum({value(s)})" if detailed else f"sum(coalesce({value(s)}, 0))" for s in parts}
+    counted = f"count(*)::int as games, count({value(stat)})::int as counted" if detailed else ", ".join(f"{total}::int as {s}" for s, total in sums.items())
+    # Ranked as it is shown, so that two players on the same number are level.
+    total = f"round({' + '.join(sums.values())}, 2)"
     return conn.execute(
-        f"""select player_id, name, total from (
-               select p.id as player_id, p.name, sum(coalesce((a.stats->>%(key)s)::numeric, 0))::int as total,
-                      rank() over (order by sum(coalesce((a.stats->>%(key)s)::numeric, 0)) desc) as pos
+        f"""select * from (
+               select p.id as player_id, p.name, {total}::float as total, {counted},
+                      rank() over (order by {total} desc nulls last) as pos
                from appearances a
                join matches m on m.id = a.match_id
                join players p on p.id = a.player_id
+               {"left join detailed_stats d on d.match_id = a.match_id and d.player_id = a.player_id" if detailed else ""}
                where (%(team)s::text is null or a.team_id = %(team)s) and {limits("a.team_id")}
                group by p.id, p.name
            ) ranked
            where pos <= %(n)s and total > 0
            order by total desc, name""",
-        {"key": stat_key, "team": team_id, "n": n, **only},
+        {"team": team_id, "n": n, **only},
     ).fetchall()
 
 

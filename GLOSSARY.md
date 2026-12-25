@@ -160,6 +160,10 @@ _Avoid_: Outcome, W/L
 A pass that leads directly to a shot. The Source calls it a "shot assist".
 _Avoid_: Key pass, shot assist
 
+**Yellow card**:
+A yellow card the Source credits to a player in a match. The app has them for every Covered season, and a red card is never counted as one.
+_Avoid_: Booking, card (it may be a red one)
+
 **G+A**:
 Goals plus assists, counted as two separate credits even when they come in the same match.
 _Avoid_: GA, goal involvements, goal contributions
@@ -183,7 +187,7 @@ _Avoid_: H2H record, rivalry history
 ### Verified queries
 
 **Player season stat**:
-One player's Season total for one stat, or for goals and assists as two separate counts, for example "How many goals has Haaland scored this season?" It can count one past season or every Covered season, home or away games only, games against one team, or only the games he played for one team, even one he has left. Against a team, for a team he has left, or for a player without an Appearance this season, every Covered season counts unless the question names one.
+One player's Season total for one stat (goals, assists, yellow cards or a Detailed stat), or for goals and assists as two separate counts, for example "How many goals has Haaland scored this season?" It can count one past season or every Covered season, home or away games only, games against one team, or only the games he played for one team, even one he has left. Against a team, for a team he has left, or for a player without an Appearance this season, every Covered season counts unless the question names one.
 
 **Player recent form**:
 One player's stats over his last N Appearances, for example "Salah's goals in his last 9 games". It can count only home or away games, games against one team or games in one Tracked competition: his "last 5 away games" are his last five away Appearances.
@@ -199,11 +203,11 @@ A Tracked competition's standings exactly as the Source publishes them, includin
 _Avoid_: League table (the Champions League has no league table in this sense)
 
 **Top players**:
-The players ranked by one stat in one Tracked competition or in all of them, for one season or every Covered season, home or away. It can cover one team's players only, and then counts what each did for that team, even if he has left. Players tied at the cut-off are all included.
+The players ranked by goals, assists, G+A, Chances created, xG or yellow cards in one Tracked competition or in all of them, for one season or every Covered season, home or away. It can cover one team's players only, and then counts what each did for that team, even if he has left. Players tied at the cut-off are all included. A game without the stat isn't counted, and the Answer says so. The fewest, or any other stat, gets a Computed Answer.
 _Avoid_: Leaderboard, top scorers (the stat may be assists)
 
 **Player comparison**:
-Two players' Season totals for the same stats, side by side, with the same choice of season, home or away, and opponent as Player season stat.
+Two players' Season totals for the same stats, side by side, with the same choice of stat, season, home or away, and opponent as Player season stat.
 
 **Head-to-head** (Verified query):
 The Head-to-head matches between two teams and their Results: all of them when the question asks for a record or a count or names a season, or else the last N. An unclear "Arsenal vs Chelsea" gives the last 5. A full record covers every Covered season unless the question names one, and says "in the last five seasons". It can count one Tracked competition or only Leagues. Home or away means the first team's.

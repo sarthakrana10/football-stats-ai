@@ -20,7 +20,7 @@ COMPETITION_BLANK = {**COMPETITIONS, "league": "the league"}
 ACROSS_LEAGUES = "across the five leagues"
 # How many of those tied for first an Answer names.
 MOST_NAMED = 3
-STAT_KEYS = {"goals": "totalGoals", "assists": "goalAssists"}
+STAT_KEYS = {"goals": "totalGoals", "assists": "goalAssists", "yellow_cards": "yellowCards"}
 
 
 @dataclass(frozen=True, kw_only=True)

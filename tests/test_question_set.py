@@ -78,6 +78,13 @@ EXPECTED = {
     "How many hat-tricks has Erling Haaland scored this season?": "Erling Haaland (Manchester City): 0 hat-tricks in 6 games this season",
     "In how many games has Erling Haaland scored this season?": "Erling Haaland (Manchester City): 5 games with 1 or more goals in 6 games this season",
     "Who does Erling Haaland score against most?": "Erling Haaland (Manchester City): most goals in the last five seasons: 1 against 5 clubs, including Chelsea, Arsenal and Barcelona",
+    "Which five Premier League players create the most chances?": "Premier League, most chances created this season: top 1",
+    "Most goals and assists combined in the Premier League this season": "Premier League, most goals and assists this season: top 10 (17 players, as ties at the cut-off are included)",
+    "Top 3 players by expected goals in the Premier League": "Premier League, most xG this season: top 1",
+    "Which Manchester City player has been booked the most this season?": "Manchester City, most yellow cards this season: top 7",
+    "Has Phil Foden or Erling Haaland had more yellow cards this season?": "Phil Foden (Manchester City): 0 yellow cards; Erling Haaland (Manchester City): 0 yellow cards this season",
+    "Compare Erling Haaland and Phil Foden by xG": "Erling Haaland (Manchester City): 4.39 xG from 4 of 6 games; Phil Foden (Manchester City): xG n/a this season",
+    "How many yellow cards has Phil Foden picked up?": "Phil Foden (Manchester City): 0 yellow cards this season",
     "Who will win the league?": answer.COULDNT_VERIFY,
 }
 
@@ -174,7 +181,7 @@ def test_a_default_is_not_a_missing_detail(ask, question, request_, assumption):
 
 
 def test_there_are_a_few_dozen_questions_covering_every_type():
-    assert 30 <= len(CASES) <= 65
+    assert 30 <= len(CASES) <= 80
     assert {e["query"] for _, e in CASES} == {
         *library.DEFINITIONS, "none",
     }

@@ -84,7 +84,7 @@ The Verified queries are listed with the blanks each one takes. Every other blan
 
 {library.prompt()}
 
-If no Verified query fits, the question asks for something a query's blanks can't express (such as "against top 6 teams", "since January", "since 2023/24", "from 2023 to 2025", "last 3 seasons", the most anyone has in one game or one season, this season compared with last, next season, a month, a date, "in games he started", a player's stats for one club on any query but player_season_stat, or a season on a query that takes none), its stat is not one a query lists word for word (big chances, cards, tackles and fouls are not listed, and big chances are not chances), or the question names more than two players, the query is "none" with every blank null. "rephrasings" is null too: a question match records could answer, such as "Haaland's goals in games he started" or "Which team has the most points away from home?", is never an opinion, even when no Verified query fits it.
+If no Verified query fits, the question asks for something a query's blanks can't express (such as "against top 6 teams", "since January", "since 2023/24", "from 2023 to 2025", "last 3 seasons", the most anyone has in one game or one season, this season compared with last, next season, a month, a date, "in games he started", a player's stats for one club on any query but player_season_stat, or a season on a query that takes none), its stat is not one a query lists word for word (big chances, red cards, tackles and fouls are not listed, and big chances are not chances), or the question names more than two players, the query is "none" with every blank null. "rephrasings" is null too: a question match records could answer, such as "Haaland's goals in games he started" or "Which team has the most points away from home?", is never an opinion, even when no Verified query fits it.
 
 These everyday words mean a stat, so a question that uses one is never an opinion: {json.dumps(rules.GLOSSARY)}. If no Verified query has that stat, the query is "none" and "rephrasings" is null.
 
@@ -745,6 +745,14 @@ def venue_of_team(request, question, venue):
     return venue if between(team, opponent) else {"home": "away", "away": "home"}[venue] if between(opponent, team) else None
 
 
+def names_another_stat(request, question):
+    """Whether the question names a recorded stat in full, and the request has another one. Goals, assists and minutes are left out, as they also say other things, such as "in the last 10 minutes"."""
+    named = {c for c in db.MATCH_STATS if re.search(rf"\b{re.escape(rules.stat_name(c))}\b", question, re.I)}
+    # "Big chances created" doesn't name chances created.
+    named = {c for c in named if not any(c != other and c in other for other in named)} - {"goals", "assists", "minutes"}
+    return bool(named) and request.stat not in db.RATIOS and not any(c in (request.stat or "") for c in named)
+
+
 def another_way(conn, request, question):
     """Whether the question needs a Computed Answer, whatever the AI picked."""
     word = rules.everyday_word(question)
@@ -755,6 +763,8 @@ def another_way(conn, request, question):
     if request.query == "none":
         return False
     blanks = library.blanks(request.query)
+    if "stat" in blanks and names_another_stat(request, question):
+        return True
     if HAT_TRICK.search(question) and (request.query, request.at_least) != ("big_games", 3):
         return True
     if not library.fits(request, question) or request.stat == "points" and N_GAMES.search(in_digits(question)):
