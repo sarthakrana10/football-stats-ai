@@ -19,7 +19,7 @@ The short text in an Answer that puts the numbers in context. It may only mentio
 _Avoid_: Commentary, explanation
 
 **Card**:
-The short version of an Answer that the page draws: one plain sentence, and where it fits one big number, a side-by-side score, a row of games or bars. Built by code from the same rows as the Proof, never by the AI. It names the seasons it covers, and when the question named none, its first button asks for the other choice: all five seasons or this one. "This season" is not offered when the player has left the club asked about or has not played this season. When the question named no competition and more than one match counts, its line ends with "League and Champions League games only." A reply that a player hasn't played this season is not an Answer, but uses a Card for its one button.
+The short version of an Answer that the page draws: one plain sentence, and where it fits one big number, a side-by-side score, a row of games or bars. Built by code from the same rows as the Proof, never by the AI. It names the seasons it covers, and when the question named none, its first button asks for the other choice: all five seasons or this one. "This season" is not offered when the player has left the club asked about or has not played this season, or not in the competition asked about. When the question named no competition and more than one match counts, its line ends with "League and Champions League games only." A reply that a player hasn't played this season, or not in that competition, is not an Answer, but uses a Card for its one button. It has no button if he never played there in the Covered seasons.
 _Avoid_: Widget, tile, headline
 
 **Tie**:

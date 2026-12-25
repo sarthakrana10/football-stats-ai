@@ -55,7 +55,7 @@ def test_a_season_without_an_appearance_is_not_available_and_not_zero(ask):  # n
     assert body["summary"] == "Played in 2024/25, 2025/26 and 2026/27."
     assert [(g["value"], g["note"], g["hit"]) for g in body["card"]["strip"]] == [("–", "not available", False), ("–", "not available", False), (3, "1 game", True), (0, "1 game", False), (2, "3 games", False)]
     assert (body["card"]["tab"], body["card"]["chips"]) == ("Dee, by season", ["And goals?", "Cy Dee last 5 games"])
-    assert ask({**SEASONS, "competition": "ita.1"}, "Ann Bee goals each season in Serie A")["message"] == "Ann Bee has no appearances in the last five seasons in Serie A."
+    assert ask({**SEASONS, "competition": "ita.1"}, "Ann Bee goals each season in Serie A")["message"] == "Ann Bee hasn't played in Serie A in the last five seasons."
 
 
 # Rates
@@ -149,7 +149,7 @@ def test_games_without_the_stat_are_not_counted_as_zero(ask, rates):  # noqa: F8
     body = ask({**BIG, "stat": "shots", "at_least": 2}, "How many games has Ann Bee had 2 or more shots in?")
     assert body["headline"] == "Ann Bee (PSV): 1 game with 2 or more shots from 2 of 4 games this season"
     assert ask({**BIG, "stat": "shots", "season": "last"}, "Games with a shot for Ann Bee last season")["message"] == "Ann Bee's shots aren't available in 2025/26."
-    assert ask({**BIG, "competition": "ita.1"}, "In how many Serie A games has Ann Bee scored?")["message"] == "Ann Bee has no appearances this season in Serie A yet."
+    assert ask({**BIG, "competition": "ita.1"}, "In how many Serie A games has Ann Bee scored?")["message"] == "Ann Bee hasn't played in Serie A in the last five seasons."
 
 
 @pytest.mark.parametrize("request_, question", [

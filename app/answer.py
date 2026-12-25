@@ -209,19 +209,23 @@ def absent(conn, players, teams, current):
     return {pair: last.get(pair) for pair in product(players, teams) if last.get(pair) != current}
 
 
-def without_a_game(conn, players, current):
-    """The names of those players who have no Appearance this season in any Tracked competition."""
-    played = db.played_in(conn, [row["id"] for row in players], current) if players else set()
-    return [row["name"] for row in players if row["id"] not in played]
+def without_a_game(conn, players, current, competitions=None):
+    """The names of those players who have no Appearance this season, in these competitions if the question is about some, and a sentence that says so.
+    Then a sentence for when none of the players had one there in any Covered season, or None."""
+    played = db.played_in(conn, [row["id"] for row in players], current - 4) if players else set()
+    there = {(player, season) for player, season, competition in played if not competitions or competition in competitions}
+    missing = [row for row in players if (row["id"], current) not in there]
+    if not missing:
+        return [], "", None
+    place = competitions and ("the league" if set(competitions) == set(LEAGUES) else " or ".join(the(COMPETITIONS[c]) for c in COMPETITIONS if c in competitions))
+    elsewhere = any((row["id"], current) == found[:2] for row in missing for found in played)
+    text = lambda rows, where, when: f"{names_list([row['name'] for row in rows])} {'hasn' if len(rows) == 1 else 'haven'}'t played{where} {when}."
+    never = text(players, f" in {place}", "in the last five seasons") if place and not there else None
+    return [row["name"] for row in missing], text(missing, f" in {place}" if place and elsewhere else "", "this season"), never
 
 
-def not_played_text(names):
-    return f"{names_list(names)} {'hasn' if len(names) == 1 else 'haven'}'t played this season."
-
-
-def not_played_reply(names, chips):
-    """The reply to a question about this season if none of its players has played in it. The page shows the buttons of a Card also with a message."""
-    text = not_played_text(names)
+def not_played_reply(text, chips):
+    """The reply to a question that none of its players has a game for. The page shows the buttons of a Card also with a message."""
     return {"message": text, "card": {"say": text, "chips": chips}, "no_data": True}
 
 
@@ -241,13 +245,15 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
     if not context["found"]:
         del context["found"]
     players = list(read.named["players"].values())
-    not_played = without_a_game(conn, players, current)
+    not_played, not_played_text, never = without_a_game(conn, players, current, None if read.excluded else read.only_competitions())
     if not_played:
         context["not_played_this_season"] = not_played
     # "Arsenal's points this season without Saka" can still be answered.
     nobody_played = not_played and len(not_played) == len(players) and not rules.LEAVES_OUT.search(question)
+    if nobody_played and never:
+        return not_played_reply(never, [])
     if nobody_played and rules.asked_seasons(question, current) == {current}:
-        return not_played_reply(not_played, [ALL_FIVE])
+        return not_played_reply(not_played_text, [ALL_FIVE])
     sent = {"question": question, **context}
     covered = range(current - 4, current + 1)
     word = rules.everyday_word(question)
@@ -274,7 +280,7 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
             seasons = seasons_in(reply, rows)
             meant, named = seasons_meant(conn, question, reply, read.named, current, covered, not_played)
             if nobody_played and meant == {current}:
-                return not_played_reply(not_played, [ALL_FIVE])
+                return not_played_reply(not_played_text, [ALL_FIVE])
             problem, note, check = check_computed(reply, rows, seasons, covered), None, "rows"
             if not problem or problem == NO_ROWS:
                 (problem, note), check = sql_checks.check_query(reply.sql, raw, question, probe), "query"
@@ -318,7 +324,7 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
                 if counted and (line := seasons_line(sentence, counted, covered)):
                     result["card"]["line"] = line
                 if not_played and meant == set(covered) and not rules.says_when(question, current):
-                    add_to_line(result["card"], not_played_text(not_played))
+                    add_to_line(result["card"], not_played_text)
                 if not read.names_competitions() and sql_checks.counts_both_kinds(reply.sql) and not sql_checks.about_one_match(reply.sql, probe):
                     add_competitions(result["card"])
                 if note:
@@ -846,14 +852,16 @@ def build_answer(conn, request, question="", read=None):
     })
     current = db.current_season(conn)
     players = [row for slot, row in request._named.items() if kind_of(request, slot) == "players"]
-    not_played = without_a_game(conn, players, current)
+    not_played, not_played_text, never = without_a_game(conn, players, current, request.only()["competitions"])
+    if never:
+        return not_played_reply(never, [])
     note = None
     if "season" in library.blanks(request.query):
         note = fill_seasons(conn, request, question, current, not_played)
     # The last 5 games have no season blank, and would come from earlier seasons.
     asked_now = request._seasons == [current] or not request._seasons and (rules.asked_seasons(question, current) == {current} or request.season == "this")
     if asked_now and not_played and len(not_played) == len(players):
-        return not_played_reply(not_played, [ALL_FIVE] if has_earlier_seasons(request, current) else [])
+        return not_played_reply(not_played_text, [ALL_FIVE] if has_earlier_seasons(request, current) else [])
     request._scope = scope(request, current)
     if request.query == "none":
         result = {"message": OPINION, "rephrasings": request.rephrasings[:2]}
@@ -871,13 +879,13 @@ def build_answer(conn, request, question="", read=None):
         if not request._seasons and "last five seasons" not in (result["card"].get("line") or ""):
             add_to_line(result["card"], seasons_line("", set(found["seasons"]), range(current - 4, current + 1)))
         if not_played and len(request._seasons or ()) > 1 and not rules.says_when(question, current):
-            add_to_line(result["card"], not_played_text(not_played))
+            add_to_line(result["card"], not_played_text)
         if not request.competition and request.games != 1 and not (read and read.names_competitions()):
             add_competitions(result["card"])
         # In a comparison the other player may have played this season.
         this_season = not_played and request._seasons == [current]
         if this_season:
-            result["coverage_note"] = not_played_text(not_played)
+            result["coverage_note"] = not_played_text
         if request._left_club or not_played:
             result["card"]["chips"] = [c for c in result["card"]["chips"] if "this season" not in c]
             switch = ALL_FIVE if this_season else None
