@@ -1,10 +1,10 @@
 import os
 import unicodedata
 
-import psycopg
 from psycopg import sql
-from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+
+from app import times
 
 ASKS = """
 create table if not exists asks (visitor text not null, asked_at timestamptz not null);
@@ -249,7 +249,7 @@ create index if not exists player_matches_ai_player_idx on player_matches_ai (pl
 
 
 def connect():
-    return psycopg.connect(os.environ["DATABASE_URL"], prepare_threshold=None, row_factory=dict_row)
+    return times.connect("main", os.environ["DATABASE_URL"])
 
 
 def create_tables(conn):

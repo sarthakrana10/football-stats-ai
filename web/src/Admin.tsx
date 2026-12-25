@@ -24,6 +24,8 @@ type Detail = Question & {
   trace: {
     calls: Call[]
     request: Record<string, unknown> | null
+    read_by?: 'code' | 'ai' | null
+    times?: { connections: { to: string; ms: number }[]; names_ms: number; queries: { sql: string; ms: number }[] }
     rewritten?: string | null
     error: string | null
     answer: Record<string, unknown> | null
@@ -166,6 +168,7 @@ export default function Admin() {
 
   if (detail) {
     const answer = detail.trace?.answer
+    const times = detail.trace?.times
     return (
       <main>
         <button type="button" className="link" onClick={() => { setDetail(null); setNotice('') }}>Back to questions</button>
@@ -190,6 +193,7 @@ export default function Admin() {
           {notice && <p className="message" role="status">{notice}</p>}
           {!detail.trace && <p>The trace has been removed.</p>}
           {detail.trace?.rewritten && <p>Rewritten as: {detail.trace.rewritten}</p>}
+          {detail.trace?.read_by && <p>Read by: {detail.trace.read_by === 'ai' ? 'the AI' : 'code'}</p>}
           {typeof answer?.read_as === 'string' && <p>Read as: {answer.read_as}</p>}
           {Array.isArray(answer?.assumptions) && answer.assumptions.length > 0 && <p>Assumed: {answer.assumptions.join(', ')}</p>}
           <h3>Answer as shown</h3>
@@ -216,6 +220,21 @@ export default function Admin() {
               </tbody>
             </table>
           </div>
+          {times && <>
+            <h3>Times</h3>
+            <div className="table-scroll" role="region" aria-label="Times" tabIndex={0}>
+              <table>
+                <thead>
+                  <tr><th>Part</th><th>Time</th></tr>
+                </thead>
+                <tbody>
+                  {times.connections.map((c, i) => <tr key={`connection ${i}`}><td>Connecting ({c.to})</td><td>{c.ms} ms</td></tr>)}
+                  <tr><td>Finding names, with their queries</td><td>{times.names_ms} ms</td></tr>
+                  {times.queries.map((q, i) => <tr key={`query ${i}`}><td>{q.sql}</td><td>{q.ms} ms</td></tr>)}
+                </tbody>
+              </table>
+            </div>
+          </>}
           <h3>Error</h3>
           {detail.trace?.error ? <pre className="table-scroll">{detail.trace.error}</pre> : <p>None</p>}
         </article>
