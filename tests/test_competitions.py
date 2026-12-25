@@ -186,7 +186,7 @@ def test_head_to_head_counts_each_teams_wins_and_the_draws(ask, conn):
 
 def test_head_to_head_draw_is_counted(ask):
     body = ask("City v Arsenal")
-    assert body["headline"] == "Manchester City 0 wins, Arsenal 0 wins and 1 draw in their last 1 meeting (only 1 in the last five seasons)"
+    assert body["headline"] == "Manchester City 0 wins, Arsenal 0 wins and 1 draw in their last meeting (only 1 in the last five seasons)"
     assert body["proof"][0]["result"] == "Draw"
 
 
@@ -199,7 +199,7 @@ def test_head_to_head_is_the_same_whichever_team_comes_first(ask):
 def test_head_to_head_shootout_is_a_draw_with_the_shootout_noted(ask, conn):
     db.save_match(conn, *espn.parse_match(shootout_match(1, 1, 3, 4)))
     body = ask("City v Barcelona")
-    assert body["headline"] == "Manchester City 0 wins, Barcelona 0 wins and 1 draw in their last 1 meeting (only 1 in the last five seasons)"
+    assert body["headline"] == "Manchester City 0 wins, Barcelona 0 wins and 1 draw in their last meeting (only 1 in the last five seasons)"
     assert body["proof"][0]["result"] == "Draw (Manchester City won 4-3 on penalties)"
     assert body["proof"][0]["competition"] == "Champions League"
 

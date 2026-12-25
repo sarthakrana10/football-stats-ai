@@ -75,7 +75,7 @@ found.competitions gives the code of each competition the question names, keyed 
 "unknown", if it is there, lists words that match no player or team in the data. If the question uses them as the name of a player or team, put them in the blank as they are written, or in full for a short name such as "KDB".
 
 These blanks mean the same on every query that takes them. Each is null unless the question asks for it:
-- competition: one of {json.dumps(COMPETITIONS)} (code to name), written as the code, or "league". {LEAGUE} For those five the blank is "league", except on competition_table and rate_ranking, which need one competition: there it is null.
+- competition: one of {json.dumps(COMPETITIONS)} (code to name), written as the code, or "league". {LEAGUE} For those five the blank is "league", except on competition_table and rate_ranking, which need one competition: there it is null. "Domestic" and "top flight" mean "league" too. If the question names no competition and no league, as in "Compare Rice and Palmer in shots last season", it is null, which counts every competition: never write "league" as a guess. Only points on team_comparison are always "league" then.
 - season: "this" for this season, "last" for last season (also "last term" or "the previous season"), "before last" for the season before last or two seasons ago, and "every" if {EVERY}. Null if the question doesn't say, as in "Salah goals" or "Rice's goals for West Ham": never write "this" as a guess. For a season written as a year, the year it starts, such as 2023 for "2023/24" or "23/24". Never work out a year from words like "last season".
 - venue: "home" or "away", for home games only or away games only.
 - against: the one team the matches were played against, such as Chelsea in "Haaland's goals against Chelsea".
@@ -571,9 +571,13 @@ HAT_TRICK = re.compile(r"\bhat[- ]?tricks?\b", re.I)
 
 def fill_left_out(request, read, question):
     """The request with the competition, "league", home or away the question names in a blank the AI left empty, where that has only one meaning.
-    A League it names also takes the place of "league". Points count League matches only, so with them an empty competition is "league"."""
+    A League it names also takes the place of "league". Points count League matches only, so with them an empty competition is "league".
+    A "league" the AI wrote is taken out if nothing in the question asks for it."""
     blanks, only, venue = library.blanks(request.query), read.only_competitions(), rules.venue(question)
-    if rules.LEAVES_OUT.search(question):
+    leaves_out = rules.LEAVES_OUT.search(question)
+    if request.competition == "league" and request.stat != "points" and not only and not read.maybe_league and not (leaves_out and (read.excluded or read.competitions)):
+        request = request.model_copy(update={"competition": None})
+    if leaves_out:
         return request
     filled = {}
     if request.stat == "points" and not request.competition:

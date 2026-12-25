@@ -134,8 +134,8 @@ def test_meetings_in_one_season_are_all_counted(ask):
     assert last["headline"] == "PSV 1 win, Ajax 0 wins and 0 draws in their 1 meeting in 2025/26"
     assert last["card"]["say"] == "PSV won their only meeting in 2025/26."
     latest = ask({**MEETINGS, "season": "this", "games": 1}, "Who won the most recent PSV v Ajax match this season?")
-    assert latest["headline"] == "PSV 0 wins, Ajax 1 win and 0 draws in their last 1 meeting this season"
-    assert ask({**MEETINGS, "season": "last"}, "Last 5 PSV v Ajax in 2025/26")["headline"].endswith("in their last 1 meeting in 2025/26")
+    assert latest["headline"] == "PSV 0 wins, Ajax 1 win and 0 draws in their last meeting this season"
+    assert ask({**MEETINGS, "season": "last"}, "Last 5 PSV v Ajax in 2025/26")["headline"].endswith("in their last meeting in 2025/26")
     assert ask({**MEETINGS, "games": 2}, "Last 2 PSV v Ajax")["headline"].endswith("in their last 2 meetings")
 
 
@@ -220,7 +220,7 @@ def test_venue_on_rankings_comparisons_and_meetings(ask):
     assert pair["card"]["say"] == "Ann Bee has more goals at home this season."
     meetings = ask({**MEETINGS, "venue": "away"}, "PSV away record against Ajax")
     assert [r["home"] for r in meetings["proof"]] == ["Ajax"]
-    assert meetings["headline"] == "PSV 0 wins, Ajax 0 wins and 1 draw in their last 1 meeting with PSV away (only 1 in the last five seasons)"
+    assert meetings["headline"] == "PSV 0 wins, Ajax 0 wins and 1 draw in their last meeting with PSV away (only 1 in the last five seasons)"
     assert meetings["card"]["say"] == "They drew their last meeting with PSV away."
 
 
@@ -292,7 +292,7 @@ def test_the_competition_blank_on_recent_games_and_meetings(ask):
     player = ask(q("player_recent_form", player="Ann Bee", stat="goals", games=2, competition="eng.1"), "Ann Bee last 2 Premier League games")
     assert player["headline"] == "Ann Bee (PSV): 2 goals in his last 2 games in the Premier League"
     meetings = ask({**MEETINGS, "competition": "esp.1"}, "PSV v Ajax in La Liga")
-    assert meetings["headline"].endswith("in their last 1 meeting in La Liga (only 1 in the last five seasons)")
+    assert meetings["headline"].endswith("in their last meeting in La Liga (only 1 in the last five seasons)")
 
 
 @pytest.mark.parametrize("request_, question", [
@@ -401,6 +401,37 @@ def test_every_query_with_a_competition_blank_takes_the_league(ask, cup, request
     assert ("in the league" if one else "across the five leagues") in body["card"]["say"] and "all competitions" not in body["card"]["say"]
     assert ("the league" if one else "all five leagues") in body["read_as"]
     assert "Champions League" not in str(body["proof"]) and "/league/league" not in str(body["proof"])
+
+
+@pytest.mark.parametrize("request_, question, headline", [
+    (GOALS, "Ann Bee goals this season", "Ann Bee (PSV): 9 goals this season (2 Premier League, 2 La Liga, 5 Champions League)"),
+    (GOALS, "How many goals has Ann Bee scored in all competitions?", "9 goals this season (2 Premier League"),
+    (GOALS, "How many goals has Premier League star Ann Bee scored in all competitions?", "9 goals this season (2 Premier League"),
+    (GOALS, "Ann Bee goals this season, not assists", "9 goals this season (2 Premier League"),
+    (PAIR, "Who has more goals, Ann Bee or Cy Dee?", "Ann Bee (PSV): 9 goals; Cy Dee (Ajax): 1 goal this season"),
+    (RECORD, "How have PSV done this season?", "PSV: 2 wins, 2 draws and 1 loss, 10 goals for and 4 against, 2 clean sheets this season"),
+    ({**TOP, "team": "PSV"}, "PSV top scorer", "PSV, most goals this season: top 1"),
+    (q("team_ranking", stat="goals", limit=1), "Which team has the most goals?", "Most goals this season: PSV with 10"),
+])
+def test_a_league_the_ai_adds_by_itself_is_not_used(ask, cup, request_, question, headline):
+    body = ask({**request_, "competition": "league"}, question)
+    assert headline in body["headline"] and "league" not in body["headline"] and not computed(ask), body["headline"]
+
+
+@pytest.mark.parametrize("question", [
+    "Ann Bee domestic goals", "Ann Bee's top-flight goals", "Ann Bee goals in the top division", "Ann Bee legue goals", "Ann Bee goals across the leagues", "Ann Bee goals, not counting Europe",
+    "Ann Bee goals in all competitions, but not the Champions League", "Ann Bee goals in England", "Ann Bee domestc goals", "Ann Bee goals in the big five",
+])
+def test_other_words_for_the_league_leave_it_to_the_ai(ask, cup, question):
+    assert "4 goals this season in the league" in ask({**GOALS, "competition": "league"}, question)["headline"]
+
+
+def test_a_club_record_asked_for_in_points_keeps_the_league(ask, cup):
+    assert "this season in the league" in ask({**RECORD, "competition": "league"}, "How many points have PSV got this season?")["headline"]
+
+
+def test_a_competition_the_ai_reads_in_the_question_is_left_alone(ask, cup):
+    assert "2 goals this season in the Premier League" in ask({**GOALS, "competition": "eng.1"}, "Ann Bee goals in England")["headline"]
 
 
 def test_a_comparison_adds_up_the_leagues_and_not_all_competitions(ask, cup):

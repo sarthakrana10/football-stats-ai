@@ -46,6 +46,7 @@ CASES = [
     ("Arsenal vs Leeds United head to head", req("head_to_head", team="Arsenal", opponent="Leeds United", games=5)),
     ("How many times have Manchester City beaten Leeds United?", req("head_to_head", team="Manchester City", opponent="Leeds United")),
     ("Compare Erling Haaland and Phil Foden in goals and assists", req("player_comparison", player="Erling Haaland", opponent="Phil Foden", stat="goals_and_assists")),
+    ("Who got more assists last season, Phil Foden or Erling Haaland?", req("player_comparison", player="Phil Foden", opponent="Erling Haaland", stat="assists", season="last")),
     ("Erling Haaland's away goals this season", req("player_season_stat", player="Erling Haaland", stat="goals", season="this", venue="away")),
     ("How many goals does Erling Haaland have against Chelsea?", req("player_season_stat", player="Erling Haaland", stat="goals", against="Chelsea")),
     ("How many goals has Erling Haaland scored for Manchester City this season?", req("player_season_stat", player="Erling Haaland", team="Manchester City", stat="goals", season="this")),

@@ -204,7 +204,7 @@ def meetings_headline(request, found):
     (one, two), (won, lost), n = facts["teams"], facts["wins"], facts["meetings"]
     return (
         f"{one} {plural(won, 'win')}, {two} {plural(lost, 'win')} and {plural(facts['draws'], 'draw')}"
-        f" in their {'last ' if request.games else ''}{plural(n, 'meeting')}{request._scope}" + (f" ({only_found(n)})" if facts["short"] else "")
+        f" in their {'last ' if request.games else ''}{'meeting' if request.games and n == 1 else plural(n, 'meeting')}{request._scope}" + (f" ({only_found(n)})" if facts["short"] else "")
     )
 
 
