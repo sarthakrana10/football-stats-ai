@@ -57,6 +57,10 @@ def test_other_seasons_are_answered_as_asked_without_a_button_for_this_one(ask, 
 @pytest.mark.parametrize("request_, question", [
     ({**HIS, "season": "this"}, "Gus Hay goals this season"), (HIS, "Gus Hay goals this season"), ({**HIS, "season": "this"}, "Gus Hay goals this campaign"),
     ({**HIS, "team": "PSV", "season": "this"}, "Gus Hay goals for PSV this season"),
+    (q("player_recent_form", player="Gus Hay", stat="goals", games=5), "Gus Hay last 5 games this season"),
+    (q("player_recent_form", player="Gus Hay", stat="goals", games=5, season="this"), "Gus Hay last 5 games this campaign"),
+    (q("big_games", player="Gus Hay", stat="goals", at_least=3), "Gus Hay hat-tricks this season"),
+    (q("favourite_opponents", player="Gus Hay", stat="goals"), "Who has Gus Hay scored against most this season?"),
 ])
 def test_asked_for_this_season_the_reply_offers_all_five(ask, request_, question):  # noqa: F811
     body = ask(request_, question)

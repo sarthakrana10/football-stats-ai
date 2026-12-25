@@ -3,7 +3,7 @@ import re
 
 from app import db, names
 from app.card import STRIP_GAMES, by_season_card, count, names_list, natural, surname, the, whose
-from app.rules import COVERAGE, season_name, stat_name, stats_note
+from app.rules import COVERAGE, season_name, stat_name, stat_unit, stats_note
 from app.verified.shared import (
     AGAINST, AVERAGES, COMPETITIONS, STAT_KEYS, WORST, Definition, every_row, match_url, names_or_count, nothing, number, only_found, player_label, player_url, plural, results_url,
     season_lines, split, wants_else,
@@ -56,12 +56,8 @@ def player_strip(proof, stat):
     ][::-1]
 
 
-def unit(stat, n):
-    return re.sub(r"^(goal|assist|shot|minute|chance)s\b", r"\1", stat_name(stat)) if n == 1 else stat_name(stat)
-
-
 def totals_text(totals):
-    return " and ".join(f"{n} {unit(stat, n)}" for stat, n in totals.items())
+    return " and ".join(f"{n} {stat_unit(stat, n)}" for stat, n in totals.items())
 
 
 def player_facts(player, rows, stat):
@@ -120,7 +116,7 @@ def player_card(request, facts, games, line, last=""):
     made["say"] = natural(f"{name} has {totals_text(totals)}{games}{request._scope}")
     if len(totals) > 1:
         return {**made, "number": sum(totals.values()), "unit": stat_name(stat)}
-    return {**made, "unit": unit(stat, totals[stat]), "number": totals[stat]}
+    return {**made, "unit": stat_unit(stat, totals[stat]), "number": totals[stat]}
 
 
 def score_total(stat, rows):
@@ -485,15 +481,15 @@ def find_opponents(conn, request):
 
 def opponents_headline(request, found):
     facts = found["facts"]
-    return f"{facts['label']}: most {stat_name(request.stat)}{request._scope}: {facts['opponents'][0][1]} against {names_or_count(facts['first'], 'clubs').rstrip(',')}{season_games(facts)}"
+    return f"{facts['label']}: most {stat_name(request.stat)}{request._scope}: {facts['opponents'][0][1]} against {names_or_count(facts['first'], 'clubs', '')}{season_games(facts)}"
 
 
 def opponents_card(request, found, question):
     facts, word = found["facts"], stat_name(request.stat)
     name, first, best = facts["player"], facts["first"], facts["opponents"][0][1]
     return {
-        "tab": f"{surname(name)}, favourite opponents", "number": best, "unit": word[:-1] if best == 1 and word in ("goals", "assists", "shots", "minutes") else word,
-        "say": f"{whose(name)} most {word} against one club{request._scope}: {best}, against {names_or_count(first, 'clubs').rstrip(',')}.",
+        "tab": f"{surname(name)}, favourite opponents", "number": best, "unit": stat_unit(request.stat, best),
+        "say": f"{whose(name)} most {word} against one club{request._scope}: {best}, against {names_or_count(first, 'clubs', '')}.",
         "bars": [{"name": opponent, "value": total} for opponent, total in facts["opponents"]],
         "chips": [f"{name} goals against {first[0]}", f"{name} last 5 games"],
     }

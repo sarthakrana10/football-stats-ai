@@ -261,10 +261,16 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
             return {"message": OUTSIDE_DATA}
         reject = lambda check, reason: rejected.append({"check": check, "reason": reason, "query": reply.sql})
         try:
-            raw, tie = ties.find(conn, reply.sql, run_sql(reply.sql), question, probe)
+            raw, tie = ties.find(conn, reply.sql, run_sql(reply.sql), reply.headline, probe)
         except psycopg.Error as e:
             check, problem = "query runs", f"The query failed: {str(e).splitlines()[0]}. Write one SELECT that reads only player_matches_ai and player_seasons_ai."
         else:
+            message = played = None
+            # A total gives one row, with 0 or nothing, also for a day without a match.
+            if not any(v for r in raw for v in r.values() if not isinstance(v, str)):
+                message, played = no_match_that_day(conn, sql_checks.one_date(reply.sql, probe), read.named)
+                if message:
+                    raw, tie = [], None
             rows = [{k: shown(v) for k, v in r.items()} for r in raw]
             seasons = seasons_in(reply, rows)
             meant, named = seasons_meant(conn, question, reply, read.named, current, covered, not_played)
@@ -281,7 +287,6 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
                 check, problem = "everyday word", f'"{word[0]}" means {word[1]}. Answer with {word[1]}.'
             if not rows:
                 if not problem:
-                    message, played = no_match_that_day(conn, sql_checks.one_date(reply.sql, probe), read.named)
                     if message:
                         return {"message": message, "no_data": True}
                     found_nothing += not played
@@ -292,7 +297,9 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
                 wrong = lambda headline: headline_fault(headline, rows, question, seasons, usable, current, tie)
                 season = one_season(reply.sql, seasons)
                 reply.headline = tidy_headline(reply.headline, season, current)
-                if tie and tie.many:
+                if tie and tie.listed and not wrong(reply.headline) and tie.names_all(filled(reply.headline, rows)):
+                    tie = None
+                elif tie and tie.many:
                     reply.headline = tie.sentence(reply.headline, lambda text: not wrong(text), lambda text: without_tied(text, tie) != text)
                 elif wrong(reply.headline):
                     reply.headline = tidy_headline(repaired_headline(client, question, seasons, rows), season, current)
@@ -313,7 +320,7 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
                     result["card"]["line"] = line
                 if not_played and meant == set(covered) and not rules.says_when(question, current):
                     add_to_line(result["card"], not_played_text(not_played))
-                if not read.names_competitions() and sql_checks.counts_both_kinds(reply.sql):
+                if not read.names_competitions() and sql_checks.counts_both_kinds(reply.sql) and not sql_checks.about_one_match(reply.sql, probe):
                     add_competitions(result["card"])
                 if note:
                     result["cutoff_note"] = note
@@ -806,8 +813,10 @@ def build_answer(conn, request, question="", read=None):
     note = None
     if "season" in library.blanks(request.query):
         note = fill_seasons(conn, request, question, current, not_played)
-        if not_played and len(not_played) == len(players) and request._seasons == [current]:
-            return not_played_reply(not_played, [ALL_FIVE] if has_earlier_seasons(request, current) else [])
+    # The last 5 games have no season blank, and would come from earlier seasons.
+    asked_now = request._seasons == [current] or not request._seasons and (rules.asked_seasons(question, current) == {current} or request.season == "this")
+    if asked_now and not_played and len(not_played) == len(players):
+        return not_played_reply(not_played, [ALL_FIVE] if has_earlier_seasons(request, current) else [])
     request._scope = scope(request, current)
     if request.query == "none":
         result = {"message": OPINION, "rephrasings": request.rephrasings[:2]}
@@ -826,7 +835,7 @@ def build_answer(conn, request, question="", read=None):
             add_to_line(result["card"], seasons_line("", set(found["seasons"]), range(current - 4, current + 1)))
         if not_played and len(request._seasons or ()) > 1 and not rules.says_when(question, current):
             add_to_line(result["card"], not_played_text(not_played))
-        if not request.competition and not (read and read.names_competitions()):
+        if not request.competition and request.games != 1 and not (read and read.names_competitions()):
             add_competitions(result["card"])
         # In a comparison the other player may have played this season.
         this_season = not_played and request._seasons == [current]

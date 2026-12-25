@@ -44,6 +44,26 @@ def test_a_day_without_a_match_is_said_after_one_query_with_the_nearest_matches(
     assert last(conn) == ("no data", 1)
 
 
+TOTAL = "select {} from player_matches_ai where {} and match_date = '{}'"
+
+
+@pytest.mark.parametrize("total, who, question, message", [
+    ("sum(goals) as goals", "player = 'Ann Bee'", "How many goals did Ann Bee score on 10 November 2026?", "I have no Ann Bee match on 10 November 2026."),
+    ("count(*) as goals", "player = 'Ann Bee' and goals > 0", "How many goals did Ann Bee score on 10 November 2026?", "I have no Ann Bee match on 10 November 2026."),
+    ("'Ann Bee' as player, coalesce(sum(goals), 0) as goals, count(*) > 0 as played", "player = 'Ann Bee'", "Ann Bee goals on 10 November 2026", "I have no Ann Bee match on 10 November 2026."),
+    ("max(goals_for) as goals", "team = 'PSV'", "How many goals did PSV score on 10 November 2026?", "I have no PSV match on 10 November 2026."),
+])
+def test_a_total_for_a_day_without_a_match_is_no_match_and_not_zero(ask_sql, conn, total, who, question, message):  # noqa: F811
+    assert ask_sql(question, (None, TOTAL.format(total, who, "2026-11-10")), headline="It was {1.goals}")["message"].startswith(message)
+    assert last(conn) == ("no data", 1)
+
+
+@pytest.mark.parametrize("total", ["sum(goals) as goals", "count(*) filter (where goals > 0) as goals"])
+def test_a_zero_on_a_day_with_a_match_stays(ask_sql, conn, total):  # noqa: F811
+    body = ask_sql("How many goals did Ann Bee score on 5 November 2026?", (None, TOTAL.format(total, "player = 'Ann Bee'", "2026-11-05")), headline="She scored {1.goals}")
+    assert body["headline"] == "She scored 0" and last(conn) == ("answered", 1)
+
+
 @pytest.mark.parametrize("condition", [
     "match_date between '2026-11-10' and date '2026-11-10'", "match_date >= '2026-11-10' and match_date < '2026-11-11'", "to_char(match_date, 'DD/MM/YYYY') = '10/11/2026'",
     "match_id in (select match_id from player_matches_ai where match_date = make_date(2026, 11, 10))", "season = 2026 and (match_date = '2026-11-10' and goals_for > 0)",

@@ -92,6 +92,11 @@ def stat_name(column):
     return re.sub(r"^x([ga])\b", lambda m: f"x{m[1].upper()}", text)
 
 
+def stat_unit(stat, n):
+    """What a number of a stat is called, such as "goal" for 1."""
+    return re.sub(r"^(goal|assist|shot|minute|chance)s\b", r"\1", stat_name(stat)) if n == 1 else stat_name(stat)
+
+
 def season_name(season):
     return f"{season}/{(season + 1) % 100:02d}"
 

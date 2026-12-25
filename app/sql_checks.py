@@ -31,7 +31,6 @@ SHARED, SIDE = MATCH | {"competition", "season"}, {"team", "team_id", "opponent"
 OTHER_SIDE = {"team": "opponent", "opponent": "team", "goals_for": "goals_against", "goals_against": "goals_for", **{c: c for c in SHARED}}
 MAX_ROWS = 20
 TOP_N = re.compile(r"^(?:show me |who are )?(?:the )?top (\d+)\b(?! (?:leagues|teams|clubs))(?!.*\b(?:each|every|(?:by|per) (?:season|league|competition|team|club))\b)", re.I)
-SUPERLATIVE = re.compile(r"\b(?:most|best|highest|top|fewest|least|lowest|worst|longest|shortest|biggest|largest|greatest)\b(?! recent)", re.I)
 # A season filter that is more than "season = 2026".
 OTHER_SEASONS = re.compile(r"\bseason\s*(?:<|>|!|(?:not\s+)?(?:in|between)\b|=(?!\s*\d{4}\b(?!\s*[-+])))", re.I)
 WHO_MOST = re.compile(r"^(?:who|which player)\b.*\b(?:most|best|highest|fewest|lowest|worst)\b(?! recent)", re.I)
@@ -407,6 +406,22 @@ class Query:
         return any(s.expression.args.get("limit") and (order := s.expression.args.get("order")) and columns_in(key := self.expand(order.expressions[0].this, s)) & MATCH
                    and not is_measure(key) for s in self.scopes)
 
+    def one_match(self, scope):
+        """Whether a scope reads one match only: one that it names, that another query picks out, or the latest."""
+        order = scope.expression.args.get("order")
+        if self.limit(scope) == 1 and order and columns_in(key := self.expand(order.expressions[0].this, scope)) & MATCH and not is_measure(key):
+            return True
+        for test in self.tests(scope):
+            if isinstance(test, (exp.EQ, exp.In)) and not test.this.find(exp.Select) and self.labels([test.this], scope) and self.labels([test.this], scope) <= MATCH:
+                picked = test.args.get("query") or test.args.get("expression")
+                if isinstance(picked, exp.Subquery):
+                    members = self.scope_of(picked)
+                    if self.limit(members) == 1 or isinstance(members.expression.selects[0].unalias(), (exp.Max, exp.Min)) or self.one_match(members):
+                        return True
+                elif test.find(exp.Literal) and len(test.expressions) < 2:
+                    return True
+        return any(isinstance(s, Scope) and self.one_match(s) for _, s in scope.selected_sources.values())
+
     def with_ties(self):
         select, order, limit = self.outer.expression, self.outer.expression.args.get("order"), self.limit()
         found = self.lead(order, self.outer)
@@ -649,6 +664,15 @@ def one_date(sql, probe):
     except psycopg.Error:
         return None
     return days[0]["match_date"] if len(days) == 1 else None
+
+
+def about_one_match(sql, probe):
+    """Whether a query is about one date or one match, so that it can't add up competitions."""
+    try:
+        query = Query(sql)
+        return query.one_match(query.outer) or one_date(sql, probe) is not None
+    except SqlglotError:
+        return False
 
 
 def counts_games_for(sql, players, teams):

@@ -139,6 +139,11 @@ def test_competitions_that_are_level_are_all_named(ask):  # noqa: F811
     assert sorted(body["headline"].removesuffix(", with 3").split(" and ")) == ["Ligue 1", "Serie A"]
 
 
+def test_a_ranking_without_a_limit_is_still_a_tie(ask):  # noqa: F811
+    body = accepted(ask, "Ligue 1 scoring this season", TOTALS.format("fra.1", ""), headline="{1.player} leads Ligue 1 with {1.goals} goals")
+    assert body["headline"].startswith("4 players lead Ligue 1 with 3 goals. The three best known are ")
+
+
 # Verified queries
 
 @pytest.fixture

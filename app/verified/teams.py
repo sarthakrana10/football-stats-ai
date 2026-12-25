@@ -3,10 +3,10 @@ import re
 from itertools import groupby
 
 from app import db, names
-from app.card import STRIP_GAMES, by_season_card, count, names_list, natural, team_strip, whose
+from app.card import STRIP_GAMES, by_season_card, count, names_list, natural, short_date, team_strip, whose
 from app.rules import ALL_COMPETITIONS, stat_name
 from app.verified.shared import (
-    AGAINST, AVERAGES, COMPETITIONS, LEAGUES, LEAST, NAMED, RATES, WORST, Definition, every_row, match_url, names_or_count, nothing, only_found, plural, results_url, season_lines,
+    AGAINST, AVERAGES, COMPETITIONS, LEAGUES, LEAST, MOST_NAMED, RATES, WORST, Definition, every_row, match_url, names_or_count, nothing, only_found, plural, results_url, season_lines,
     split, team_match, wants_else,
 )
 
@@ -404,7 +404,7 @@ def find_biggest(conn, request):
 
 def biggest_text(request, facts):
     top = facts["top"]
-    shown = names_list(top) if len(top) <= NAMED else f"{len(top)} matches. The three most recent are {names_list(top[:NAMED])}"
+    shown = names_list(top) if len(top) <= MOST_NAMED else f"{len(top)} matches. The three most recent are {names_list(top[:MOST_NAMED])}"
     return f"{whose(facts['team']) if facts['team'] else 'The'} {RESULTS[request.stat][0]}{request._scope}: {shown}"
 
 
@@ -477,7 +477,7 @@ def find_streak(conn, request):
         "facts": {
             "team": team["name"], "length": len(run), "first": run[-1]["kickoff"].date(), "last": run[0]["kickoff"].date(),
             "going": run[0] is rows[0] and rows[0]["season"] == current, "tied": len(tied),
-            "earlier": [(r[-1]["kickoff"].date(), r[0]["kickoff"].date()) for r in tied[1:NAMED]],
+            "earlier": [(r[-1]["kickoff"].date(), r[0]["kickoff"].date()) for r in tied[1:MOST_NAMED]],
         },
     }
 
@@ -487,7 +487,7 @@ def streak_length(request, facts):
 
 
 def run_dates(first, last):
-    first, last = (f"{day.day} {day:%b %Y}" for day in (first, last))
+    first, last = map(short_date, (first, last))
     return f"on {last}" if first == last else f"from {first} to {last}"
 
 
@@ -495,7 +495,7 @@ def streak_ties(facts):
     """The other runs as long as this one: both if there are three, or the two before it if there are more."""
     if facts["tied"] == 1:
         return ""
-    others = "The two before it were" if facts["tied"] > NAMED else "The other was" if facts["tied"] == 2 else "The others were"
+    others = "The two before it were" if facts["tied"] > MOST_NAMED else "The other was" if facts["tied"] == 2 else "The others were"
     return f" It is the latest of {facts['tied']} runs this long. {others} {names_list([run_dates(*run) for run in facts['earlier']])}."
 
 

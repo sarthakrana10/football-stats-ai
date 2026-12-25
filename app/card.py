@@ -47,6 +47,10 @@ def team_strip(proof):
     ][::-1]
 
 
+def short_date(day):
+    return f"{day.day} {day:%b %Y}"
+
+
 def names_list(names):
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
@@ -88,7 +92,7 @@ def add_to_line(card, text):
 
 
 def add_competitions(card):
-    """Says after the rest of the line which competitions an Answer over all of them counts."""
+    """Says after the rest of the line which competitions an Answer over all of them counts. Not for one match, which was in only one."""
     add_to_line(card, "League and Champions League games only.")
 
 

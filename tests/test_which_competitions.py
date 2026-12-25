@@ -28,6 +28,9 @@ def test_a_verified_card_says_which_competitions_count_after_the_seasons(ask, cu
     (TOP, "Top scorers in the Premier League"),
     (GOALS, "Ann Bee league and Champions League goals"),
     (q("team_comparison", team="PSV", opponent="Ajax", stat="points"), "Who has more points, PSV or Ajax?"),
+    # One match.
+    (q("player_recent_form", player="Ann Bee", stat="goals", games=1), "Ann Bee's last game"),
+    (q("team_recent_form", team="PSV", games=1), "PSV's last match"),
 ])
 def test_a_verified_card_leaves_it_out_for_a_named_competition_or_the_league(ask, cup, request_, question):  # noqa: F811
     body = ask(request_, question)
@@ -51,3 +54,20 @@ def test_a_verified_card_leaves_it_out_for_a_named_competition_or_the_league(ask
 def test_a_computed_card_says_it_in_the_same_words(ask_sql, cup, question, sql, said):  # noqa: F811
     body = ask_sql(question, (None, sql))
     assert body["card"]["line"] == (f"In 2026/27. {LINE}" if said else "In 2026/27."), body
+
+
+LAST = "(select {} from player_matches_ai where team = 'PSV'{})"
+
+
+@pytest.mark.parametrize("condition, end, said", [
+    ("match_date = '2026-11-09'", "", False), ("match_id = '86'", "", False), ("match_id in ('86')", "", False),
+    (f"match_id = {LAST.format('match_id', ' order by match_date desc limit 1')}", "", False), (f"match_date = {LAST.format('max(match_date)', '')}", "", False),
+    ("season >= 2022", " order by match_date desc limit 1", False),
+    # The best of all games, several games, and a game that only says which opponent.
+    ("season >= 2022", " order by goals_for desc, match_date desc limit 1", True), ("season >= 2022", " order by match_date desc limit 2", True), ("match_id in ('86', '87')", "", True),
+    (f"opponent = {LAST.format('opponent', ' order by match_date desc limit 1')}", "", True),
+])
+def test_a_computed_card_about_one_match_leaves_it_out(ask_sql, condition, end, said):  # noqa: F811
+    sql = f"select match_date, opponent, goals_for from player_matches_ai where player = 'Ann Bee' and {condition}{end}"
+    body = ask_sql("A match of Ann Bee", ("every", sql), headline="Done")
+    assert (LINE in body["card"].get("line", "")) is said

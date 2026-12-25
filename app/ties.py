@@ -9,10 +9,10 @@ from sqlglot.errors import SqlglotError
 
 from app import db, names
 from app.ai_db import ROW_LIMIT
-from app.card import names_list, the
-from app.rules import season_name, stat_name
-from app.sql_checks import MATCH, SUPERLATIVE, Query, columns_in, ranked_column, same_for_both
-from app.verified.shared import COMPETITIONS, NAMED
+from app.card import names_list, short_date, the
+from app.rules import season_name, stat_unit
+from app.sql_checks import MATCH, TEAM_GOALS, Query, columns_in, ranked_column, same_for_both
+from app.verified.shared import COMPETITIONS, MOST_NAMED
 
 THINGS = {"player": "players", "team": "clubs", "opponent": "clubs", "season": "seasons", "competition": "competitions"}
 # What a sentence may call them, next to how many they are.
@@ -20,8 +20,6 @@ CALLED = {"player": {"players", "scorers", "goalscorers", "men"}, "team": {"team
           "season": {"seasons", "times"}, "competition": {"competitions", "leagues"},
           "game": {"games", "matches", "times", "occasions", "performances", "hat-tricks"}}
 SHARING = {"share", "shared", "are", "were", "have", "tied", "tie", "level", "joint", "way"}
-ASKS_WHO = re.compile(r"\bwho\b|\b(?:which|what) (?:\S+ )?(?:players?|teams?|clubs?)\b|^\W*(?:the )?(?:players|teams|clubs)\b", re.I)
-RECORD = re.compile(r"\brecords?\b", re.I)
 # What a sentence about one can say next for it to be true of many, and how it is then written.
 VERBS = {"has": "have", "leads": "lead", "holds": "hold", "shares": "share", "tops": "top",
          **{w: w for w in ("had", "have", "lead", "led", "hold", "held", "share", "scored", "recorded", "made", "won", "kept", "with")}}
@@ -37,7 +35,8 @@ class Tie:
     unit: str
     scope: str
     order: str | None  # What the first three are.
-    by_people: bool  # Whether the question asks who, and not for the games or seasons.
+    by_people: bool  # Whether the AI's sentence is about who, and not the games or seasons.
+    listed: bool  # Whether the query returned all it found, as a list does, and didn't pick out the top.
 
     def __post_init__(self):
         rows = {}
@@ -46,10 +45,10 @@ class Tie:
             rows.setdefault((self.who == "player" and r.get("player_id") or r[self.who]) if self.occasion else i, r)
         self.people = [self.name(r) for r in rows.values()]
         # The rows stop at the limit, so beyond it only the games can be counted.
-        self.by_people = bool(self.who) and (not self.occasion or self.by_people and self.total == len(self.rows))
+        self.by_people = bool(self.who) and (not self.occasion or self.by_people and len(self.people) > 1 and self.total == len(self.rows))
         self.count = len(self.people) if self.by_people and self.occasion else self.total
         self.things = THINGS.get(self.who, "results") if self.by_people else f"{self.occasion}s"
-        self.many = self.count > NAMED
+        self.many = self.count > MOST_NAMED
 
     def name(self, row):
         value = row[self.who]
@@ -61,7 +60,7 @@ class Tie:
         return " ".join(filter(None, (
             self.who and len(self.people) > 1 and self.name(row),
             self.occasion == "game" and row.get("opponent") and f"against {row['opponent']}",
-            self.occasion == "game" and hasattr(day, "strftime") and f"on {day.day} {day:%b %Y}",
+            self.occasion == "game" and hasattr(day, "strftime") and f"on {short_date(day)}",
             self.occasion == "season" and f"in {season_name(row['season'])}",
         )))
 
@@ -73,6 +72,9 @@ class Tie:
 
     def named(self, text):
         return [p for p in self.people if p in text]
+
+    def names_all(self, text):
+        return len(self.named(text)) == len(self.people) > 0
 
     def leaves_out(self, text):
         """Whether a sentence names some of two or three but not all."""
@@ -106,36 +108,42 @@ class Tie:
             return None
         return before + text if self.same_for_all(before + text) else None
 
+    def first_three(self, shown):
+        return f"{f'The three {self.order}' if self.order else 'Three of them'} are {names_list(shown)}."
+
     def more(self, headline, text):
         """What code adds after the sentence. "text" is the sentence with its values filled in."""
         if self.many:
-            shown = self.people[:NAMED] if self.by_people else [self.label(r) for r in self.rows[:NAMED]]
-            return f"{f'The three {self.order}' if self.order else 'Three of them'} are {names_list(shown)}." if all(shown) and len(set(shown)) == NAMED else ""
+            shown = self.people[:MOST_NAMED] if self.by_people else [self.label(r) for r in self.rows[:MOST_NAMED]]
+            return self.first_three(shown) if all(shown) and len(set(shown)) == MOST_NAMED else ""
         added = [f"{names_list(self.people)} are level."] if len(self.people) > 1 and not self.named(text) else []
         quoted = {i for i, c in re.findall(r"\{(\d+)\.(\w+)\}", headline) if c in ("opponent", "match_date", "season")}
         if self.occasion and self.total > max(len(self.people), 1) and len(quoted) < self.total:
-            shown = [self.label(r) for r in self.rows[:NAMED]]
+            shown = [self.label(r) for r in self.rows[:MOST_NAMED]]
             told = all(shown) and len(set(shown)) == len(shown)
             added.append(f"It happened in {self.total} {self.occasion}s" + (
-                "." if not told else f": {names_list(shown)}." if self.total <= NAMED else f". The three {self.order} are {names_list(shown)}."))
+                "." if not told else f": {names_list(shown)}." if self.total <= MOST_NAMED else f". {self.first_three(shown)}"))
         return " ".join(added)
 
 
-def find(conn, sql, raw, question, probe):
-    """The rows, with all that are tied for first if the query's limit left some out, and the Tie if there is one."""
+def find(conn, sql, raw, headline, probe):
+    """The rows, with all that are tied for first if the query's limit left some out, and the Tie if there is one.
+    What is ranked comes from the query, and whether the fan asked who comes from the AI's headline, never from the question's words."""
     try:
         query = Query(sql)
         column, key = ranked_first(query, list(raw[0]) if raw else [])
         split = query.outer.expression.args.get("offset") or any(w.args.get("partition_by") for e in query.shown for w in e.find_all(exp.Window))
         distinct = query.outer.expression.args.get("distinct")
-        if not column or split or distinct and distinct.args.get("on") or not (SUPERLATIVE.search(question) or RECORD.search(question)):
+        if not column or split or distinct and distinct.args.get("on"):
             return raw, None
         best = 1 if column == "rank" else raw[0][column]
         tied = [r for r in raw if r[column] == best]
         if not tied or not isinstance(best, (int, float, Decimal)):
             return raw, None
         games = query.level(query.outer) == "match" and not (distinct and not MATCH & set(raw[0]))
-        cut = len(tied) == len(raw) and len(raw) >= (query.limit() or ROW_LIMIT)
+        full = len(raw) >= (query.limit() or ROW_LIMIT)
+        listed = not full and column != "rank" and highest(query) != key
+        cut = full and len(tied) == len(raw)
         total, undated = len(tied), games and "match_date" not in raw[0]
         if cut or undated and len(tied) > 1:
             for dated in (True, False) if undated else (False,):
@@ -152,7 +160,8 @@ def find(conn, sql, raw, question, probe):
     except SqlglotError:
         return raw, None
     who = next((c for c in ("player", "team") if c in tied[0]), None) if games else who_varies(tied)
-    if not games and not who:
+    # Players sorted by their team's goals are those of one match, and don't share a record.
+    if not games and not who or games and who == "player" and key is not None and columns_in(key) and columns_in(key) <= TEAM_GOALS:
         return raw, None
     if games and who != "player" and key is not None and same_for_both(key):
         # Such a match can have a row for each of its teams.
@@ -161,17 +170,27 @@ def find(conn, sql, raw, question, probe):
         tied, total = once, total * len(once) // len(tied)
     if total < 2:
         return raw, None
+    days = [r.get("its_date") or r.get("match_date") for r in tied]
+    # Those of one game, or one day, can't be told apart by how recent they are.
+    games = games and not (who and None not in days and len(set(days)) == 1)
     order, occasion = None, "game" if games else None
     if games:
-        tied = sorted(tied, key=lambda r: str(r.get("its_date") or r.get("match_date") or ""), reverse=True)
-        order = "most recent"
+        if None not in days:
+            tied, order = sorted(tied, key=lambda r: str(r.get("its_date") or r.get("match_date")), reverse=True), "most recent"
     elif who == "season":
         tied, order = sorted(tied, key=lambda r: r["season"], reverse=True), "most recent"
     elif who in ("player", "team", "opponent"):
         occasion = "season" if len({r["season"] for r in tied if r.get("season")}) > 1 else None
         place = names.fame(conn, "players" if who == "player" else "teams")
         tied, order = sorted(tied, key=lambda r: min(place(r.get(f"{who}_id")), place(r[who]))), "best known"
-    return raw, Tie(tied, total, who, occasion, unit_of(column, key, best), scope, order, bool(ASKS_WHO.search(question)))
+    quoted = {c for _, c in re.findall(r"\{(\d+)\.(\w+)\}", headline)}
+    return raw, Tie(tied, total, who, occasion, unit_of(column, key, best), scope, order, who in quoted and not quoted & {"opponent", "season", *MATCH}, listed)
+
+
+def highest(query):
+    """What a query sets equal to the highest or lowest there is, or None."""
+    return next((query.expand(test.this, query.outer) for test in query.conditions(query.outer)
+                 if isinstance(test, exp.EQ) and isinstance(test.expression, exp.Subquery) and test.expression.find(exp.Max, exp.Min)), None)
 
 
 def ranked_first(query, shown):
@@ -179,11 +198,8 @@ def ranked_first(query, shown):
     key, column = ranked_column(query, shown)
     if key or column:
         return (column if not key or key[0] == 0 else None), key and key[1]
-    for test in query.conditions(query.outer):
-        if isinstance(test, exp.EQ) and isinstance(test.expression, exp.Subquery) and test.expression.find(exp.Max, exp.Min):
-            key = query.expand(test.this, query.outer)
-            return next((name for name, e in zip(shown, query.shown) if e == key), None), key
-    return None, None
+    key = highest(query)
+    return next((name for name, e in zip(shown, query.shown) if e == key), None), key
 
 
 def all_tied(query, column, best, dated, has_date):
@@ -211,9 +227,7 @@ def unit_of(column, key, best):
     read = columns_in(key) if isinstance(key, (exp.Column, exp.Sum, exp.Max, exp.Min)) else ()
     stat = next(iter(read)) if len(read) == 1 else None
     if stat in {*db.MATCH_STATS, *db.RATIOS, "apps", *(f"{c}_per90" for c in db.PER90)}:
-        word = stat_name(stat)
-        if best == 1 and word in ("goals", "assists", "shots", "minutes"):
-            word = word[:-1]
+        word = stat_unit(stat, best)
         return f"{value}% {word.removesuffix(' %')}" if word.endswith(" %") else f"{value} {word}"
     return f"{value} ({column.replace('_', ' ')})" if len(column) > 2 else value
 

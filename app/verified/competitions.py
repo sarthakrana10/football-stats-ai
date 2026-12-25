@@ -179,7 +179,7 @@ def rates_headline(request, found):
 
 
 def rates_summary(request, found):
-    return f"{names_or_count(found['facts']['leaders'], 'players').rstrip(',')}: {found['facts']['best']} {stat_name(request.stat)}."
+    return f"{names_or_count(found['facts']['leaders'], 'players', '')}: {found['facts']['best']} {stat_name(request.stat)}."
 
 
 def rates_card(request, found, question):

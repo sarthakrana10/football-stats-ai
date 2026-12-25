@@ -3,7 +3,7 @@ import re
 import time
 
 from app import db, rules
-from app.verified.shared import COMPETITIONS, LEAGUES, NAMED
+from app.verified.shared import COMPETITIONS, LEAGUES, MOST_NAMED
 
 RELOAD_SECONDS = 600
 WORDS_IN_A_NAME = 5
@@ -201,7 +201,7 @@ def fame(conn, kind):
 
 def leaders(conn, kind, rows):
     """Those tied for first, best known first if there are too many to name them all."""
-    if len(rows) <= NAMED:
+    if len(rows) <= MOST_NAMED:
         return rows
     place = fame(conn, kind)
     return sorted(rows, key=lambda r: place(r["player_id" if kind == "players" else "team_id"]))
