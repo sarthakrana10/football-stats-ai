@@ -83,9 +83,13 @@ def seasons_line(text, seasons, covered):
     return None if seasons <= named else f"In {names_list([rules.season_name(s) for s in sorted(seasons)])}."
 
 
+def add_to_line(card, text):
+    card["line"] = f"{card.get('line') or ''} {text}".strip()
+
+
 def add_competitions(card):
     """Says after the rest of the line which competitions an Answer over all of them counts."""
-    card["line"] = f"{card.get('line') or ''} League and Champions League games only.".strip()
+    add_to_line(card, "League and Champions League games only.")
 
 
 def with_switch(chips, switch):
