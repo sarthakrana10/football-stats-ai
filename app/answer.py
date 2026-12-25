@@ -8,11 +8,10 @@ from decimal import Decimal
 from itertools import product
 from typing import Literal
 
-import anthropic
 import psycopg
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
-from app import db, names, rules, sql_checks, ties
+from app import db, names, rules, runware, sql_checks, ties
 from app.card import ALL_FIVE, THIS_SEASON, add_competitions, add_to_line, computed_card, names_list, seasons_line, the, with_switch
 from app.rules import season_name, season_names
 from app.verified import library
@@ -458,7 +457,7 @@ def repaired_headline(client, question, seasons, rows):
             "rows": rows[:REPAIR_ROWS]}
     try:
         return ask_ai(client, FIX, json.dumps(sent, ensure_ascii=False), Headline, think=False).headline
-    except (anthropic.APIError, ValueError):
+    except (runware.APIError, ValueError):
         return ""
 
 
@@ -560,7 +559,9 @@ def today():
 
 
 def ai_client():
-    return anthropic.Anthropic(auth_token=os.environ["RUNWARE_API_KEY"], base_url="https://api.runware.ai", max_retries=0)
+    """The AI library, for the tools the owner runs. The site uses runware.Client, as loading the library takes seconds."""
+    import anthropic
+    return anthropic.Anthropic(auth_token=os.environ["RUNWARE_API_KEY"], base_url=runware.URL, max_retries=0)
 
 
 def season_label(season, current):

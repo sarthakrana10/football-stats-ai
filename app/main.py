@@ -11,17 +11,16 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Literal
 
-import anthropic
 import psycopg
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, BaseModel, Field
 
-from app import ai_db, db, names as name_finder, rules
+from app import ai_db, db, names as name_finder, rules, runware
 from app.db import DETAILED_FROM_SEASON
 from app.sync import COMPETITIONS
 from app.answer import (
-    COMPUTE, COULDNT_VERIFY, FIX, MODEL, NOBODY, NO_PENALTIES, OUTSIDE_DATA, OUT_OF_TIME, PROMPT_VERSION, REWRITE, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, another_way,
+    COMPUTE, COULDNT_VERIFY, FIX, MODEL, NOBODY, NO_PENALTIES, OUTSIDE_DATA, OUT_OF_TIME, PROMPT_VERSION, REWRITE, USD_PER_MILLION_TOKENS, Request as AnswerRequest, another_way,
     as_table, build_answer, computed_answer, fill_left_out, in_full, interpret, left_out, names_shown, nobody, not_held, read_since, settle, unpicked_in_sql, who_was_meant,
 )
 
@@ -76,7 +75,7 @@ def get_connect():
 
 
 def get_client():
-    return ai_client()
+    return runware.Client()
 
 
 def get_run_sql():
@@ -112,11 +111,11 @@ class RecordingAI:
 
     def call(self, **kwargs):
         seconds = min(CALL_SECONDS, self.left())
-        # The library's timeout restarts with every byte it gets, so the wait is limited here too.
+        # The client's timeout restarts with every byte it gets, so the wait is limited here too.
         pool = ThreadPoolExecutor(1)
         try:
             return pool.submit(self.client.messages.create, timeout=seconds, **kwargs).result(seconds)
-        except (TimeoutError, anthropic.APITimeoutError):
+        except (TimeoutError, runware.APITimeoutError):
             raise OutOfTime(f"The AI call took over {seconds:.1f} seconds") from None
         finally:
             pool.shutdown(wait=False)
@@ -126,8 +125,8 @@ class RecordingAI:
         started = datetime.now(timezone.utc)
         try:
             response = self.call(**kwargs)
-        except anthropic.APIError as e:
-            if isinstance(e, anthropic.APIStatusError) and e.status_code < 500 and e.status_code not in (408, 409, 429):
+        except runware.APIError as e:
+            if isinstance(e, runware.APIStatusError) and e.status_code < 500 and e.status_code not in (408, 409, 429):
                 raise
             time.sleep(RETRY_WAIT)
             response = self.call(**kwargs)

@@ -1,13 +1,11 @@
 import threading
 from types import SimpleNamespace
 
-import anthropic
-import httpx
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from app import answer, main
+from app import answer, main, runware
 from app.main import app, get_client, get_conn, get_run_sql
 from tests.stand_in import StandInAI, post_picking
 
@@ -18,7 +16,7 @@ SYSTEMS = {"pick": answer.PICK, "compute": answer.COMPUTE, "repair": answer.FIX}
 
 
 def busy(code=529):
-    return anthropic.APIStatusError("too busy", response=httpx.Response(code, request=httpx.Request("POST", "https://example.com")), body=None)
+    return runware.APIStatusError(code, "too busy")
 
 
 class TroubledAI(StandInAI):
@@ -87,7 +85,7 @@ def test_an_ai_call_that_hangs_is_stopped_and_not_tried_again(ask, monkeypatch, 
 
 
 def test_a_call_the_ai_library_times_out_is_not_tried_again(ask):
-    ask.ai.failures["pick"] = [anthropic.APITimeoutError(httpx.Request("POST", "https://example.com"))]
+    ask.ai.failures["pick"] = [runware.APITimeoutError()]
     timed_out(ask, "pick", "took over")
     assert len(ask.ai.sent) == 1
 
@@ -98,7 +96,7 @@ def test_an_ai_call_gets_fifteen_seconds_or_the_time_left(ask):
     assert ask.ai.timeouts == [15, 13, 13]
 
 
-@pytest.mark.parametrize("error", [busy(), busy(429), anthropic.APIConnectionError(request=httpx.Request("POST", "https://example.com"))])
+@pytest.mark.parametrize("error", [busy(), busy(429), runware.APIConnectionError()])
 def test_an_ai_call_that_fails_at_once_is_tried_once_more(ask, error):
     ask.ai.failures["pick"] = [error]
     assert ask()["headline"] == "Ann Bee has 3"

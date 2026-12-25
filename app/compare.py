@@ -21,7 +21,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Literal
 
-import anthropic
 import psycopg
 from pydantic import BaseModel, ConfigDict
 
@@ -29,6 +28,9 @@ from pydantic import BaseModel, ConfigDict
 from app import ai_db, answer, db
 from app import main as page
 from app.main import Ask, RecordingAI
+
+# Older versions make their AI calls with the anthropic library.
+ai_calls = getattr(page, "runware", None) or page.anthropic
 
 ROOT = Path(__file__).resolve().parent.parent
 QUESTIONS = ROOT / ".scratch/done/quicker-answers/questions/unseen.json"
@@ -60,8 +62,8 @@ class CappedAI:
     """Counts what every process spends in one file, and stops before the cap could be passed."""
     def __init__(self, client, ledger, cap):
         # The library's own retries would not be counted, so they are made here instead.
-        self.tries = 1 + client.max_retries
-        self.client, self.ledger, self.cap = client.with_options(max_retries=0), ledger, cap
+        self.tries = 1 + getattr(client, "max_retries", 0)
+        self.client, self.ledger, self.cap = client.with_options(max_retries=0) if self.tries > 1 else client, ledger, cap
         self.messages = self
 
     def add(self, cost):
@@ -83,8 +85,8 @@ class CappedAI:
             try:
                 response = self.client.messages.create(**kwargs)
                 break
-            except anthropic.APIError as e:
-                refused = isinstance(e, anthropic.APIStatusError)
+            except ai_calls.APIError as e:
+                refused = isinstance(e, ai_calls.APIStatusError)
                 if refused:
                     self.add(-worst)
                 if not left or refused and e.status_code < 500 and e.status_code not in (408, 409, 429):
@@ -126,7 +128,7 @@ class StandInAI:
 
 
 def capped_ai(job):
-    return CappedAI(StandInAI() if job["trial"] else answer.ai_client(), job["ledger"], job["cap"])
+    return CappedAI(StandInAI() if job["trial"] else page.get_client(), job["ledger"], job["cap"])
 
 
 def read_only():
@@ -226,7 +228,7 @@ def judge(client, case, given, right, right_later):
         try:
             got = answer.ask_ai(client, JUDGE, json.dumps(sent, default=str, ensure_ascii=False), Grade, "medium")
             return got.verdict, got.reason
-        except (anthropic.APIError, ValueError):
+        except (ai_calls.APIError, ValueError):
             if last:
                 raise
 
@@ -311,7 +313,7 @@ def main(argv=None):
         def mark(r):
             try:
                 r["verdict"], r["reason"] = judge(client, by_id[r["id"]], r, right[r["id"]], later[r["id"]])
-            except (Stopped, anthropic.APIError, ValueError):
+            except (Stopped, ai_calls.APIError, ValueError):
                 r["verdict"] = None
             return r
 
