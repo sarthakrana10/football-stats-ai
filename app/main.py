@@ -22,7 +22,7 @@ from app.db import DETAILED_FROM_SEASON
 from app.sync import COMPETITIONS
 from app.answer import (
     COMPUTE, COULDNT_VERIFY, FIX, MODEL, NOBODY, NO_PENALTIES, OUTSIDE_DATA, OUT_OF_TIME, PROMPT_VERSION, REWRITE, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, another_way,
-    build_answer, computed_answer, fill_left_out, in_full, interpret, left_out, names_shown, nobody, not_held, read_since, settle, unpicked_in_sql, who_was_meant,
+    as_table, build_answer, computed_answer, fill_left_out, in_full, interpret, left_out, names_shown, nobody, not_held, read_since, settle, unpicked_in_sql, who_was_meant,
 )
 
 MAX_QUESTION = 300
@@ -538,6 +538,7 @@ def answer_question(body, conn, ai, state, run_sql):
     if another_way(conn, request, rest):
         request = state["request"] = request.model_copy(update={"query": "none", "rephrasings": None})
     elif request.query != "none":
+        request = state["request"] = as_table(conn, request, rest)
         given = settle(conn, request, read, question)
         if not given:
             given = build_answer(conn, request, question, read)

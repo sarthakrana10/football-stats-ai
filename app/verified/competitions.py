@@ -139,7 +139,7 @@ COMPETITION_TABLE = Definition(
     every_season=False,
     needed=("competition",),
     without='Please name a competition, for example "Show me the Premier League table".',
-    prompt="""a competition's league table or standings this season, such as "Show me the Premier League table".
+    prompt="""a competition's league table or standings this season, such as "Show me the Premier League table" or "Which Bundesliga team has the most points?". Points only at home, only away or in another season are team_ranking.
 - competition.""",
     rules_out=lambda request, question: False,
     find=find_table,

@@ -427,7 +427,7 @@ def test_other_words_for_the_league_leave_it_to_the_ai(ask, cup, question):
 
 
 def test_a_club_record_asked_for_in_points_keeps_the_league(ask, cup):
-    assert "this season in the league" in ask({**RECORD, "competition": "league"}, "How many points have PSV got this season?")["headline"]
+    assert "this season in the league" in ask({**RECORD, "stat": "points", "competition": "league"}, "How many points have PSV got this season?")["headline"]
 
 
 def test_a_competition_the_ai_reads_in_the_question_is_left_alone(ask, cup):

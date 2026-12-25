@@ -38,6 +38,13 @@ def test_other_verified_queries_cover_every_season_too(ask, request_, question, 
     assert said in body.get("headline", "") and body["season"] == "2022/23 to 2026/27" and not computed(ask), body
 
 
+@pytest.mark.parametrize("season", ["every", None, "this", 2022])
+def test_clubs_ranked_by_points_are_not_this_seasons_table(ask, season):  # noqa: F811
+    body = ask(q("team_ranking", stat="points", competition="eng.1", limit=10, season=season), "Premier League clubs ranked by points since 2022/23")
+    assert body["request"]["query"] == "team_ranking" and body["season"] == "2022/23 to 2026/27"
+    assert [(r["team"], r["points"]) for r in body["proof"]][:3] == [("Manchester City", 7), ("PSV", 7), ("Ajax", 5)]
+
+
 @pytest.mark.parametrize("request_, question", [
     *[(GOALS, f"Ann Bee goals {when}") for when in (
         "since 2024/25", "since 2023/24", "since 2023", "since January", "since January 2022", "since 1 October 2022", "since the end of 2022/23", "since the 2022 World Cup",

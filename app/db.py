@@ -396,6 +396,10 @@ def recent_team_matches(conn, team_id, n, only):
     ).fetchall()
 
 
+# 3 for a win and 1 for a draw. A match decided by a shootout is a draw.
+POINTS = "3 * count(*) filter (where gf > ga) + count(*) filter (where gf = ga)"
+
+
 def team_season_record(conn, team_id, only):
     return conn.execute(
         f"""select m.season, m.competition,
@@ -405,7 +409,8 @@ def team_season_record(conn, team_id, only):
                   count(*) filter (where gf < ga)::int as lost,
                   sum(gf)::int as goals_for,
                   sum(ga)::int as goals_against,
-                  count(*) filter (where ga = 0)::int as clean_sheets
+                  count(*) filter (where ga = 0)::int as clean_sheets,
+                  ({POINTS})::int as points
            from matches m
            cross join lateral (select case when m.home_team_id = %(team)s then m.home_score else m.away_score end as gf,
                                       case when m.home_team_id = %(team)s then m.away_score else m.home_score end as ga) s
@@ -425,6 +430,7 @@ TEAM_COUNTS = {
     "wins": ("won", "count(*) filter (where gf > ga)"),
     "draws": ("drawn", "count(*) filter (where gf = ga)"),
     "losses": ("lost", "count(*) filter (where gf < ga)"),
+    "points": ("points", POINTS),
 }
 
 
@@ -434,7 +440,7 @@ def team_ranking(conn, stat, n, uneven, only):
     return conn.execute(
         f"""select * from (
                select *, rank() over (order by total {"" if fewest else "desc"})::int as pos from (
-                   select t.id as team_id, t.name, count(*)::int as played, {TEAM_COUNTS[stat][1]}::int as total, ceil(max(count(*)) over () / 2.0)::int as cutoff
+                   select t.id as team_id, t.name, count(*)::int as played, ({TEAM_COUNTS[stat][1]})::int as total, ceil(max(count(*)) over () / 2.0)::int as cutoff
                    from matches m
                    cross join lateral (values (m.home_team_id, m.home_score, m.away_score), (m.away_team_id, m.away_score, m.home_score)) s (team_id, gf, ga)
                    join teams t on t.id = s.team_id
