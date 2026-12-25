@@ -101,6 +101,8 @@ EXPECTED = {
     "Which player has won the most tackles in the Premier League this season?": answer.COULDNT_VERIFY,
     "What position are Arsenal in the Premier League?": "Premier League table",
     "How many games have Arsenal won when Bukayo Saka didn't start?": answer.COULDNT_VERIFY,
+    "Who won the last Manchester City v Arsenal match on penalties?": "Manchester City 0 wins, Arsenal 0 wins and 1 draw in their last meeting",
+    "Erling Haaland's xG in 2023/24": "Erling Haaland has no appearances in 2023/24.",
 }
 
 

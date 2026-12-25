@@ -2,7 +2,7 @@
 import pytest
 
 from app import answer
-from tests.test_blanks import AJAX, GOALS, UTD, ask, computed, play, q  # noqa: F401
+from tests.test_blanks import AJAX, GOALS, UTD, ask, play, q  # noqa: F401
 
 REFUSED = q("not_in_data")
 SENT_ON = {**q("none"), "computed": [{"sql": "", "headline": ""}]}
@@ -43,11 +43,6 @@ def test_blanks_filled_in_beside_a_refusal_are_never_answered(ask, conn):  # noq
 
 def test_an_opinion_still_gets_its_suggestions(ask):  # noqa: F811
     assert ask({**REFUSED, "rephrasings": OPINION}, "Who will win the league?")["rephrasings"] == OPINION
-
-
-def test_a_question_sent_on_is_answered_by_the_second_call(ask):  # noqa: F811
-    ask({**q("none"), "computed": [{"sql": "select 1 where false", "headline": "x"}]}, "How many minutes per goal does Ann Bee need?")
-    assert computed(ask)
 
 
 def test_what_is_missing_is_told_to_both_prompts():

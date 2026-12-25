@@ -203,7 +203,7 @@ def test_a_declined_case_is_right_only_if_it_is_refused(ai, monkeypatch, capsys,
     accuracy.main(["--spend", "1", "--sample", "1"])
     out = capsys.readouterr().out
     assert f"declined: {0 if verdict else 100}.0% correct" in out
-    assert verdict is None or f"{verdict} (declined): {question}" in out and "expected: a refusal" in out
+    assert verdict is None or f"{verdict} (declined): {question}" in out and "'a refusal'" in out
 
 
 def test_a_verified_case_can_have_sql_as_its_expected_answer(ai, monkeypatch):

@@ -98,6 +98,8 @@ CASES = [
     ("Which player has won the most tackles in the Premier League this season?", req("none")),
     ("What position are Arsenal in the Premier League?", req("competition_table", competition="eng.1")),
     ("How many games have Arsenal won when Bukayo Saka didn't start?", req("none")),
+    ("Who won the last Manchester City v Arsenal match on penalties?", req("head_to_head", team="Manchester City", opponent="Arsenal", games=1)),
+    ("Erling Haaland's xG in 2023/24", req("player_season_stat", player="Erling Haaland", stat="xg", season=2023)),
 ]
 
 

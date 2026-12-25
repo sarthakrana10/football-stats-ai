@@ -532,8 +532,7 @@ def answer_question(body, conn, ai, state, run_sql):
     blanks = plain.read_plain(question, read, db.current_season(conn)) if question == body.question else None
     state["read_by"] = "code" if blanks else "ai"
     request = state["request"] = AnswerRequest(**{**dict.fromkeys(AnswerRequest.model_fields), **blanks}) if blanks else interpret(conn, question, ai, read)
-    refused = request.query == "not_in_data"
-    if refused:
+    if refused := request.query == "not_in_data":
         request = state["request"] = request.model_copy(update={"query": "none"})
     state["step"] = "answer"
     if missing := not_held(conn, question, [request.season] if isinstance(request.season, int) else (), bare=request.query != "none"):

@@ -23,7 +23,7 @@ CALLS = {"verified": 1, "computed": 2.3, "declined": 1}
 OUTPUT_TOKENS = 400
 BLANKS = dict.fromkeys(set(answer.Request.model_fields) - {"query"})
 BAR = {"verified": (0.95, 0), "computed": (0.85, 0.03), "declined": (1, 0)}
-SAVED = ("verified", "computed")  # What test_runs has columns for.
+SAVED_TYPES = ("verified", "computed")  # What test_runs has columns for.
 
 
 class Stopped(Exception):
@@ -84,7 +84,7 @@ def filled_request(case):
 
 def expected(conn, case):
     if case["answer_type"] == "declined":
-        return {"declined": True}
+        return {"rows": [{"reply": "a refusal"}]}
     named = case["names"]
     if isinstance(case["reference"], dict):
         fields = filled_request(case)
@@ -250,7 +250,7 @@ def expected_cost(ai, cases, passes):
         return ai.cost(input=(len(prompt) + 400) / 4, output=OUTPUT_TOKENS)
 
     base = call(answer.PICK)
-    each = {"verified": base, "computed": base + (CALLS["computed"] - 1) * call(answer.COMPUTE), "declined": base}
+    each = {t: base + (n - 1) * call(answer.COMPUTE) for t, n in CALLS.items()}
     return passes * sum(each[c["answer_type"]] for c in cases), round(passes * sum(CALLS[c["answer_type"]] for c in cases))
 
 
@@ -258,10 +258,10 @@ def report(results):
     for r in sorted(results, key=lambda r: (r["verdict"], r["case"]["question"])):
         if r["verdict"] == "correct":
             continue
-        want = r["want"] and r["case"]["answer_type"] != "declined" and (r["want"].get("rows") or totals(r["want"]["request"], r["want"]["proof"]))
+        want = r["want"] and (r["want"].get("rows") or totals(r["want"]["request"], r["want"]["proof"]))
         print(f"\n{r['verdict'].upper()} ({r['case']['answer_type']}): {r['case']['question']}")
         print(f"  got:      {r['given'].get('headline') or r['given'].get('message')}")
-        print(f"  expected: {[{k: str(v) for k, v in row.items()} for row in want[:5]] if want else 'no longer in the data' if r['want'] is None else 'a refusal'}")
+        print(f"  expected: {[{k: str(v) for k, v in row.items()} for row in want[:5]] if want else 'no longer in the data'}")
         if r["picked"]:
             print(f"  picked:   {'; '.join(r['picked'])} (the first choice)")
         if r["given"].get("sql"):
@@ -323,7 +323,7 @@ def main(argv=None):
     if not args.spend:
         print("Nothing was asked. Add --spend USD to pay for it, with USD as the most it may cost.")
         return 0
-    if not args.sample and not {c["answer_type"] for c in cases} >= set(SAVED):
+    if not args.sample and set(SAVED_TYPES) - {c["answer_type"] for c in cases}:
         sys.exit("A full run needs Verified and Computed questions with an expected answer. Nothing was asked.")
     if not args.sample and not saves:
         sys.exit("The test_runs table does not exist yet. Run the sync once, then try again. Nothing was asked.")
@@ -344,7 +344,7 @@ def main(argv=None):
             "prompt_version": answer.PROMPT_VERSION,
             "passes": passes,
             "cost_usd": round(ai.spent, 6),
-            **{f"{t}_{k}": v for t in SAVED for k, v in summarise(results, t).items()},
+            **{f"{t}_{k}": v for t in SAVED_TYPES for k, v in summarise(results, t).items()},
         })
     print("Saved to test_runs.")
     return 0

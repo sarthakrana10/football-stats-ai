@@ -67,7 +67,7 @@ If the latest question only makes sense after the earlier ones, write it out in 
 Keep season words as they were asked, such as "last season". If the latest question already makes sense on its own, return it unchanged.
 Never answer it, and never add a condition nobody asked for."""
 
-MISSING = """a competition not listed above (such as the World Cup or a domestic cup), a national team's games (such as a player's goals for England; the country of a club or a competition is not a national team) or a fact with no column and no way to work it out from the columns (such as goal minutes, penalties, players' positions, ages, managers, possession or saves)"""
+MISSING = """a competition not listed above (such as the World Cup or a domestic cup), a national team's games (such as a player's goals for England; the country of a club or a competition is not a national team) or a fact with no column and no way to work it out from the columns (such as goal minutes, penalty goals or misses, players' positions, ages, managers, possession or saves)"""
 
 PICK = f"""You pick the Verified query that answers a football stats question and fill its blanks, as a JSON request.
 
@@ -91,7 +91,7 @@ These everyday words mean a stat, so a question that uses one is never an opinio
 
 Only if the question asks for an opinion or a prediction, such as "Who is the most underrated player?", "Who is the most important player at Arsenal?" or "Who will win the league?", the query is "none" and "rephrasings" lists exactly two questions that ask for a number one of the Verified queries can measure, such as "Top 10 players by assists in the Premier League". For every other question "rephrasings" is null.
 
-Only if you are sure that the data can't answer the question at all, because it needs {MISSING}, the query is "not_in_data" with every blank null, also when a Verified query has the stat: a player's club goals never answer a question about his goals for a national team. The columns, for each player in each match, are his team, the opponent, competition, season, date, home or away, both teams' goals, whether he started, {", ".join(db.MATCH_STATS)}. What can be worked out from those is not missing, such as minutes per goal, a team's results or its place in the table, and nor is a stat no Verified query has or an unusual question: those are "none" if no Verified query fits. If you aren't sure, the query is "none" too."""
+Only if you are sure that the data can't answer the question at all, because it needs {MISSING}, the query is "not_in_data" with every blank null, also when a Verified query has the stat: a player's club goals never answer a question about his goals for a national team. The columns, for each player in each match, are his team, the opponent, competition, season, date, home or away, both teams' goals, whether he started, {", ".join(db.MATCH_STATS)}. head_to_head also has who won a penalty shootout and its score, so a match two teams decided on penalties is not missing. What can be worked out from those is not missing, such as minutes per goal, a team's results or its place in the table, and nor is a stat no Verified query has or an unusual question: those are "none" if no Verified query fits. If you aren't sure, the query is "none" too."""
 
 RULES = f"""You may read only these two views:
 player_matches_ai: one row per player per match. Columns: player_id, player, team_id, team, match_id, competition, season, match_date, at_home, opponent, goals_for, goals_against, started, {", ".join(db.MATCH_STATS)}.
@@ -251,7 +251,7 @@ def has_left(conn, named, current, sql):
     return any(last and (team not in there_now or sql_checks.counts_games_for(sql, {player, players[player]}, {team, teams[team]})) for (player, team), last in gone.items())
 
 
-def computed_answer(conn, question, client, run_sql, probe, read, rejected, refused=False):
+def computed_answer(conn, question, client, run_sql, probe, read, rejected, refused):
     """Answers with a query the AI writes, unless the first call "refused" the question as not in the data. "rejected" gets each query a check turned down, with the check and its reason."""
     current = db.current_season(conn)
     context = {"current_season": current, **as_found(conn, read)}
