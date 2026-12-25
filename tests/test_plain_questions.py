@@ -111,7 +111,7 @@ def test_this_season_is_the_one_just_finished_until_a_new_match(league, conn):
     ("Old Boy Premier League goals", "Old Boy", "eng.1", "Old Boy (PSV): 2 goals in the last five seasons in the Premier League"),
     ("Old Boy goals this season", "Old Boy", None, "Old Boy hasn't played this season."),
     # He has played this season, but not in this competition.
-    ("Cy Dee Champions League goals", "Cy Dee", "uefa.champions", "Cy Dee has no appearances this season in the Champions League yet."),
+    ("Cy Dee Champions League goals", "Cy Dee", "uefa.champions", "Cy Dee hasn't played in the Champions League in the last five seasons."),
 ])
 def test_a_player_who_is_not_playing_now_gets_the_seasons_the_ais_reading_gives(league, conn, request, question, player, competition, said):
     play(conn, 11, 2025, 17, PSV, ("803", "Manchester United"), (2, 0), [("x8", "Old Boy", PSV, 2, 0)])

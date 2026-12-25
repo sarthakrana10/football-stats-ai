@@ -19,7 +19,7 @@ The short text in an Answer that puts the numbers in context. It may only mentio
 _Avoid_: Commentary, explanation
 
 **Card**:
-The short version of an Answer that the page draws: one plain sentence, and where it fits one big number, a side-by-side score, a row of games or bars. Built by code from the same rows as the Proof, never by the AI. It names the seasons it covers, and when the question named none, its first button asks for the other choice: all five seasons or this one. "This season" is not offered when the player has left the club asked about or has not played this season. When the question named no competition and more than one match counts, its line ends with "League and Champions League games only." A reply that a player hasn't played this season is not an Answer, but uses a Card for its one button.
+The short version of an Answer that the page draws: one plain sentence, and where it fits one big number, a side-by-side score, a row of games or bars. Built by code from the same rows as the Proof, never by the AI. It names the seasons it covers, and when the question named none, its first button asks for the other choice: all five seasons or this one. "This season" is not offered when the player has left the club asked about or has not played this season, or not in the competition asked about. When the question named no competition and more than one match counts, its line ends with "League and Champions League games only." A reply that a player hasn't played this season, or not in that competition, is not an Answer, but uses a Card for its one button. It has no button if he never played there in the Covered seasons.
 _Avoid_: Widget, tile, headline
 
 **Tie**:
@@ -57,7 +57,7 @@ A short label on an Answer for one default the app applied: the season, the stat
 _Avoid_: Tag, hint
 
 **Coverage note**:
-The line on an Answer that says the data covers only part of what was asked, such as "since 2019/20", or that a stat starts later. In a comparison over this season it also says which player hasn't played in it. If the app has none of the seasons asked for, there is no Answer and no nearest season: the reply is "I don't have 2007/08. My data covers 2022/23 to 2026/27."
+The line on an Answer that says the data covers only part of what was asked, such as "since 2019/20", or that a stat starts later. In a comparison over this season it also says which player hasn't played in it, or not in the competition the question names. If the app has none of the seasons asked for, there is no Answer and no nearest season: the reply is "I don't have 2007/08. My data covers 2022/23 to 2026/27."
 _Avoid_: Warning, disclaimer
 
 **Plain question**:
@@ -194,7 +194,7 @@ _Avoid_: H2H record, rivalry history
 ### Verified queries
 
 **Player season stat**:
-One player's Season total for one stat (goals, assists, yellow cards or a Detailed stat), or for goals and assists as two separate counts, for example "How many goals has Haaland scored this season?" It can count one past season or every Covered season, home or away games only, games against one team, or only the games he played for one team, even one he has left. Against a team, for a team he has left, or for a player without an Appearance this season, every Covered season counts unless the question names one.
+One player's Season total for one stat (goals, assists, yellow cards or a Detailed stat), or for goals and assists as two separate counts, for example "How many goals has Haaland scored this season?" It can count one past season or every Covered season, home or away games only, games against one team, or only the games he played for one team, even one he has left. Against a team, for a team he has left, or for a player without an Appearance this season, or none in the competition the question names, every Covered season counts unless the question names one.
 
 **Player recent form**:
 One player's stats over his last N Appearances, for example "Salah's goals in his last 9 games". It can count only home or away games, games against one team or games in one Tracked competition: his "last 5 away games" are his last five away Appearances.

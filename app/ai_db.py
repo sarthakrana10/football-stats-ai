@@ -4,9 +4,8 @@ import time
 
 import psycopg
 from psycopg import sql
-from psycopg.rows import dict_row
 
-from app import db
+from app import db, times
 
 ROLE = "stats_ai"
 VIEWS = ("player_matches_ai", "player_seasons_ai")
@@ -28,7 +27,7 @@ def run(conn, query, schema="public", timeout_ms=TIMEOUT_MS, row_limit=ROW_LIMIT
 def query(text, timeout_ms=TIMEOUT_MS):
     started = time.monotonic()
     try:
-        conn = psycopg.connect(os.environ["AI_DATABASE_URL"], prepare_threshold=None, row_factory=dict_row, connect_timeout=math.ceil(timeout_ms / 1000))
+        conn = times.connect("AI", os.environ["AI_DATABASE_URL"], connect_timeout=math.ceil(timeout_ms / 1000))
     except psycopg.Error:
         raise ConnectionError("Could not connect to the AI database") from None
     with conn:
