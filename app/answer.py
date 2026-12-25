@@ -13,7 +13,7 @@ import psycopg
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from app import db, names, rules, sql_checks
-from app.card import ALL_FIVE, THIS_SEASON, computed_card, names_list, seasons_line, the, with_switch
+from app.card import ALL_FIVE, THIS_SEASON, add_competitions, computed_card, names_list, seasons_line, the, with_switch
 from app.rules import season_name, season_names
 from app.verified import library
 from app.verified.shared import ACROSS_LEAGUES, COMPETITION_BLANK, COMPETITIONS, LEAGUES, number, player_label, plural
@@ -281,6 +281,8 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
                 counted = {s for s in (seen if taken is None else taken) or seasons if s >= first}
                 if counted and (line := seasons_line(headline, counted, covered)):
                     result["card"]["line"] = line
+                if not read.names_competitions() and sql_checks.counts_both_kinds(reply.sql):
+                    add_competitions(result["card"])
                 if note:
                     result["cutoff_note"] = note
                 every_season = meant == set(covered) and not rules.asked_seasons(question, current) and seen
@@ -753,7 +755,7 @@ def up_to_50(n):
     return min(max(n, 1), 50)
 
 
-def build_answer(conn, request, question=""):
+def build_answer(conn, request, question="", read=None):
     games = request.games or library.default(request.query, "games", 5)
     request = request.model_copy(update={
         "games": games and up_to_50(games),
@@ -781,6 +783,8 @@ def build_answer(conn, request, question=""):
         # A query without a season, such as the last 5 games, has it only in its rows. "Only 3 in the last five seasons" already says which.
         if not request._seasons and "last five seasons" not in line:
             result["card"]["line"] = f"{line} {seasons_line('', set(found['seasons']), range(current - 4, current + 1))}".strip()
+        if not request.competition and not (read and read.names_competitions()):
+            add_competitions(result["card"])
         if request._left_club:
             result["card"]["chips"] = [c for c in result["card"]["chips"] if c != THIS_SEASON]
         elif switch := other_seasons(request, question, current):
