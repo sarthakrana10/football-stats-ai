@@ -77,7 +77,7 @@ EXPECTED = {
     "Best goals per 90 in the Premier League": "Best goals per 90 this season in the Premier League: Erling Haaland with 0.8",
     "How many hat-tricks has Erling Haaland scored this season?": "Erling Haaland (Manchester City): 0 hat-tricks in 6 games this season",
     "In how many games has Erling Haaland scored this season?": "Erling Haaland (Manchester City): 5 games with 1 or more goals in 6 games this season",
-    "Who does Erling Haaland score against most?": "Erling Haaland (Manchester City): most goals in the last five seasons: 1 against Arsenal, Barcelona, Brentford, Chelsea and Leeds United",
+    "Who does Erling Haaland score against most?": "Erling Haaland (Manchester City): most goals in the last five seasons: 1 against 5 clubs, including Chelsea, Arsenal and Barcelona",
     "Who will win the league?": answer.COULDNT_VERIFY,
 }
 

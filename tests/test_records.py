@@ -2,7 +2,7 @@
 import pytest
 
 from app import answer
-from tests.test_blanks import HERS, TOP, ask, ask_sql, computed, q  # noqa: F401
+from tests.test_blanks import AJAX, HERS, PSV, TOP, ask, ask_sql, computed, play, q  # noqa: F401
 from tests.test_name_the_seasons import THIS_ONE, press  # noqa: F401
 
 BIGGEST = q("biggest_results", team="PSV", stat="wins", limit=1)
@@ -94,3 +94,48 @@ def test_a_ranking_of_one_seasons_totals_or_of_one_match_is_no_record(ask_sql): 
     last_match = "select player, goals from player_matches_ai where match_id = (select match_id from player_matches_ai where team = 'PSV' and season = 2026 order by match_date desc fetch first 1 rows only) and goals > 0 order by goals desc"
     for question, sql in (("Scorers as a starter, ranked", by_season), ("Scorers in PSV's newest match", last_match)):
         assert "headline" in ask_sql(question, (None, sql)) and not ask_sql.problems()
+
+
+# Ties over several seasons
+
+@pytest.fixture
+def level(ask, conn):  # noqa: F811
+    """Ann Bee and PSV do the same on one day of each of these seasons, with defeats around it."""
+    def add(*seasons):
+        for i, season in enumerate(seasons):
+            for j, score in enumerate(((0, 1), (6, 0), (0, 1))):
+                play(conn, 300 + 10 * i + j, season, 20 + j, PSV, AJAX, score, [("x1", "Ann Bee", PSV, score[0], 0)], "ger.1")
+    return add
+
+
+@pytest.mark.parametrize("seasons, which", [
+    ((2023, 2025), "PSV 6-0 Ajax on 21 Nov 2025 and PSV 6-0 Ajax on 21 Nov 2023"),
+    ((2022, 2023, 2024, 2025), "4 matches. The three most recent are PSV 6-0 Ajax on 21 Nov 2025, PSV 6-0 Ajax on 21 Nov 2024 and PSV 6-0 Ajax on 21 Nov 2023"),
+])
+def test_the_same_score_in_several_seasons_is_told_apart_by_its_date(ask, level, seasons, which):  # noqa: F811
+    level(*seasons)
+    body = ask(BIGGEST, "PSV biggest win")
+    assert body["headline"] == f"PSV's biggest win in the last five seasons: {which}" and len(body["proof"]) == len(seasons)
+    assert body["summary"] == "Top of the list: PSV 6-0 Ajax on 2025-11-21."
+
+
+def test_equally_long_runs_in_several_seasons_are_counted(ask, level):  # noqa: F811
+    level(2022, 2023, 2024, 2025)
+    body = ask({**RUN, "stat": "wins", "competition": "ger.1"}, "PSV longest winning run in the Bundesliga")
+    assert body["card"]["line"] == "On 21 Nov 2025. It is the latest of 4 runs this long. The two before it were on 21 Nov 2024 and on 21 Nov 2023."
+
+
+def test_a_computed_record_reached_in_several_seasons_names_the_three_latest(ask_sql, level):  # noqa: F811
+    level(2022, 2023, 2024, 2025)
+    body = ask_sql("Ann Bee most goals in a game", (None, GAME.format("").replace("with ties", "only")), headline="Ann Bee scored {1.goals} against {1.opponent}")
+    assert body["headline"] == ("Ann Bee scored 6 against Ajax. 4 games are level. The three most recent are against Ajax on 21 Nov 2025, against Ajax on 21 Nov 2024 "
+                                "and against Ajax on 21 Nov 2023."), ask_sql.problems()
+    assert body["card"]["line"] == "In the last five seasons. League and Champions League games only." and len(body["proof"]) == 4
+
+
+def test_a_best_season_reached_more_than_once_names_each(ask_sql, level):  # noqa: F811
+    level(2022, 2023)
+    sql = "select season, sum(goals) as goals from player_matches_ai where player = 'Ann Bee' group by season order by goals desc limit 1"
+    body = ask_sql("Ann Bee best season for goals", (None, sql), headline="Ann Bee scored {1.goals} in {1.season} and {2.season}")
+    assert body["headline"] in ("Ann Bee scored 6 in 2022/23 and 2023/24", "Ann Bee scored 6 in 2023/24 and 2022/23"), ask_sql.problems()
+    assert len(body["proof"]) == 2 and body["card"]["line"].startswith("In the last five seasons.")

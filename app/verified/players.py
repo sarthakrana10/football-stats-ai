@@ -1,7 +1,7 @@
 """The Verified queries about one player or two."""
 import re
 
-from app import db
+from app import db, names
 from app.card import STRIP_GAMES, by_season_card, count, names_list, natural, surname, the, whose
 from app.rules import COVERAGE, season_name, stat_name, stats_note
 from app.verified.shared import (
@@ -478,14 +478,14 @@ def find_opponents(conn, request):
         "seasons": request._seasons,
         "facts": {
             **player_facts(player, rows, stat),
-            "opponents": [(name(team), number(totals[team])) for team in top], "first": [name(team) for team in top if ranks[team] == 1],
+            "opponents": [(name(team), number(totals[team])) for team in top], "first": [r["name"] for r in names.leaders(conn, "teams", [{"team_id": team, "name": name(team)} for team in top if ranks[team] == 1])],
         },
     }
 
 
 def opponents_headline(request, found):
     facts = found["facts"]
-    return f"{facts['label']}: most {stat_name(request.stat)}{request._scope}: {facts['opponents'][0][1]} against {names_list(facts['first'])}{season_games(facts)}"
+    return f"{facts['label']}: most {stat_name(request.stat)}{request._scope}: {facts['opponents'][0][1]} against {names_or_count(facts['first'], 'clubs').rstrip(',')}{season_games(facts)}"
 
 
 def opponents_card(request, found, question):
@@ -493,7 +493,7 @@ def opponents_card(request, found, question):
     name, first, best = facts["player"], facts["first"], facts["opponents"][0][1]
     return {
         "tab": f"{surname(name)}, favourite opponents", "number": best, "unit": word[:-1] if best == 1 and word in ("goals", "assists", "shots", "minutes") else word,
-        "say": f"{whose(name)} most {word} against one club{request._scope}: {best}, against {names_or_count(first, 'clubs')}.",
+        "say": f"{whose(name)} most {word} against one club{request._scope}: {best}, against {names_or_count(first, 'clubs').rstrip(',')}.",
         "bars": [{"name": opponent, "value": total} for opponent, total in facts["opponents"]],
         "chips": [f"{name} goals against {first[0]}", f"{name} last 5 games"],
     }

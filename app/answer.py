@@ -12,7 +12,7 @@ import anthropic
 import psycopg
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
-from app import db, names, rules, sql_checks
+from app import db, names, rules, sql_checks, ties
 from app.card import ALL_FIVE, THIS_SEASON, add_competitions, computed_card, names_list, seasons_line, the, with_switch
 from app.rules import season_name, season_names
 from app.verified import library
@@ -135,8 +135,8 @@ FIX = """You write the one-sentence headline that answers a football stats quest
 The message is a JSON object with "question", "seasons" (the seasons the rows cover) and "rows" (row 1 is the first). Answer the question asked, in plain words for a football fan.
 Never type a number in it: quote every value from the rows as {1.column}, where 1 is the row number, such as {1.goals} for the goals column of the first row. Rows count from 1. Quote only rows and columns that exist.
 If the question claims a number ("did he score 20 goals?"), do not repeat it. Say yes or no, and quote the real number, such as "No, he scored {1.goals}".
-If several rows share the best value, name every one of them, such as {1.team}, {2.team} and {3.team}. If more than NAME_ALL_TIED share it, say it is tied.
-Name a season only as {1.season} if the rows have that column, or as it is written in "seasons".""".replace("NAME_ALL_TIED", str(sql_checks.NAME_ALL_TIED))
+If several rows share the best value, name every one of them, such as {1.team}, {2.team} and {3.team}.
+Name a season only as {1.season} if the rows have that column, or as it is written in "seasons"."""
 
 COVERS = "the last 5 seasons of the Premier League, La Liga, Bundesliga, Serie A, Ligue 1 and Champions League"
 OUTSIDE_DATA = f"I can't answer that from my data. It only covers {COVERS}."
@@ -237,7 +237,7 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
             return {"message": OUTSIDE_DATA}
         reject = lambda check, reason: rejected.append({"check": check, "reason": reason, "query": reply.sql})
         try:
-            raw = run_sql(reply.sql)
+            raw, tie = ties.find(conn, reply.sql, run_sql(reply.sql), question, probe)
         except psycopg.Error as e:
             check, problem = "query runs", f"The query failed: {str(e).splitlines()[0]}. Write one SELECT that reads only player_matches_ai and player_seasons_ai."
         else:
@@ -263,15 +263,20 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
             if not problem:
                 rows = [{k: quoted(v) if k == "season" or v is None else COMPETITIONS.get(v, v) if k == "competition" else v for k, v in r.items()} for r in rows]
                 usable = {s for s in covered if s >= rules.first_covered(reply.sql) or s in seasons}
-                wrong = lambda: headline_fault(reply, raw, rows, question, seasons, usable, current)
+                wrong = lambda headline=None: headline_fault(headline or reply.headline, rows, question, seasons, usable, current, tie)
                 season = one_season(reply.sql, seasons)
                 reply.headline = tidy_headline(reply.headline, season, current)
-                if wrong():
+                if tie and tie.many:
+                    says_how_many = lambda text: without_tied(text, tie) != text
+                    reply.headline = tie.sentence(reply.headline, lambda text: text.strip() and not wrong(text), says_how_many)
+                elif wrong():
                     reply.headline = tidy_headline(repaired_headline(client, question, seasons, rows), season, current)
                     if wrong():
                         reject("headline", f"Wrong for the rows: {reply.headline}")
                         break
-                headline = filled(reply.headline, rows)
+                headline = sentence = filled(reply.headline, rows)
+                if tie and (more := tie.more(reply.headline, sentence)):
+                    headline = f"{sentence.rstrip('.')}. {more}"
                 rows = [{k: v for k, v in r.items() if k != "player_id" or "player" not in r} for r in rows]
                 result = {"headline": headline, "proof": sql_checks.trimmed(rows) if note else rows, "answer_type": "computed", "read_as": sql_read_as(reply.sql), "sql": reply.sql}
                 result["card"] = computed_card(reply.headline, headline, rows)
@@ -279,7 +284,7 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected):
                 seen = sql_checks.seasons_read(reply.sql, covered)
                 taken = seen and sql_checks.seasons_by_date(reply.sql, probe)
                 counted = {s for s in (seen if taken is None else taken) or seasons if s >= first}
-                if counted and (line := seasons_line(headline, counted, covered)):
+                if counted and (line := seasons_line(sentence, counted, covered)):
                     result["card"]["line"] = line
                 if not read.names_competitions() and sql_checks.counts_both_kinds(reply.sql):
                     add_competitions(result["card"])
@@ -423,6 +428,13 @@ def repaired_headline(client, question, seasons, rows):
         return ""
 
 
+def without_tied(text, tie):
+    """The text without how many are tied, where it says what code counts."""
+    def counted(m):
+        return m[2] if tie.counted(int(in_digits(m[1])), m[2].lower()) else m[0]
+    return re.sub(rf"(?<![\w.{{-])({NUMBER})[- ](?:(?:different|separate) )?([a-z][a-z-]*)", counted, text, flags=re.I)
+
+
 def typed_numbers(headline, question, covered, seasons=()):
     text = re.sub(rf"\bper[- ]90\b|\b(?:top|big)[- ](?:5|five)\b|\bone of\b|{'|'.join(COMPETITIONS.values())}", "", PLACEHOLDER.sub("", headline), flags=re.I)
     text = rules.SEASON_WORDS.sub("", text)
@@ -456,19 +468,18 @@ def check_computed(reply, rows, seasons, covered):
     return None
 
 
-def headline_fault(reply, raw, rows, question, seasons, usable, current):
+def headline_fault(headline, rows, question, seasons, usable, current, tie):
     """Whether the headline is wrong for rows that are right."""
-    headline = reply.headline
     named = {rules.meant_season(w, current) for w in rules.SEASON_WORDS.findall(headline)}
     return (
         not headline.strip()
         or bool(named - usable or seasons and named - seasons)
         or re.search(r"\b(?:history|career|all[- ]time)\b", headline, re.I)
-        or typed_numbers(headline, question, usable, seasons)
+        or typed_numbers(without_tied(headline, tie) if tie else headline, question, usable, seasons)
         or any(not 0 < int(m[1]) <= len(rows) or m[2] not in rows[0] for m in PLACEHOLDER.finditer(headline))
         or re.search(r"[{}]", filled(headline, rows))
         or len(rows) > 1 and re.search(r"\bthe only\b", headline, re.I)
-        or sql_checks.leaves_out_a_tie(reply.sql, raw, headline, question)
+        or tie and tie.leaves_out(filled(headline, rows))
     )
 
 

@@ -188,7 +188,8 @@ def test_a_run_can_cross_seasons_or_stay_in_one_competition(ask):
     assert (wins["number"], wins["unit"], wins["line"]) == (3, "wins in a row", "From 1 Nov 2025 to 1 Nov 2026. League and Champions League games only.")
     # In La Liga alone the league draws in between don't count.
     league = ask({**RUN, "season": "every", "competition": "esp.1"}, "PSV's longest unbeaten run ever in La Liga")
-    assert league["card"]["line"] == "On 12 Nov 2026, and it is still going. It is the latest of 2 runs this long."
+    assert league["card"]["line"] == "On 12 Nov 2026, and it is still going. It is the latest of 2 runs this long. The other was on 5 Nov 2025."
+    assert len(league["proof"]) == 2 and "strip" in league["card"] and len(league["card"]["strip"]) == 1
 
 
 def test_a_run_at_the_end_of_a_past_season_is_not_still_going(ask):
