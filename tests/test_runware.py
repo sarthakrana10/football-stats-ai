@@ -114,3 +114,18 @@ def test_a_reply_that_is_not_json_is_a_value_error(provider):
     provider.reply = lambda h: h.send(200, b'{"content": [')
     with pytest.raises(ValueError):
         ask(runware.Client())
+
+
+def test_a_redirect_to_another_host_does_not_pass_the_key_on(provider):
+    def redirect(handler):
+        if len(provider.got) > 1:
+            return handler.send(200, json.dumps(REPLY).encode())
+        handler.send_response(307)
+        handler.send_header("Location", f"http://localhost:{provider.server_port}/elsewhere")
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+
+    provider.reply = redirect
+    ask(runware.Client())
+    first, second = [{k.lower() for k, _ in headers} for _, headers, _ in provider.got]
+    assert "authorization" in first and "authorization" not in second
