@@ -236,17 +236,23 @@ def health(connect=Depends(get_connect)):
 
 
 @app.get("/api/examples")
-def examples(conn=Depends(get_conn)):
-    return db.examples(conn)
+def examples(response: Response, conn=Depends(get_conn)):
+    found = db.examples(conn)
+    if found:
+        # A copy is shown for up to 2 hours, which with an hourly sync stays within SYNC_MAX_AGE, or a day if the database is down.
+        response.headers["cache-control"] = "public, max-age=0, s-maxage=300, stale-while-revalidate=6900, stale-if-error=86400"
+    return found
 
 
 @app.get("/api/names")
 def names(response: Response, conn=Depends(get_conn)):
-    response.headers["cache-control"] = "public, s-maxage=3600"
+    found = db.names(conn)
+    if found:
+        response.headers["cache-control"] = "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400, stale-if-error=86400"
     nicknames = {}
     for nickname, club in db.NICKNAMES.items():
         nicknames.setdefault(club, []).append(nickname)
-    return [[r["id"], r["name"], r["club"], *([nicknames[r["name"]]] if not r["club"] and r["name"] in nicknames else [])] for r in db.names(conn)]
+    return [[r["id"], r["name"], r["club"], *([nicknames[r["name"]]] if not r["club"] and r["name"] in nicknames else [])] for r in found]
 
 
 @app.post("/api/ask")

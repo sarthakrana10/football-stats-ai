@@ -702,9 +702,10 @@ def season_goals(conn, competition, season):
 
 
 def save_examples(conn, examples):
-    conn.execute("delete from examples")
-    for position, (question, answer) in enumerate(examples):
-        conn.execute("insert into examples values (%s, %s, %s)", (position, question, Jsonb(answer)))
+    with conn.transaction():  # so nobody reads, and the CDN never keeps, half a list
+        conn.execute("delete from examples")
+        for position, (question, answer) in enumerate(examples):
+            conn.execute("insert into examples values (%s, %s, %s)", (position, question, Jsonb(answer)))
 
 
 def examples(conn):
