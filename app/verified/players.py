@@ -3,7 +3,7 @@ import re
 
 from app import db, names
 from app.card import STRIP_GAMES, by_season_card, count, names_list, natural, surname, the, whose
-from app.rules import COVERAGE, season_name, stat_name, stat_unit, stats_note
+from app.rules import COVERAGE, season_name, stat_name, stat_unit, stat_words, stats_note
 from app.verified.shared import (
     AGAINST, AVERAGES, COMPETITIONS, STAT_KEYS, WORST, Definition, every_row, match_url, names_or_count, nothing, number, only_found, player_label, player_url, plural, results_url,
     season_lines, split, wants_else,
@@ -11,8 +11,7 @@ from app.verified.shared import (
 
 # What the source calls each stat that it doesn't have for every game.
 DETAILED_KEYS = {stat: db.MATCH_STATS[stat][1] for stat in ("xg", "xa", "minutes", "chances_created", "shots", "shots_on_target")}
-COUNTS = (*STAT_KEYS, "goals_and_assists")
-PLAYER_STATS = (*COUNTS, *DETAILED_KEYS)
+PLAYER_STATS = (*STAT_KEYS, "goals_and_assists", *DETAILED_KEYS)
 
 
 def each_stat(stat):
@@ -115,7 +114,7 @@ def player_card(request, facts, games, line, last=""):
         return {**made, "say": natural(f"{name}'s {stat_name(stat)} isn't available{games}{request._scope}")}
     made["say"] = natural(f"{name} has {totals_text(totals)}{games}{request._scope}")
     if len(totals) > 1:
-        return {**made, "number": sum(totals.values()), "unit": stat_name(stat)}
+        return {**made, "number": sum(totals.values()), "unit": stat_unit(stat, sum(totals.values()))}
     return {**made, "unit": stat_unit(stat, totals[stat]), "number": totals[stat]}
 
 
@@ -131,7 +130,7 @@ def find_recent(conn, request):
     note = {"coverage_note": stats_note([stat], COVERAGE[stat])} if rows[-1]["season"] < COVERAGE.get(stat, 0) else {}
     return {
         # Goals and assists are both shown, whichever was asked for.
-        "proof": games_proof(request, rows, stat if stat in DETAILED_KEYS else "goals_and_assists"), **note, "seasons": sorted({r["season"] for r in rows}),
+        "proof": games_proof(request, rows, "goals_and_assists" if stat in ("goals", "assists") else stat), **note, "seasons": sorted({r["season"] for r in rows}),
         "facts": {**player_facts(player, rows, stat), "short": len(rows) < request.games},
     }
 
@@ -158,9 +157,9 @@ PLAYER_RECENT_FORM = Definition(
     every_season=False,
     needed=("player",),
     without=None,
-    prompt="""one player's goals, assists, or goals and assists over his last N games, such as "Salah's goals in his last 5 away games".
+    prompt=f"""one player's goals, assists, yellow cards or another stat over his last N games, such as "Salah's goals in his last 5 away games".
 - player: the player's name exactly as written in the question.
-- stat: "goals", "assists" or "goals_and_assists". If the question names no stat, use "goals_and_assists". For minutes played use "minutes", for xG or expected goals "xg", for xA or expected assists "xa", for chances created or key passes "chances_created", for shots "shots" and for shots on target "shots_on_target".
+- stat: "goals", "assists" or "goals_and_assists". If the question names no stat, use "goals_and_assists". For {stat_words("yellow_cards")} use "yellow_cards", for minutes played "minutes", for {stat_words("xg")} "xg", for {stat_words("xa")} "xa", for {stat_words("chances_created")} "chances_created", for shots "shots" and for shots on target "shots_on_target".
 - games: N. If the question gives no number, use 5.
 - competition, venue and against.""",
     rules_out=lambda request, question: False,
@@ -224,10 +223,10 @@ PLAYER_SEASON_STAT = Definition(
     every_season=False,
     needed=("player", "stat"),
     without=None,
-    prompt="""one player's goals, assists, or goals and assists in a season, or added up over every season, such as "How many goals has Haaland scored this season?", "Salah's away goals last season", "How many goals does Haaland have against Chelsea?" or "Rice's goals for West Ham".
+    prompt=f"""one player's goals, assists, yellow cards or another stat in a season, or added up over every season, such as "How many goals has Haaland scored this season?", "Salah's away goals last season", "How many goals does Haaland have against Chelsea?" or "Rice's goals for West Ham".
 - player: the player's name exactly as written in the question.
 - team: the one team he played those games for, such as West Ham in "Rice's goals for West Ham", also if he has left it. Null if the question names no such team. The team he played against goes in "against", never here.
-- stat: "goals", "assists" or, if the question asks for both, "goals_and_assists". If the question names no stat, use "goals". For minutes played use "minutes", for xG or expected goals "xg", for xA or expected assists "xa", for chances created or key passes "chances_created", for shots "shots" and for shots on target "shots_on_target".
+- stat: "goals", "assists" or, if the question asks for both, "goals_and_assists". If the question names no stat, use "goals". For {stat_words("yellow_cards")} use "yellow_cards", for minutes played "minutes", for {stat_words("xg")} "xg", for {stat_words("xa")} "xa", for {stat_words("chances_created")} "chances_created", for shots "shots" and for shots on target "shots_on_target".
 - competition, season, venue and against.""",
     rules_out=lambda request, question: False,
     find=find_season,
@@ -254,23 +253,32 @@ def find_comparison(conn, request):
         lines = {part: add_up(request.stat, found) for part, found in groups.items()}
         if len(groups) > 1:
             lines["All leagues" if column == "competition" and request.competition == "league" else f"All {column}s"] = add_up(request.stat, rows)
-        proof += [{"player": player["name"], column: part, **totals, "url": player_url(player["id"])} for part, totals in lines.items()]
+        proof += [{"player": player["name"], column: part, **stat_columns(totals), "url": player_url(player["id"])} for part, totals in lines.items()]
     found = {"proof": proof, "seasons": request._seasons, "facts": {"players": [player_facts(player, rows, request.stat) for player, rows in zip(pair, played)]}}
     if absent := [player["name"] for player, rows in zip(pair, played) if not rows]:
         found["coverage_note"] = nothing(request, current, f"{absent[0]} has no appearances")["message"]
     return found
 
 
+def has_stat(facts):
+    return None not in facts["totals"].values()
+
+
 def comparison_headline(request, found):
-    return "; ".join(f"{facts['label']}: {totals_text(facts['totals'])}" for facts in found["facts"]["players"]) + request._scope
+    def text(facts):
+        return totals_text(facts["totals"]) + season_games(facts) if has_stat(facts) else f"{stat_name(request.stat)} n/a"
+
+    return "; ".join(f"{facts['label']}: {text(facts)}" for facts in found["facts"]["players"]) + request._scope
 
 
 def comparison_summary(request, found):
     one, two = found["facts"]["players"]
+    if missing := [facts["player"] for facts in (one, two) if facts["games"] and not has_stat(facts)]:
+        return f"{not_available(names_list(missing), request)}."
     if not one["games"] or not two["games"] or one["player"] == two["player"]:
         return None
     parts = [
-        f"level on {stat}" if n == two["totals"][stat] else f"{one['player'] if n > two['totals'][stat] else two['player']} has more {stat}"
+        f"level on {stat_name(stat)}" if n == two["totals"][stat] else f"{one['player'] if n > two['totals'][stat] else two['player']} has more {stat_name(stat)}"
         for stat, n in one["totals"].items()
     ]
     text = "; ".join(parts) + "."
@@ -278,15 +286,21 @@ def comparison_summary(request, found):
 
 
 def comparison_card(request, found, question):
-    pair = [(facts["player"], sum(facts["totals"].values()), totals_text(facts["totals"])) for facts in found["facts"]["players"]]
-    (one, first, _), (two, second, _) = pair
-    word = stat_name(request.stat)
-    say = f"{one} and {two} are level on {word}" if first == second else f"{one if first > second else two} has more {word}"
+    players, word = found["facts"]["players"], stat_name(request.stat)
+    one, two = (facts["player"] for facts in players)
+    known = [facts for facts in players if has_stat(facts)]
+    made = {}
+    if len(known) < 2:
+        say = not_available(names_list([facts["player"] for facts in players if not has_stat(facts)]), request)
+    else:
+        first, second = (sum(facts["totals"].values()) for facts in players)
+        say = f"{one} and {two} are level on {word}" if first == second else f"{one if first > second else two} has more {word}"
+        made["versus"] = [{"name": one, "value": first}, {"name": two, "value": second}]
+    spelled_out = request.stat == "goals_and_assists" or len(known) < 2 or any(map(season_games, known))
     return {
-        "tab": f"{surname(one)} v {surname(two)}", "say": natural(f"{say}{request._scope}"),
-        "versus": [{"name": name, "value": value} for name, value, _ in pair],
-        "line": " ".join(natural(f"{name}: {counts}") for name, _, counts in pair) if request.stat == "goals_and_assists" else "",
-        "chips": [{"goals": "And assists?", "assists": "And goals?"}.get(request.stat, "Just goals?"), f"{one} last 5 games", f"{two} last 5 games"],
+        "tab": f"{surname(one)} v {surname(two)}", "say": natural(f"{say}{request._scope}"), **made,
+        "line": " ".join(natural(f"{facts['player']}: {totals_text(facts['totals'])}{season_games(facts)}") for facts in known) if spelled_out else "",
+        "chips": [{"goals": "And assists?", "goals_and_assists": "Just goals?"}.get(request.stat, "And goals?"), f"{one} last 5 games", f"{two} last 5 games"],
     }
 
 
@@ -298,15 +312,15 @@ def score_comparison(request, rows):
 PLAYER_COMPARISON = Definition(
     label="Player comparison",
     blanks=("player", "opponent", "stat", "competition", "season", "venue", "against"),
-    stats=COUNTS,
+    stats=PLAYER_STATS,
     defaults={"stat": "goals_and_assists"},
     every_season=False,
     needed=("player", "opponent"),
     without='Please name two players, for example "Compare Saka and Foden in goals and assists".',
-    prompt="""two players' goals, assists, or goals and assists side by side, such as "Compare Saka and Foden in goals and assists".
+    prompt="""two players' numbers for one stat, or their goals and assists, side by side, such as "Compare Saka and Foden in goals and assists".
 - player: the first player's name exactly as written in the question.
 - opponent: the second player's name exactly as written in the question.
-- stat: "goals", "assists" or "goals_and_assists". If the question names no stat, use "goals_and_assists".
+- stat: as for player_season_stat. If the question names no stat, use "goals_and_assists".
 - competition, season, venue and against. The team both played against goes in "against", never in "opponent".""",
     rules_out=lambda request, question: False,
     find=find_comparison,
@@ -319,6 +333,10 @@ PLAYER_COMPARISON = Definition(
 )
 
 
+def not_available(name, request):
+    return f"{whose(name)} {stat_name(request.stat)} {"isn't" if request.stat in ("xg", "xa") else "aren't"} available"
+
+
 def games_with_stat(conn, request):
     """A player's games, those that have the stat, and a message if there are none of either."""
     player = request._named["player"]
@@ -327,7 +345,7 @@ def games_with_stat(conn, request):
     if not rows:
         return rows, known, nothing(request, db.current_season(conn), f"{player['name']} has no appearances")
     if not known:
-        return rows, known, {"message": f"{whose(player['name'])} {stat_name(request.stat)} {"isn't" if request.stat in ("xg", "xa") else "aren't"} available{request._scope}."}
+        return rows, known, {"message": f"{not_available(player['name'], request)}{request._scope}."}
     return rows, known, None
 
 

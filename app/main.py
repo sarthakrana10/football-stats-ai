@@ -22,7 +22,7 @@ from app.db import DETAILED_FROM_SEASON
 from app.sync import COMPETITIONS
 from app.answer import (
     COMPUTE, COULDNT_VERIFY, FIX, MODEL, NOBODY, NO_PENALTIES, OUTSIDE_DATA, OUT_OF_TIME, PROMPT_VERSION, REWRITE, USD_PER_MILLION_TOKENS, Request as AnswerRequest, ai_client, another_way,
-    build_answer, computed_answer, fill_left_out, in_full, interpret, left_out, names_shown, nobody, not_held, settle, unpicked_in_sql, who_was_meant,
+    as_table, build_answer, computed_answer, fill_left_out, in_full, interpret, left_out, names_shown, nobody, not_held, read_since, settle, unpicked_in_sql, who_was_meant,
 )
 
 MAX_QUESTION = 300
@@ -469,7 +469,11 @@ def shown_rewrite(state):
 
 
 def respond(body, conn, ai, state, run_sql):
-    return {**answer_question(body, conn, ai, state, run_sql), **shown_rewrite(state)}
+    answer = answer_question(body, conn, ai, state, run_sql)
+    if "candidates" in answer and not state.get("rewritten"):
+        # The places of the names asked about are in the question with its nicknames written out.
+        state["rewritten"] = state.get("written_out")
+    return {**answer, **shown_rewrite(state)}
 
 
 def respond_picking(body, conn, ai, state, run_sql):
@@ -498,8 +502,15 @@ def answer_question(body, conn, ai, state, run_sql):
     if not rules.asks_penalties(question):
         if missing := not_held(conn, question):
             return missing
+        # A name typed in full counts as picked from here on.
+        typed = name_finder.read(conn, body.question, body.chosen)
+        if typed.asked:
+            return who_was_meant(typed.asked)
+        settled = {row["name"]: row["id"] for rows in typed.named.values() for row in rows.values()}
+        body = body.model_copy(update={"question": typed.question, "chosen": {**body.chosen, **settled}})
+        state["written_out"] = typed.question if typed.question != question else None
         question = full_question(body, ai)
-        if not question.strip() or too_long(question.strip(), body.chosen):
+        if not question.strip() or question != body.question and too_long(question.strip(), body.chosen):
             return {"message": COULDNT_VERIFY}
         if question != body.question:
             state["rewritten"] = question
@@ -513,17 +524,21 @@ def answer_question(body, conn, ai, state, run_sql):
     else:
         shown = " ; ".join(text for turn in turns_before(body) for text in turn.values())
         read = name_finder.read(conn, question, {**body.known, **body.chosen}, shown)
+        if not read.asked:
+            question = state["rewritten"] = read.question
     if read.asked:
         return who_was_meant(read.asked)
     request = state["request"] = interpret(conn, question, ai, read)
     state["step"] = "answer"
     if missing := not_held(conn, question, [request.season] if isinstance(request.season, int) else (), bare=request.query != "none"):
         return missing
-    request = state["request"] = fill_left_out(request, read, question)
+    request, without_since = read_since(conn, fill_left_out(request, read, question), question)
+    state["request"] = request
     given = None
-    if another_way(conn, request, question):
+    if another_way(conn, request, without_since):
         request = state["request"] = request.model_copy(update={"query": "none", "rephrasings": None})
     elif request.query != "none":
+        request = state["request"] = as_table(conn, request, without_since)
         given = settle(conn, request, read, question)
         if not given:
             given = build_answer(conn, request, question, read)

@@ -517,7 +517,7 @@ def test_a_season_total_is_not_split_by_competition_unasked(ask):
 
 @pytest.mark.parametrize("pick", [
     {**NONE, "query": "top_players", "stat": "shots_on_target", "competition": "eng.1"},
-    {**NONE, "query": "player_comparison", "player": "Star", "opponent": "Cameo", "stat": "shots_on_target"},
+    {**NONE, "query": "player_comparison", "player": "Star", "opponent": "Cameo", "stat": "goals_per_shot"},
     {**NONE, "rephrasings": ["Top scorers in the Premier League", "Top assist providers in the Premier League"]},
 ])
 def test_a_ranking_by_a_recorded_stat_is_never_a_dead_end(ask, pick):

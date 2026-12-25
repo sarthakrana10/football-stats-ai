@@ -1,7 +1,7 @@
 """Club rankings, seasons side by side, biggest results, runs and comparisons, on the small league of test_blanks."""
 import pytest
 
-from app import db
+from app import answer, db
 from tests.test_blanks import AJAX, PSV, UTD, ask, computed, play, q  # noqa: F401, F811
 
 RANKING = q("team_ranking", stat="goals", competition="esp.1", limit=10)
@@ -329,12 +329,6 @@ def test_other_points_get_a_computed_answer(ask, cup_win, stat, question):
     assert computed(ask)
 
 
-def test_a_ranking_by_points_gets_a_computed_answer(ask):
-    for request in (RANKING, {**RANKING, "stat": "points"}):
-        ask(request, "Which La Liga team has the most points?")
-        assert computed(ask)
-
-
 @pytest.mark.parametrize("stat", [None, "wins"])
 @pytest.mark.parametrize("word", ["points", "pts"])
 def test_points_the_ai_missed_get_a_computed_answer(ask, stat, word):
@@ -355,4 +349,128 @@ def test_a_league_the_question_names_is_used_when_the_ai_writes_league(ask):
     body = ask({**PAIR, "competition": "league"}, "Compare PSV and Ajax in the Premier League this season")
     assert body["read_as"] == "Team comparison: PSV, Ajax, Premier League, 2026/27"
     ask({**PAIR, "competition": "league"}, "Compare PSV and Ajax in the Champions League this season")
+    assert computed(ask)
+
+
+# One club's points, and clubs ranked by points
+
+CLUB_POINTS = q("team_season_record", team="PSV", stat="points")
+BY_POINTS = q("team_ranking", stat="points", limit=10)
+
+
+def test_a_clubs_points_are_its_league_points(ask, cup_win):
+    body = ask(CLUB_POINTS, "PSV points this season")
+    assert body["headline"] == "PSV: 5 points this season in the league, before any points deductions"
+    assert body["summary"] == "PSV: 5 points from 4 matches."
+    assert (body["card"]["number"], body["card"]["unit"]) == (5, "points")
+    assert body["card"]["say"] == "PSV have 5 points this season in the league, before any points deductions."
+    # Not "League and Champions League games only."
+    assert body["card"]["line"] == "1 win, 2 draws and 1 loss."
+    assert [(r["competition"], r["points"]) for r in body["proof"]] == [("Premier League", 4), ("La Liga", 1), ("All competitions", 5)]
+    assert body["read_as"] == "Team season record: PSV, points, the league, 2026/27"
+    assert "All competitions" not in body["assumptions"]
+    assert [system for system, _ in ask.ai.sent] == [answer.PICK]
+
+
+@pytest.mark.parametrize("season, question, points", [
+    ("last", "How many points did PSV get last season?", 6), ("every", "PSV points in the last five seasons", 11), (None, "PSV points at home", 3),
+    (None, "PSV away points this season", 2), (None, "PSV points in the Premier League", 4), (None, "PSV league pts", 5),
+])
+def test_a_clubs_points_take_a_season_a_venue_and_a_league(ask, cup_win, season, question, points):
+    body = ask({**CLUB_POINTS, "season": season}, question)
+    assert (body["card"]["number"], body["proof"][-1]["points"]) == (points, points)
+    assert "before any points deductions" in body["headline"] and "before any points deductions" in body["card"]["say"]
+
+
+@pytest.mark.parametrize("stat", [None, "points", "wins"])
+@pytest.mark.parametrize("question, points, results", [
+    ("PSV record and points this season", 5, "1 win, 2 draws and 1 loss."), ("PSV home record and points", 3, "1 win, no draws and 1 loss."), ("How many wins and points do PSV have?", 5, "1 win, 2 draws and 1 loss."),
+    ("PSV points, wins and draws this season", 5, "1 win, 2 draws and 1 loss."),
+])
+def test_a_clubs_record_and_points_come_together(ask, cup_win, stat, question, points, results):
+    body = ask({**CLUB_POINTS, "stat": stat}, question)
+    assert (body["card"]["number"], body["card"]["line"]) == (points, results)
+    assert "in the league, before any points deductions" in body["card"]["say"] and body["proof"][-1]["points"] == points
+    assert not computed(ask)
+
+
+@pytest.mark.parametrize("question", ["PSV record and points in the Champions League", "PSV record and points in all competitions", "PSV record and points per game", "PSV points from draws"])
+def test_a_record_with_points_of_another_kind_gets_a_computed_answer(ask, cup_win, question):
+    ask({**CLUB_POINTS, "stat": None}, question)
+    assert computed(ask)
+
+
+def test_no_points_and_one_point_are_plain_sentences(ask):
+    assert ask({**CLUB_POINTS, "team": "Ajax"}, "Ajax points last season")["card"]["say"].startswith("Ajax have no points in 2025/26")
+    card = ask({**CLUB_POINTS, "competition": "esp.1"}, "PSV points in La Liga this season")["card"]
+    assert (card["number"], card["unit"]) == (1, "point") and card["say"].startswith("PSV have 1 point this season in La Liga")
+
+
+def test_clubs_are_ranked_by_points_away_from_home(ask, cup_win):
+    body = ask(BY_POINTS, "Which team has the most points away from home?")
+    top = body["proof"][0]
+    assert body["headline"] == "Most points away from home this season across the five leagues: Ajax with 4, before any points deductions"
+    assert (top["team"], top["played"], top["points"]) == ("Ajax", 3, 4)
+    assert body["card"]["say"] == "Ajax have won the most points away from home this season across the five leagues, with 4, before any points deductions."
+    assert (body["card"]["number"], body["card"]["unit"]) == (4, "points")
+    assert not body["card"]["line"]
+    assert [system for system, _ in ask.ai.sent] == [answer.PICK]
+
+
+@pytest.mark.parametrize("season, question, rows", [
+    ("last", "Which Premier League team had the most points last season?", [(1, "PSV", 3)]),
+    (None, "Most points at home in the Premier League", [(1, "Manchester City", 5), (2, "PSV", 3), (3, "Ajax", 1)]),
+])
+def test_a_ranking_by_points_takes_a_season_a_venue_and_a_league(ask, season, question, rows):
+    assert ranked(ask({**BY_POINTS, "competition": "league", "season": season}, question), "points")[:3] == rows
+
+
+def test_a_ranking_by_points_covers_several_seasons(ask, cup_win):
+    body = ask({**BY_POINTS, "season": "every", "competition": "eng.1"}, "Premier League teams with the most points over the last five seasons")
+    assert ranked(body, "points")[:3] == [(1, "Manchester City", 7), (1, "PSV", 7), (3, "Ajax", 5)]
+
+
+@pytest.mark.parametrize("season", [None, "this"])
+@pytest.mark.parametrize("competition", ["eng.1", "league", None])
+def test_points_in_one_whole_league_this_season_are_its_table(ask, conn, season, competition):
+    """The table has the official points, also if the AI picks the ranking."""
+    row = {"team": "Ajax", "team_id": "802", "stats": {"rank": "1", "points": "99"}}
+    db.save_standings(conn, "eng.1", {"season": 2026, "groups": [{"name": "overall", "rows": [row]}]})
+    body = ask({**BY_POINTS, "competition": competition, "season": season}, "Which Premier League team has the most points?")
+    assert body["headline"] == "Premier League table" and body["proof"][0]["points"] == "99"
+    assert body["request"]["query"] == "competition_table"
+
+
+def test_a_shootout_is_a_draw_in_a_clubs_points(ask, conn):
+    conn.execute("update matches set home_shootout = 4, away_shootout = 3 where id in ('85', '87')")
+    assert ask(CLUB_POINTS, "PSV points this season")["card"]["number"] == 5
+    assert ranked(ask({**BY_POINTS, "competition": "esp.1", "venue": "away"}, "Most away points in La Liga"), "points") == [(1, "Ajax", 3), (2, "PSV", 1)]
+
+
+@pytest.mark.parametrize("stat", [None, "points", "wins"])
+@pytest.mark.parametrize("request_, question", [
+    *[(CLUB_POINTS, question) for question in (
+        "PSV points per game", "PSV points in the Champions League", "PSV points in all competitions", "PSV points in their last 5 games", "PSV points against Ajax",
+        "PSV points against relegated sides", "How many points have PSV dropped?", "PSV points in October", "PSV points excluding the Champions League",
+        "How many points off the top are PSV?", "How many points do PSV need to win the league?", "How many points to win the league for PSV?", "How many points are PSV behind the leaders?",
+        "How many points clear are PSV?", "How many points are PSV away from the top four?", "What is the most points PSV have got in a season?", "PSV points season by season", "PSV's lowest points total", "PSV points after deductions",
+    )],
+    *[(BY_POINTS, question) for question in (
+        "Which team has the most points per game?", "Which team has the most points in the Champions League?", "Which Premier League team has the fewest points?",
+        "Most points in the last 5 games in the Premier League", "Most points against the top half in the Premier League", "Most points in a single season in the Premier League",
+        "Which Premier League team has dropped the most points?", "Most points in the Premier League since January",
+    )],
+])
+def test_points_of_another_kind_get_a_computed_answer(ask, cup_win, stat, request_, question):
+    ask({**request_, "stat": stat}, question)
+    assert computed(ask)
+
+
+def test_a_table_picked_for_points_away_from_home_gets_a_computed_answer(ask):
+    ask(q("competition_table", competition="eng.1"), "Which Premier League team has the most points away from home?")
+    assert computed(ask)
+
+
+def test_points_in_each_season_have_no_verified_answer(ask):
+    ask(q("team_by_season", team="PSV", stat="points", season="every"), "PSV pts tally by season")
     assert computed(ask)

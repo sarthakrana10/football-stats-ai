@@ -115,7 +115,7 @@ The newest season in which any Tracked competition has played a match. Until the
 _Avoid_: This year, latest season
 
 **Covered seasons**:
-The current season and the four before it. The app knows nothing about earlier seasons, and an Answer that reaches back says which seasons it covers.
+The current season and the four before it. The app knows nothing about earlier seasons, and an Answer that reaches back says which seasons it covers. "Since" the first of them, or since an earlier season or year, means all five.
 _Avoid_: History, archive
 
 **Detailed stats**:
@@ -137,11 +137,11 @@ A player with at least one Appearance in the current season.
 _Avoid_: Current player, playing
 
 **Candidates**:
-Up to five players or teams, from the Covered seasons, that a typed name could mean. They are shown with "Who did you mean?" when a question has a name that wasn't picked from the Suggestions. The user always picks, even for a famous name or a full name typed exactly, and the app never guesses. An exact full name comes first, then the club a Nickname means, then names that contain the typed words, then the closest spellings, with the best known first in each group. How well known a player is comes from his games, goals and assists in the Covered seasons, with the current season counted three times. "None of these" keeps the words as typed. A question held for a pick uses no AI, isn't in the Question log and doesn't count towards the Question limit, unless the name only came up after an AI call.
+Up to five players or teams, from the Covered seasons, that a typed name could mean. They are shown with "Who did you mean?" when a question has a name that wasn't picked from the Suggestions or typed in full. A full name counts as picked if only one club has it, or if it is a player's and isn't part of anyone else's name, and so does a Nickname. Accents and capitals don't matter. The user picks everything else: surnames, first names, misspellings, shared names and full names that are also ordinary words, such as "Nice". A full name or Nickname is still asked about when the word beside it may belong to the same name, as in "Inter Miami" or "Milan Baros". The app never guesses. An exact full name comes first, then the club a Nickname means, then names that contain the typed words, then the closest spellings, with the best known first in each group. How well known a player is comes from his games, goals and assists in the Covered seasons, with the current season counted three times. "None of these" keeps the words as typed. A question held for a pick uses no AI, isn't in the Question log and doesn't count towards the Question limit, unless the name only came up after an AI call.
 _Avoid_: Matches, results
 
 **Nickname**:
-A short or everyday name that means one club, such as "Spurs", "PSG" or "Wolves". That club is listed first in the Suggestions and the Candidates, and still has to be picked. A word several clubs share ("United", "City") is not a Nickname.
+A short or everyday name that means one club, such as "Spurs", "PSG" or "Wolves". That club is listed first in the Suggestions, and a Nickname typed exactly counts as picking it. A word several clubs share ("United", "City") is not a Nickname.
 _Avoid_: Alias, abbreviation
 
 **Suggestions**:
@@ -160,9 +160,16 @@ _Avoid_: Outcome, W/L
 A pass that leads directly to a shot. The Source calls it a "shot assist".
 _Avoid_: Key pass, shot assist
 
+**Yellow card**:
+A yellow card the Source credits to a player in a match. The app has them for every Covered season, and a red card is never counted as one.
+_Avoid_: Booking, card (it may be a red one)
+
 **G+A**:
 Goals plus assists, counted as two separate credits even when they come in the same match.
 _Avoid_: GA, goal involvements, goal contributions
+
+**Club points**:
+3 for a win and 1 for a draw, over League matches only and before any points deductions. A match decided by a penalty shootout is a draw. Team season record, Team ranking and Team comparison count them, for whole seasons and for all matches or only home or away. Points per game, points in the Champions League and points under any further condition get a Computed Answer. The official points of a League this season are in the Competition table.
 
 **Per 90**:
 A stat divided by the minutes the player played and multiplied by 90, using the minutes the Source records. Only matches with known minutes count, so before 2026/27 a Per 90 is n/a.
@@ -183,7 +190,7 @@ _Avoid_: H2H record, rivalry history
 ### Verified queries
 
 **Player season stat**:
-One player's Season total for one stat, or for goals and assists as two separate counts, for example "How many goals has Haaland scored this season?" It can count one past season or every Covered season, home or away games only, games against one team, or only the games he played for one team, even one he has left. Against a team, for a team he has left, or for a player without an Appearance this season, every Covered season counts unless the question names one.
+One player's Season total for one stat (goals, assists, yellow cards or a Detailed stat), or for goals and assists as two separate counts, for example "How many goals has Haaland scored this season?" It can count one past season or every Covered season, home or away games only, games against one team, or only the games he played for one team, even one he has left. Against a team, for a team he has left, or for a player without an Appearance this season, every Covered season counts unless the question names one.
 
 **Player recent form**:
 One player's stats over his last N Appearances, for example "Salah's goals in his last 9 games". It can count only home or away games, games against one team or games in one Tracked competition: his "last 5 away games" are his last five away Appearances.
@@ -192,27 +199,27 @@ One player's stats over his last N Appearances, for example "Salah's goals in hi
 One team's Results over its last N matches in Tracked competitions, or in one of them, home and away or only one of the two.
 
 **Team season record**:
-One team's Results, goals or clean sheets over a season, split by Tracked competition, or for one of them if the question names it. It can count home or away matches only. Over every Covered season it is split by season instead.
+One team's Results, goals, clean sheets or Club points over a season, split by Tracked competition, or for one of them if the question names it. It can count home or away matches only. Over every Covered season it is split by season instead.
 
 **Competition table**:
 A Tracked competition's standings exactly as the Source publishes them, including deductions and tie-breaks.
 _Avoid_: League table (the Champions League has no league table in this sense)
 
 **Top players**:
-The players ranked by one stat in one Tracked competition or in all of them, for one season or every Covered season, home or away. It can cover one team's players only, and then counts what each did for that team, even if he has left. Players tied at the cut-off are all included.
+The players ranked by goals, assists, G+A, Chances created, xG or yellow cards in one Tracked competition or in all of them, for one season or every Covered season, home or away. It can cover one team's players only, and then counts what each did for that team, even if he has left. Players tied at the cut-off are all included. A game without the stat isn't counted, and the Answer says so. The fewest, or any other stat, gets a Computed Answer.
 _Avoid_: Leaderboard, top scorers (the stat may be assists)
 
 **Player comparison**:
-Two players' Season totals for the same stats, side by side, with the same choice of season, home or away, and opponent as Player season stat.
+Two players' Season totals for the same stats, side by side, with the same choice of stat, season, home or away, and opponent as Player season stat.
 
 **Head-to-head** (Verified query):
 The Head-to-head matches between two teams and their Results: all of them when the question asks for a record or a count or names a season, or else the last N. An unclear "Arsenal vs Chelsea" gives the last 5. A full record covers every Covered season unless the question names one, and says "in the last five seasons". It can count one Tracked competition or only Leagues. Home or away means the first team's.
 
 **Team ranking**:
-The teams ranked by goals scored, goals conceded, clean sheets, wins, draws or losses, in one Tracked competition or in all of them, for one season or every Covered season, home or away. For goals conceded the fewest come first; for the rest, the most. Teams tied at the cut-off are all included. When goals conceded are counted over several competitions or seasons, or in the Champions League, only teams with at least half as many matches as the team with the most are ranked, and the Answer says so. It never ranks by points: that is the Competition table.
+The teams ranked by goals scored, goals conceded, clean sheets, wins, draws, losses or Club points, in one Tracked competition or in all of them, for one season or every Covered season, home or away. For goals conceded the fewest come first; for the rest, the most. Teams tied at the cut-off are all included. When goals conceded are counted over several competitions or seasons, or in the Champions League, only teams with at least half as many matches as the team with the most are ranked, and the Answer says so. A ranking by points in one whole League this season is the Competition table.
 
 **Team season by season**:
-One stat of one team with a row for each Covered season. A season in which the team wasn't in a Tracked competition is n/a. It takes the same stats as Team ranking.
+One stat of one team with a row for each Covered season. A season in which the team wasn't in a Tracked competition is n/a. It takes the same stats as Team ranking, except points.
 
 **Biggest results**:
 The matches with the biggest goal difference, as wins or as defeats, or with the most goals, for one team or a whole competition. Every Covered season counts unless the question names one. Matches tied at the cut-off are all included. A match decided by a penalty shootout is not a win.
@@ -222,7 +229,7 @@ One team's longest run of wins, matches unbeaten, defeats or clean sheets, with 
 _Avoid_: Form (that is Team recent form)
 
 **Team comparison**:
-Two teams' records side by side, for one season or every Covered season, home or away. Asked for points, it leads with each team's points: 3 for a win and 1 for a draw, over League matches only and before any points deductions. A match decided by a penalty shootout is a draw. Points per game and points in the Champions League get a Computed Answer. Their matches against each other are the Head-to-head, which is also what an unclear "Arsenal vs Chelsea" means.
+Two teams' records side by side, for one season or every Covered season, home or away. Asked for points, it leads with each team's Club points. Their matches against each other are the Head-to-head, which is also what an unclear "Arsenal vs Chelsea" means.
 
 **Player season by season**:
 One stat of one player with a row for each Covered season. A season without an Appearance is n/a, and so are Detailed stats before 2026/27.

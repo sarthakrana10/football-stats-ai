@@ -137,7 +137,7 @@ def test_a_computed_answer_about_a_player_who_has_played_is_not_changed(ask_sql,
 
 # Where this meets ties and dates
 
-@pytest.mark.parametrize("names, line", [(("Gus Hay", "Hal Ivy"), "Hal Ivy and Gus Hay haven't played this season."), (("Gus Hay", "Ann Bee"), NOT_PLAYED)])
+@pytest.mark.parametrize("names, line", [(("Gus Hay", "Hal Ivy"), "Gus Hay and Hal Ivy haven't played this season."), (("Gus Hay", "Ann Bee"), NOT_PLAYED)])
 def test_a_tie_with_such_a_player_names_both_and_says_who_has_not_played(ask_sql, conn, names, line):  # noqa: F811
     play(conn, 35, 2024, 9, PSV, UTD, (3, 0), [("x8", "Hal Ivy", PSV, 3, 0)])
     sql = f"select player, opponent, match_date, goals from player_matches_ai where player in {names} and goals = 3 order by goals desc limit 1"

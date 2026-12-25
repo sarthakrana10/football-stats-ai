@@ -150,9 +150,9 @@ def test_a_sample_asks_fewer_questions_once_and_is_not_saved(ai):
 
 
 def test_the_cap_stops_the_run_before_it_is_passed_and_nothing_is_saved(ai, capsys):
-    assert accuracy.main(["--spend", "0.004"]) == 1
+    assert accuracy.main(["--spend", "0.005"]) == 1
     assert 0 < len(ai.sent) < 9
-    assert len(ai.sent) * CALL_COST <= 0.004
+    assert len(ai.sent) * CALL_COST <= 0.005
     assert saved() == []
     assert "not saved" in capsys.readouterr().out
 
@@ -242,10 +242,10 @@ def test_every_reference_runs_on_the_local_schema(schema):
     assert sum(found) > 20
 
 
-def test_the_set_has_266_verified_and_94_computed_questions():
+def test_the_set_has_299_verified_and_66_computed_questions():
     cases = list(questions(2026))
     assert len({c["question"] for c in cases}) == len(cases)
-    assert Counter(c["answer_type"] for c in cases) == {"verified": 266, "computed": 94}
+    assert Counter(c["answer_type"] for c in cases) == {"verified": 299, "computed": 66}
 
 
 def computed(proof, headline="Done"):
@@ -399,11 +399,13 @@ def test_a_table_and_a_rate_ranking_are_not_cut_to_length(request_, proof):
     assert accuracy.is_correct({**want, "proof": proof}, given)
 
 
-def test_an_answer_that_followed_a_first_choice_is_marked(ai, capsys):
+def test_an_answer_that_followed_a_first_choice_is_marked(ai, capsys, monkeypatch):
+    by_surname = [{**case, "question": case["question"].replace("Erling ", "")} for case in (SEASON_CASE, AWAY_CASE)]
+    monkeypatch.setattr(accuracy, "questions", lambda season: by_surname)
     accuracy.main(["--spend", "1", "--sample", "2"])
     out = capsys.readouterr().out
     assert "2 of 2 answers followed a first choice, 0 of them wrong" in out
     ai.picks[SEASON] = {**GOOD_PICK, "stat": "assists"}
     accuracy.main(["--spend", "1", "--sample", "2"])
     out = capsys.readouterr().out
-    assert "picked:   Erling Haaland = Erling Haaland (the first choice)" in out and "1 of them wrong" in out
+    assert "picked:   Haaland = Erling Haaland (the first choice)" in out and "1 of them wrong" in out

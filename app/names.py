@@ -81,6 +81,8 @@ younger youngest your yourself zero
 annual breakdown concedes drubbing hammering haul invincible meanest progression solid stingiest streaky thrashed thrashing tightest trend victories victory yearly
 """.split())
 
+# Full names in the data that a fan also types as ordinary words, as in "nice goals". They are still asked about.
+ALSO_WORDS = {"angers", "lens", "nice"}
 
 BREAK = re.compile(r"[,;:!?()]")
 GAP = re.compile(r"\s+|[-'’.]\s?")  # What may be between two words of one name.
@@ -114,6 +116,31 @@ class Index:
         exact = sorted(i for i in self.containing(run) if self.rows[i]["words"] == run)
         nicknamed = self.nicknames.get(" ".join(run))
         return exact + ([nicknamed] if nicknamed is not None and nicknamed not in exact else [])
+
+    def typed_in_full(self, run):
+        """The one player or club these words settle as typed: a club's full name or nickname, or a player's full name that isn't part of another's."""
+        name, full = " ".join(run), self.full(run)
+        clubs = [i for i in full if self.rows[i]["kind"] == "teams"]
+        if name in ALSO_WORDS or name not in self.nicknames and all(map(is_ordinary, run)):
+            return None
+        if not clubs and any(f" {name} " in f" {' '.join(self.rows[i]['words'])} " for i in self.containing(run) - set(full)):
+            return None
+        meant = clubs or full
+        return self.rows[meant[0]] if len(meant) == 1 else None
+
+    def may_belong_to(self, run, beside):
+        """Whether these words may be part of a longer name with the ones beside them: a misspelled one, as in "bayern leverkusen", or one we don't know, as in "Inter Miami" or "Milan Baros"."""
+        options = self.options(beside)
+        if not options:
+            return True
+        # A club may be a word of a player's name. "Arsenal golas" is only a misspelled "goals".
+        if self.typed_in_full(run)["kind"] == "teams" and options[0]["kind"] == "players" and not self.typed_in_full(beside) and not all(map(self.is_nearly_ordinary, beside)):
+            return True
+        return any(all(any(distance(word, w) is not None for w in row["words"]) for word in run) for row in options)
+
+    def is_nearly_ordinary(self, word):
+        """Whether a word that is in no name is one letter off an ordinary word, such as "golas" or "tabel"."""
+        return word not in self.with_word and any(distance(word, w) == 1 for ordinary in ORDINARY for w in (ordinary, f"{ordinary}s"))
 
     def near(self, word):
         """Everyone with a word like this one, and how far off it is."""
@@ -308,6 +335,7 @@ class Read:
         self.excluded = set()  # The codes of those it leaves out, as in "outside the Premier League".
         self.any_competition = False  # Whether it says "all competitions". One it names is then only a description.
         self.asked, self.unknown, self.free = [], [], []
+        self.question = ""  # The question with each nickname that was settled written out in full, as a pick puts it.
 
     def only_competitions(self):
         """The competitions that may count, by code: those it names, and every League for "league". None if it limits them to none."""
@@ -384,8 +412,8 @@ def runs(text, names):
 
 
 def read(conn, question, settled=None, shown=None):
-    """Finds the names in a question. Only one that was picked, sent as its full name and id, is settled; one sent with no id isn't a name we know.
-    "shown" is what the app has shown before, for a question the app wrote. A full name in it that only one player or team has is settled too."""
+    """Finds the names in a question. One that was picked, sent as its full name and id, is settled, and so is one typed in full; one sent with no id isn't a name we know.
+    "shown" is what the app has shown before, for a question the app wrote. Then a full name or nickname is settled only if it was shown or sent, as the AI may have made it up."""
     names, result = names_index(conn), Read()
     text, picked, before = list(question), [], word_list(shown or "")
     for name, picked_id in sorted((settled or {}).items(), key=lambda s: -len(s[0])):
@@ -424,16 +452,24 @@ def read(conn, question, settled=None, shown=None):
     result.league = league is not None
     if result.league and rules.JUST_OUTSIDE.search(text[:league]):
         result.excluded.update(LEAGUES)
-    asked = {}
-    for group in runs(text, names):
-        run, start, end = tuple(w for w, _, _ in group), group[0][1], group[-1][2]
+    asked, written_out = {}, []
+    groups = [(tuple(w for w, _, _ in group), group[0][1], group[-1][2]) for group in runs(text, names)]
+    for n, (run, start, end) in enumerate(groups):
         was_shown = any(before[i:i + len(run)] == run for i in range(len(before)))
-        if shown is not None:
+        full = [names.rows[i] for i in names.full(run)]
+        if shown is None:
+            beside = [groups[i][0] for i in (n - 1, n + 1) if 0 <= i < len(groups) and GAP.fullmatch(text[groups[min(i, n)][2]:groups[max(i, n)][1]])]
+            row = names.typed_in_full(run)
+            row = None if row and any(names.may_belong_to(run, other) for other in beside) else row
+        else:
             meant = [row for row in picked if set(run) <= set(row["words"])]
-            meant += [row for i in names.full(run) if (row := names.rows[i])["words"] == run and row not in meant]
-            if len(meant) == 1 and (was_shown or meant[0] in picked):
-                result.settle(meant[0])
-                continue
+            meant = meant + [row for row in full if row["words"] == run and row not in meant] or full
+            row = meant[0] if len(meant) == 1 and (was_shown or (settled or {}).get(meant[0]["name"]) == meant[0]["id"]) else None
+        if row:
+            result.settle(row)
+            if row in full and row["words"] != run:
+                written_out.append((start, end, row["name"]))
+            continue
         options = names.options(run)
         start, end = widened(result.free, text, start, end, options)
         clubs = [row["id"] for row in options if row["kind"] == "teams"]
@@ -446,6 +482,9 @@ def read(conn, question, settled=None, shown=None):
         elif question[start:end] not in result.unknown:
             result.unknown.append(question[start:end])
     result.asked = list(asked.values())
+    result.question = question
+    for start, end, name in reversed(written_out):
+        result.question = result.question[:start] + name + result.question[end:]
     return result
 
 

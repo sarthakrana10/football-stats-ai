@@ -56,6 +56,7 @@ EXPECTED = {
     "How many goals has Erling Haaland scored for Manchester City this season?": "Erling Haaland (Manchester City): 5 goals for Manchester City this season (4 Premier League, 1 Champions League)",
     "How many goals did Erling Haaland manage during his whole time at Manchester City?": "Erling Haaland (Manchester City): 5 goals for Manchester City in the last five seasons",
     "Phil Foden's assists, all added together": "Phil Foden (Manchester City): 0 assists in the last five seasons",
+    "Phil Foden's assists since 2023/24": answer.COULDNT_VERIFY,
     "Phil Foden assists": "Phil Foden (Manchester City): 0 assists this season",
     "Manchester City's record last season": "Manchester City has no matches in 2025/26.",
     "Manchester City's top scorer": "Manchester City, most goals this season: top 4",
@@ -69,6 +70,10 @@ EXPECTED = {
     "Compare Manchester City and Arsenal this season": "Manchester City: 1 win, 4 draws and 1 loss, 10 goals for and 9 against, 1 clean sheet; Arsenal: 0 wins, 1 draw and 0 losses, 2 goals for and 2 against, 0 clean sheets this season",
     "Who has got more league points this season, Manchester City or Arsenal?": "Manchester City: 7 points; Arsenal: 1 point this season in the league, before any points deductions",
     "Who has taken more points from matches they were losing at half-time, Manchester City or Arsenal?": answer.COULDNT_VERIFY,
+    "How many points have Manchester City picked up this season?": "Manchester City: 7 points this season in the league, before any points deductions",
+    "Which club has won the most points at home this season?": "Most points at home this season across the five leagues: Manchester City with 5, before any points deductions",
+    "Which Premier League team has the most points?": "Premier League table",
+    "Manchester City's points per game this season": answer.COULDNT_VERIFY,
     "Who won the last Manchester City v Arsenal match?": "Manchester City 0 wins, Arsenal 0 wins and 1 draw in their last meeting",
     "Manchester City vs Arsenal": "Manchester City 0 wins, Arsenal 0 wins and 1 draw in their last meeting (only 1 in the last five seasons)",
     "Erling Haaland's goals each season": "Erling Haaland (Manchester City): goals in the last five seasons: 2022/23 n/a, 2023/24 n/a, 2024/25 n/a, 2025/26 n/a, 2026/27 5",
@@ -78,6 +83,13 @@ EXPECTED = {
     "How many hat-tricks has Erling Haaland scored this season?": "Erling Haaland (Manchester City): 0 hat-tricks in 6 games this season",
     "In how many games has Erling Haaland scored this season?": "Erling Haaland (Manchester City): 5 games with 1 or more goals in 6 games this season",
     "Who does Erling Haaland score against most?": "Erling Haaland (Manchester City): most goals in the last five seasons: 1 against 5 clubs, including Chelsea, Arsenal and Barcelona",
+    "Which five Premier League players create the most chances?": "Premier League, most chances created this season: top 1",
+    "Most goals and assists combined in the Premier League this season": "Premier League, most goals and assists this season: top 10 (17 players, as ties at the cut-off are included)",
+    "Top 3 players by expected goals in the Premier League": "Premier League, most xG this season: top 1",
+    "Which Manchester City player has been booked the most this season?": "Manchester City, most yellow cards this season: top 7",
+    "Has Phil Foden or Erling Haaland had more yellow cards this season?": "Phil Foden (Manchester City): 0 yellow cards; Erling Haaland (Manchester City): 0 yellow cards this season",
+    "Compare Erling Haaland and Phil Foden by xG": "Erling Haaland (Manchester City): 4.39 xG from 4 of 6 games; Phil Foden (Manchester City): xG n/a this season",
+    "How many yellow cards has Phil Foden picked up?": "Phil Foden (Manchester City): 0 yellow cards this season",
     "Who will win the league?": answer.COULDNT_VERIFY,
 }
 
@@ -174,7 +186,7 @@ def test_a_default_is_not_a_missing_detail(ask, question, request_, assumption):
 
 
 def test_there_are_a_few_dozen_questions_covering_every_type():
-    assert 30 <= len(CASES) <= 65
+    assert 30 <= len(CASES) <= 80
     assert {e["query"] for _, e in CASES} == {
         *library.DEFINITIONS, "none",
     }
