@@ -200,7 +200,10 @@ def test_a_failed_connection_to_the_ai_database_is_logged_as_errored_without_a_r
             "/api/ask", json={"question": "Most Premier League goals this season"}, headers={"x-forwarded-for": "203.0.113.21"})
     finally:
         app.dependency_overrides.clear()
-    assert response.status_code == 500
+    if url:
+        assert response.json()["message"] == answer.OUT_OF_TIME
+    else:
+        assert response.status_code == 500
     assert computes(ai) == [{"question": "Most Premier League goals this season", "current_season": 2026, "found": {"competitions": {"Premier League": "eng.1"}}}]
     row = conn.execute("select * from questions order by id desc limit 1").fetchone()
     assert (row["answer_status"], row["failed_step"]) == ("errored", "compute")

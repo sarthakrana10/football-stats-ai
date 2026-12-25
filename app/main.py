@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 import math
 import os
 import time
@@ -7,6 +8,7 @@ import unicodedata
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Literal
@@ -29,6 +31,7 @@ MAX_QUESTION = 300
 MAX_EARLIER = 3
 MAX_NAMES = 1000
 QUESTION_SECONDS = 20
+GRACE_SECONDS = 2  # to log the question when the time is up
 CALL_SECONDS = 15
 SQL_SECONDS = 10
 RETRY_WAIT = 0.5
@@ -66,13 +69,15 @@ class Feedback(BaseModel):
     question_id: int
 
 
-def get_conn():
-    with db.connect() as conn:
+@contextmanager
+def connect(seconds=QUESTION_SECONDS + GRACE_SECONDS, connect_timeout=5):
+    """connect_timeout is for each of the host's 3 addresses."""
+    with db.connect(connect_timeout=connect_timeout) as conn, db.cut_off(conn, seconds):
         yield conn
 
 
 def get_connect():
-    return db.connect
+    return connect
 
 
 def get_client():
@@ -91,8 +96,21 @@ def arrived():
     return clock()
 
 
+def get_conn(arrived_at=Depends(arrived)):
+    with connect(arrived_at + QUESTION_SECONDS + GRACE_SECONDS - clock()) as conn:
+        yield conn
+
+
 class OutOfTime(Exception):
     pass
+
+
+@app.exception_handler(psycopg.OperationalError)
+def no_database(request: Request, error):
+    if request.url.path != "/api/ask":
+        raise error
+    logging.error("A question got no answer: %r", error)
+    return JSONResponse({"message": OUT_OF_TIME})
 
 
 class RecordingAI:
@@ -171,25 +189,35 @@ def log_question(conn, body, ai, started, status, state, step=None, shown=None, 
     shown = shown and {k: v for k, v in shown.items() if k not in ("request", "question_id", "names")}
     if shown and "proof" in shown:
         shown["proof"] = shown["proof"][:20]
-    with conn.transaction():
-        return db.save_question(conn, {
-            "asked_at": started,
-            "question": body.question,
-            "follow_up_of": body.follow_up_of,
-            "answer_status": status,
-            "failed_step": step,
-            "answer_type": (shown or {}).get("answer_type") or {"declined": "declined"}.get(status),
-            "verified_query": request.query if (shown or {}).get("answer_type") == "verified" else None,
-            "model": MODEL if calls else None,
-            "input_tokens": sum(c["input_tokens"] for c in calls),
-            "output_tokens": sum(c["output_tokens"] for c in calls),
-            "cached_tokens": sum(c["cached_tokens"] for c in calls),
-            "cost_usd": sum(c["cost_usd"] for c in calls),
-            "time_taken_ms": ms_since(started),
-            "prompt_version": PROMPT_VERSION,
-            "from_preview": os.environ.get("VERCEL_ENV") == "preview",
-            "trace": {"calls": calls, "request": request and request.model_dump(), "rewritten": state["rewritten"], "sql": ";\n\n".join(state["sql"]) or None, "rejected": state["rejected"], "error": error, "answer": shown},
-        })
+    row = {
+        "asked_at": started,
+        "question": body.question,
+        "follow_up_of": body.follow_up_of,
+        "answer_status": status,
+        "failed_step": step,
+        "answer_type": (shown or {}).get("answer_type") or {"declined": "declined"}.get(status),
+        "verified_query": request.query if (shown or {}).get("answer_type") == "verified" else None,
+        "model": MODEL if calls else None,
+        "input_tokens": sum(c["input_tokens"] for c in calls),
+        "output_tokens": sum(c["output_tokens"] for c in calls),
+        "cached_tokens": sum(c["cached_tokens"] for c in calls),
+        "cost_usd": sum(c["cost_usd"] for c in calls),
+        "time_taken_ms": ms_since(started),
+        "prompt_version": PROMPT_VERSION,
+        "from_preview": os.environ.get("VERCEL_ENV") == "preview",
+        "trace": {"calls": calls, "request": request and request.model_dump(), "rewritten": state["rewritten"], "sql": ";\n\n".join(state["sql"]) or None, "rejected": state["rejected"], "error": error, "answer": shown},
+    }
+    try:
+        with conn.transaction():
+            return db.save_question(conn, row)
+    except psycopg.OperationalError:
+        if not conn.broken:
+            raise
+    try:
+        with connect(GRACE_SECONDS, connect_timeout=2) as conn:
+            return db.save_question(conn, row)
+    except psycopg.OperationalError as e:
+        logging.error("A question could not be logged: %r", e)
 
 
 def visitor_id(http):
@@ -268,10 +296,11 @@ def ask(body: Ask, http: Request, arrived_at=Depends(arrived), conn=Depends(get_
     try:
         with conn.transaction():
             answer = respond(body, conn, ai, state, run_sql)
-    except (OutOfTime, psycopg.errors.QueryCanceled) as e:
+    except (OutOfTime, psycopg.OperationalError, ConnectionError) as e:
         answer = {"message": OUT_OF_TIME, **({"answer_type": "computed"} if state["step"] == "compute" else {}), **shown_rewrite(state)}
         step = "answer" if state["step"] == "answer" else ai.step or "pick"
-        answer["question_id"] = log_question(conn, body, ai, started, "couldn't verify", state, step, answer, error=repr(e))
+        status = "couldn't verify" if isinstance(e, (OutOfTime, psycopg.errors.QueryCanceled)) else "errored"
+        answer["question_id"] = log_question(conn, body, ai, started, status, state, step, answer, error=repr(e))
         return answer
     except Exception as e:
         log_question(conn, body, ai, started, "errored", state, state["step"] or ai.step, error=repr(e))

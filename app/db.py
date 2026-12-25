@@ -1,5 +1,8 @@
 import os
+import socket
+import threading
 import unicodedata
+from contextlib import contextmanager
 
 import psycopg
 from psycopg import sql
@@ -238,8 +241,24 @@ end $$;
 """
 
 
-def connect():
-    return psycopg.connect(os.environ["DATABASE_URL"], prepare_threshold=None, row_factory=dict_row)
+def connect(**limits):
+    return psycopg.connect(os.environ["DATABASE_URL"], prepare_threshold=None, row_factory=dict_row, **limits)
+
+
+@contextmanager
+def cut_off(conn, seconds):
+    """Ends the connection after this long. A database that is out of reach can't apply its own time limit."""
+    def end():
+        with socket.fromfd(conn.fileno(), socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.shutdown(socket.SHUT_RDWR)
+
+    timer = threading.Timer(max(seconds, 0), end)
+    timer.daemon = True
+    timer.start()
+    try:
+        yield
+    finally:
+        timer.cancel()
 
 
 def create_tables(conn):

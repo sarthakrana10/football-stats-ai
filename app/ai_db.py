@@ -28,10 +28,10 @@ def run(conn, query, schema="public", timeout_ms=TIMEOUT_MS, row_limit=ROW_LIMIT
 def query(text, timeout_ms=TIMEOUT_MS):
     started = time.monotonic()
     try:
-        conn = psycopg.connect(os.environ["AI_DATABASE_URL"], prepare_threshold=None, row_factory=dict_row, connect_timeout=math.ceil(timeout_ms / 1000))
+        conn = psycopg.connect(os.environ["AI_DATABASE_URL"], prepare_threshold=None, row_factory=dict_row, connect_timeout=math.ceil(timeout_ms / 3000))  # for each of the host's 3 addresses
     except psycopg.Error:
         raise ConnectionError("Could not connect to the AI database") from None
-    with conn:
+    with conn, db.cut_off(conn, timeout_ms / 1000 + 2):
         connecting = round(1000 * (time.monotonic() - started))
         return run(conn, text, timeout_ms=max(timeout_ms - connecting, 1))
 
