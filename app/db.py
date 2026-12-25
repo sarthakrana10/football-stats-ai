@@ -551,22 +551,27 @@ def top_players(conn, stat, n, team_id, only):
     """team_id counts only what players did for that team, whichever team they are at now. A game without a Detailed stat isn't counted, and "counted" is how many have it."""
     parts = stat.split("_and_")
     detailed = MATCH_STATS[parts[0]][0] == "d"
-    value = lambda s: f"({MATCH_STATS[s][0]}.stats->>'{MATCH_STATS[s][1]}')::numeric"
+    # The season table has these added up already. It changes at the end of a sync, as "Data as of" does. It can't say how many games have a Detailed stat.
+    stored = not detailed and not team_id and only["at_home"] is None and not only["against"]
+    value = lambda s: s if stored else f"({MATCH_STATS[s][0]}.stats->>'{MATCH_STATS[s][1]}')::numeric"
     # The source has the other stats for every game. Reading the stats is slow, so each is read only once.
     sums = {s: f"sum({value(s)})" if detailed else f"sum(coalesce({value(s)}, 0))" for s in parts}
     counted = f"count(*)::int as games, count({value(stat)})::int as counted" if detailed else ", ".join(f"{total}::int as {s}" for s, total in sums.items())
     # Ranked as it is shown, so that two players on the same number are level.
     total = f"round({' + '.join(sums.values())}, 2)"
-    return conn.execute(
-        f"""select * from (
-               select p.id as player_id, p.name, {total}::float as total, {counted},
-                      rank() over (order by {total} desc nulls last) as pos
-               from appearances a
+    source = """from player_seasons_ai
+               where (%(seasons)s::int[] is null or season = any(%(seasons)s)) and (%(competitions)s::text[] is null or competition = any(%(competitions)s))
+               group by player_id, player""" if stored else f"""from appearances a
                join matches m on m.id = a.match_id
                join players p on p.id = a.player_id
                {"left join detailed_stats d on d.match_id = a.match_id and d.player_id = a.player_id" if detailed else ""}
                where (%(team)s::text is null or a.team_id = %(team)s) and {limits("a.team_id")}
-               group by p.id, p.name
+               group by p.id, p.name"""
+    return conn.execute(
+        f"""select * from (
+               select {"player_id, player as name" if stored else "p.id as player_id, p.name"}, {total}::float as total, {counted},
+                      rank() over (order by {total} desc nulls last) as pos
+               {source}
            ) ranked
            where pos <= %(n)s and total > 0
            order by total desc, name""",

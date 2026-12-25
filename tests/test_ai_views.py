@@ -9,6 +9,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 
 from app import ai_db, db, espn, preview_db
+from app.db import top_players  # the real one, as conftest changes what db.top_players reads
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 HAALAND = "253989"
@@ -262,3 +263,50 @@ def test_readers_are_not_blocked_while_the_tables_are_refreshed(old_database, ai
             assert run(ai, name, f"select count(*) as n from {view}", timeout_ms=2000)[0]["n"] > 0
         ai.commit()
     assert [run(ai, name, f"select count(*) as n from {view}")[0]["n"] for view in ai_db.VIEWS] == [0, 0]
+
+
+EVERY_MATCH = {"seasons": None, "competitions": None, "at_home": None, "against": None}
+
+
+def add_a_transfer(conn):
+    """Mover scored for two teams in two seasons, "At Cutoff" ties with him, and "Under Cutoff" has no goals recorded at all."""
+    conn.execute("insert into players values ('mover', 'Mover')")
+    conn.execute("insert into matches values ('old', 'test.1', 2025, '2025-09-01', 't1', 't2', 2, 0), ('cup', 'test.2', 2026, '2026-09-01', 't1', 't2', 0, 3)")
+    conn.execute("""insert into appearances values ('old', 'mover', 't1', true, '{"totalGoals": 2, "goalAssists": 1}'), ('cup', 'mover', 't2', true, '{"totalGoals": 3}'),
+                                                   ('b2', 'at', 't1', true, '{"totalGoals": 5}'), ('b2', 'under', 't1', true, '{}')""")
+
+
+@pytest.fixture
+def transfer(schema):
+    with db.connect() as conn:
+        conn.execute(f"set search_path to {schema}")
+        conn.execute("delete from appearances where match_id not like 'b%'")
+        add_a_transfer(conn)
+        db.refresh_ai_views(conn)
+        yield lambda key="goals", n=10, team=None, **only: [(r["name"], r["total"]) for r in top_players(conn, key, n, team, {**EVERY_MATCH, **only})], conn
+        conn.rollback()
+
+
+def test_top_players_are_added_up_over_clubs_seasons_and_competitions(transfer):
+    top, _ = transfer
+    assert top() == top(n=1) == [("At Cutoff", 5), ("Mover", 5)]
+    assert top(seasons=[2026]) == [("At Cutoff", 5), ("Mover", 3)]
+    assert top(competitions=["test.1"]) == [("At Cutoff", 5), ("Mover", 2)]
+    assert top("assists") == [("Mover", 1)]
+    assert top("goals_and_assists") == [("Mover", 6), ("At Cutoff", 5)]
+    assert top(seasons=[2024]) == []
+
+
+def test_top_players_of_one_team_or_venue_or_against_one_team(transfer):
+    top, _ = transfer
+    assert top(team="t2") == [("Mover", 3)]
+    assert top(at_home=False) == [("Mover", 3)]
+    assert top(against="t1") == [("Mover", 3)]
+
+
+def test_top_players_change_when_a_sync_ends_and_not_halfway(transfer):
+    top, conn = transfer
+    conn.execute("""insert into appearances values ('b3', 'mover', 't1', true, '{"totalGoals": 1}')""")
+    assert top() == [("At Cutoff", 5), ("Mover", 5)]
+    db.refresh_ai_views(conn)
+    assert top() == [("Mover", 6), ("At Cutoff", 5)]

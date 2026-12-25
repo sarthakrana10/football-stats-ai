@@ -31,8 +31,8 @@ names_index = names.names_index
 
 @pytest.fixture(autouse=True)
 def fresh_names(monkeypatch):
-    """Tests add players as they go, so names are read again as soon as the data changes."""
-    read, seen = db.names, []
+    """Tests add players as they go, so names and top players are read as soon as the data changes."""
+    read, read_top, seen = db.names, db.top_players, []
 
     def fresh_index(conn):
         now = conn.execute("""select (select md5(string_agg(a::text, '' order by match_id, player_id)) from appearances a) as a,
@@ -43,7 +43,7 @@ def fresh_names(monkeypatch):
         return names_index(conn)
 
     class Unrefreshed:
-        """Reads what the season table would hold. Refreshing it here would lock out the other connections a test uses."""
+        """Reads what the season table would hold after a sync. Refreshing it here would lock out the other connections a test uses."""
         def __init__(self, conn):
             self.conn = conn
 
@@ -53,10 +53,11 @@ def fresh_names(monkeypatch):
             view = view.replace("FROM player_matches_ai", f"FROM ({matches}) as player_matches_ai")
             return self.conn.execute(sql.replace("from player_seasons_ai", f"from ({view}) as player_seasons_ai").replace("as player_seasons_ai s,", "as s,"), params)
 
-    def fresh_names(conn, everyone=False):
+    def unrefreshed(conn):
         may_read = conn.execute("select has_table_privilege('player_matches_ai', 'select') as ok").fetchone()["ok"]
-        return read(Unrefreshed(conn) if may_read else conn, everyone)
+        return Unrefreshed(conn) if may_read else conn
 
     monkeypatch.setattr(names, "names_index", fresh_index)
     monkeypatch.setattr(names, "index", None)
-    monkeypatch.setattr(db, "names", fresh_names)
+    monkeypatch.setattr(db, "names", lambda conn, everyone=False: read(unrefreshed(conn), everyone))
+    monkeypatch.setattr(db, "top_players", lambda conn, *args: read_top(unrefreshed(conn), *args))
