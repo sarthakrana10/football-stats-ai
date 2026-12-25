@@ -561,3 +561,74 @@ def test_a_failed_refresh_keeps_the_old_rows_and_records_a_failed_run(conn, fake
     run = conn.execute("select * from sync_runs order by finished desc limit 1").fetchone()
     assert not run["passed"] and "player_seasons_ai" in run["message"]
     assert conn.execute("select * from sync_state").fetchall() == synced
+
+
+@pytest.fixture
+def quiet(conn, fake_espn):
+    """A database where the last runs have saved everything ESPN has. The season table can't be refreshed any more, so a run that tries to fails."""
+    for _ in range(3):
+        sync.run_all(conn, TODAY)
+    conn.execute("drop index player_seasons_ai_key")
+    return conn
+
+
+def test_an_hour_with_nothing_new_does_not_refresh_the_stored_tables(quiet):
+    sync.run_all(quiet, TODAY)
+    sync.run_all(quiet, TODAY)
+
+
+def test_the_nightly_run_and_a_load_always_refresh(quiet, monkeypatch):
+    monkeypatch.setattr(sync, "correct", sync.run)  # nothing is saved again, so only the kind of run differs
+    for args in (["correct"], ["load"]):
+        with pytest.raises(psycopg.Error, match="player_seasons_ai"):
+            sync.job(quiet, args, TODAY)
+
+
+@pytest.mark.parametrize("edit", [
+    "update players set name = 'E. Haaland' where id = '253989'",
+    "update teams set name = 'City' where id = '382'",
+    "update matches set home_score = home_score + 1 where id = '401878742'",
+    "update appearances set started = not started where player_id = '253989' and match_id = '401878742'",
+    "update detailed_stats set stats = jsonb_set(stats, '{touches}', '999') where player_id = '253989' and match_id = '401878742'",
+    "delete from appearances where player_id = '253989'",
+])
+def test_an_hourly_sync_picks_up_rows_edited_by_hand(conn, fake_espn, edit):
+    def stored():
+        return conn.execute("select * from player_matches_ai order by match_id, player_id").fetchall()
+    for _ in range(3):
+        sync.run_all(conn, TODAY)
+    before = stored()
+    assert conn.execute(edit).rowcount
+    sync.run_all(conn, TODAY)
+    after = stored()
+    assert after != before
+    db.refresh_ai_views(conn)
+    assert after == stored()
+
+
+def test_a_run_that_died_after_saving_a_match_is_made_up_for_by_the_next(conn, fake_espn, monkeypatch):
+    db.refresh_ai_views(conn)  # up to date with an empty database
+    assert season_goals(conn, "Erling Haaland") is None
+    saved = []
+
+    def dies(url):
+        if "/summary" in url:
+            if len(saved) == 4:
+                raise KeyboardInterrupt
+            saved.append(url)
+        return fake_espn(url)
+
+    monkeypatch.setattr(espn, "get", dies)
+    with pytest.raises(KeyboardInterrupt):
+        sync.run_all(conn, TODAY)
+    assert conn.execute("select count(*) from matches").fetchone()["count"] == 4
+    assert season_goals(conn, "Erling Haaland") is None
+
+    def nothing_new(url):
+        return {"events": [], "leagues": [{"season": {"startDate": "2026-11-01T04:00Z"}}]} if "/scoreboard" in url else fake_espn(url)
+
+    monkeypatch.setattr(espn, "get", nothing_new)
+    monkeypatch.setattr(sync, "fill_detailed", lambda conn, competition: None)  # the next run writes nothing itself
+    sync.run_all(conn, TODAY)
+    assert conn.execute("select count(distinct match_id) from player_matches_ai").fetchone()["count"] == 4
+    assert season_goals(conn, "Erling Haaland") > 0
