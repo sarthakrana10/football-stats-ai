@@ -26,6 +26,7 @@ def test_a_group_may_be_named_as_the_fan_did(ask, question, said):  # noqa: F811
 
 @pytest.mark.parametrize("question, headline", [
     ("Star goals against the big six this season", "{1.player} has six goals"),
+    ("Star goals against the big six this season", "{1.player} has a big six goals"),
     ("Star goals against the big six this season", "{1.player} scored against the bottom six"),
     ("Star goals against teams outside the top half this season", "{1.player} scored against the bottom three"),
     ("Did Star finish bottom three times?", "{1.player} finished bottom three times"),

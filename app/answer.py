@@ -534,7 +534,8 @@ def typed_numbers(headline, question, covered, seasons=(), asked_for=()):
     for phrase in REPEATABLE.findall(question):
         season = re.match(r"(?:20)?(\d\d)(?:/\d\d)?$", phrase)
         if not season or 2000 + int(season[1]) in covered:
-            text = re.sub(rf"(?<!\w){re.escape(phrase)}(?![\w/])", "", text, flags=re.I)
+            total = "(?! goals?\\b)" if re.match(GROUP, phrase, re.I) else ""
+            text = re.sub(rf"(?<!\w){re.escape(phrase)}(?![\w/]){total}", "", text, flags=re.I)
             if season and "/" in phrase:
                 text = re.sub(rf"\b20{season[1]}\b(?![/-])", "", text)
     return numbers_in(text)
