@@ -73,10 +73,6 @@ def venue(question):
     return None if bool(home) == bool(away) else "home" if home else "away"
 
 
-# "At this point" isn't about points.
-POINTS = re.compile(r"\b(?:points|pts)\b", re.I)
-
-
 def asks_penalties(question):
     """Penalties scored, taken, missed or won, but not a match decided on penalties."""
     return not SHOOTOUT.search(question) and bool(PENALTY.search(DECIDED_ON_PENALTIES.sub("", question)))

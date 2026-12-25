@@ -72,7 +72,7 @@ def test_two_clubs_that_never_met_have_no_record(ask, conn):  # noqa: F811
 
 @pytest.mark.parametrize("first, question, headline", [
     ({**RECORD, "opponent": "Manchester United"}, "PSV record against manchster untied", "PSV 1 win, Manchester United 0 wins and 1 draw in their 2 meetings in the last five seasons"),
-    (q("team_comparison", team="PSV", opponent="Manchester United"), "Who has more points, PSV or manchster untied?",
+    (q("team_comparison", team="PSV", opponent="Manchester United", stat="points"), "Who has more points, PSV or manchster untied?",
      "PSV: 5 points; Manchester United: 2 points this season in the league, before any points deductions"),
 ])
 def test_a_misspelled_club_is_asked_about_once_and_then_answered(ask, first, question, headline):  # noqa: F811

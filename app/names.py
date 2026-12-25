@@ -127,11 +127,10 @@ class Index:
 
     def spells(self, run, club):
         """Whether every word is one of this club's, in order and maybe misspelled."""
-        for spelling in self.spellings[club]:
-            left = iter(spelling)
-            if all(any(typed == word or not is_ordinary(typed) and distance(typed, word) is not None and not self.another_club(typed, word, club) for word in left) for typed in run):
-                return True
-        return False
+        fits = lambda typed, word: typed == word or not is_ordinary(typed) and distance(typed, word) is not None and not self.another_club(typed, word, club)
+        # Each typed word is looked for after the one before it, as "left" never goes back.
+        in_order = lambda left: all(any(fits(typed, word) for word in left) for typed in run)
+        return any(in_order(iter(spelling)) for spelling in self.spellings[club])
 
     def another_club(self, typed, word, club):
         """Whether a typed word is at least as close to the one-word name of another club as to this word, so "bayern leverkusen" is two clubs."""

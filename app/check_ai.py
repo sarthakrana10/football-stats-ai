@@ -63,6 +63,8 @@ CASES = [
     ("Manchester City's longest unbeaten run this season", req("team_streak", team="Manchester City", stat="unbeaten", season="this")),
     ("Compare Manchester City and Arsenal this season", req("team_comparison", team="Manchester City", opponent="Arsenal", season="this")),
     ("Who has got more league points this season, Manchester City or Arsenal?", req("team_comparison", team="Manchester City", opponent="Arsenal", stat="points", competition="league", season="this")),
+    ("Who has taken more points from matches they were losing at half-time, Manchester City or Arsenal?", req("none")),
+    ("Who won the last Manchester City v Arsenal match?", req("head_to_head", team="Manchester City", opponent="Arsenal", games=1)),
     ("Manchester City vs Arsenal", req("head_to_head", team="Manchester City", opponent="Arsenal", games=5)),
     ("Erling Haaland's goals each season", req("player_by_season", player="Erling Haaland", stat="goals", season="every")),
     ("How many league goals has Erling Haaland scored this season?", req("player_season_stat", player="Erling Haaland", stat="goals", competition="league", season="this")),

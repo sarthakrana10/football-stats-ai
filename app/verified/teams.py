@@ -6,7 +6,7 @@ from app import db
 from app.card import STRIP_GAMES, by_season_card, count, names_list, natural, team_strip, whose
 from app.rules import ALL_COMPETITIONS, stat_name
 from app.verified.shared import (
-    AGAINST, AVERAGES, COMPETITIONS, LEAST, RATES, WORST, Definition, every_row, match_url, names_or_count, nothing, only_found, plural, results_url, season_lines,
+    AGAINST, AVERAGES, COMPETITIONS, LEAGUES, LEAST, RATES, WORST, Definition, every_row, match_url, names_or_count, nothing, only_found, plural, results_url, season_lines,
     split, team_match, wants_else,
 )
 
@@ -243,7 +243,7 @@ HEAD_TO_HEAD = Definition(
     prompt="""the matches between two teams, such as "Show the last 5 Liverpool vs Manchester City results", "Arsenal's home record against Chelsea" or "How many times have Everton beaten Fulham?".
 - team: the first team's name exactly as written in the question. If venue is not null, the team that was at home or away.
 - opponent: the second team's name exactly as written in the question.
-- games: N if the question asks for the last N. Null if it asks for a record or a count, such as wins, draws or how often they met: every meeting counts then. If it asks for neither, as in "Arsenal vs Chelsea", use 5.
+- games: N if the question asks for the last N, also with the number in words. "The last match" or "their latest meeting" means 1. Null if it asks for a record or a count, such as wins, draws or how often they met: every meeting counts then. If it asks for neither, as in "Arsenal vs Chelsea", use 5.
 - competition, season and venue.""",
     rules_out=lambda request, question: False,
     find=find_meetings,
@@ -535,7 +535,7 @@ TEAM_STREAK = Definition(
 
 
 DEDUCTIONS = ", before any points deductions"
-# Points of another kind than a season's total, or from only some of its matches.
+# The AI decides what points the question means. If it misses that they are of another kind, these words only make code step back.
 OTHER_POINTS = (
     rf"{RATES}|\b(?:points|pts)[- ]per\b|goal difference|\bdrop|deduct|\blost (?:\w+ )?points|\bpoints lost|\b(?:each other|between them|meetings?|head[- ]to[- ]head)\b"
     r"|\b(?:first|last|past|latest|opening|after) (?:\w+ )?(?:games?|match(?:es)?|matchdays?|rounds?)\b|\bhalf[- ]?time\b|\bfrom behind\b|\blosing positions?\b")
@@ -575,19 +575,19 @@ def comparison_summary(request, found):
     return " ".join(f"{name} won {total['won']} of {total['played']}." for name, total in found["facts"]["totals"].items())
 
 
-# The number the Card compares: the words that ask for it, its column, its name, and what the team with more of it has done.
+# The number the Card compares: the stat's name or the words that ask for it, its column, its name, and what the team with more of it has done.
 COMPARED = (
-    (r"clean[- ]sheet", "clean sheets", "clean sheets", "kept more clean sheets"), (r"conced|defen[cs]", "goals against", "goals conceded", "conceded more goals"),
-    (r"\blos[et]|\bloss|defeat", "lost", "losses", "lost more games"), (r"\bdr[ae]wn?", "drawn", "draws", "drawn more games"),
+    (r"\bpoints\b", "points", "points", "won more points"), (r"clean[- ]sheet", "clean sheets", "clean sheets", "kept more clean sheets"), (r"conced|defen[cs]", "goals against", "goals conceded", "conceded more goals"),
+    (r"\blos[et]|\bloss|defeat", "lost", "losses", "lost more games"), (r"\bdr[ae]w[ns]?\b", "drawn", "draws", "drawn more games"),
     (r"goal|scor|attack", "goals for", "goals", "scored more goals"), ("", "won", "wins", "won more games"),
 )
 
 
 def comparison_card(request, found, question):
     totals = found["facts"]["totals"]
-    points = request.stat == "points"
-    column, word, have = ("points", "points", "won more points") if points else next(rest for pattern, *rest in COMPARED if re.search(pattern, question, re.I))
-    scope = request._scope + (DEDUCTIONS if points else "")
+    asked = stat_name(request.stat) if request.stat else question
+    column, word, have = next(rest for pattern, *rest in COMPARED if re.search(pattern, asked, re.I))
+    scope = request._scope + (DEDUCTIONS if request.stat == "points" else "")
     one, two = totals
     ahead = max(totals, key=lambda name: totals[name][column])
     level = totals[one][column] == totals[two][column]
@@ -601,14 +601,14 @@ def comparison_card(request, found, question):
 
 def comparison_rules_out(request, question):
     if request.stat == "points":
-        return request.competition == "uefa.champions" or bool(ALL_COMPETITIONS.search(question)) or wants_else(request, question, OTHER_POINTS)
+        return request.competition not in ("league", *LEAGUES) or bool(ALL_COMPETITIONS.search(question)) or wants_else(request, question, OTHER_POINTS)
     return wants_else(request, question, rf"{AVERAGES}|goal difference")
 
 
 TEAM_COMPARISON = Definition(
     label="Team comparison",
     blanks=("team", "opponent", "stat", "competition", "season", "venue"),
-    stats=("points",),
+    stats=(*TEAM_STATS, "points"),
     defaults={},
     every_season=False,
     needed=("team", "opponent"),
@@ -616,8 +616,8 @@ TEAM_COMPARISON = Definition(
     prompt="""two teams' seasons side by side, such as "Compare Arsenal and Chelsea this season", "Who has scored more goals, Arsenal or Chelsea?" or "Milan or Juventus, who got more points last season?". Use it only if the question compares their seasons or a stat. For the matches between them, or if it isn't clear, as in "Arsenal vs Chelsea", use head_to_head.
 - team: the first team's name exactly as written in the question.
 - opponent: the second team's name exactly as written in the question.
-- stat: "points" if the question asks for their points, over League matches only. Null for anything else, also for goals or wins. For points per game or points in the Champions League, the query is "none".
-- competition, season and venue.""",
+- stat: "points" only if the question asks for each club's whole total of league points over whole seasons, for all its matches or only those at home or away. If it sets any further condition on which matches or which points count, asks for a rate, or means points of any other kind, the query is "none". Null for anything but points, also for goals or wins.
+- competition, season and venue. For points, competition is "league" unless the question names one of the five leagues.""",
     rules_out=comparison_rules_out,
     find=find_comparison,
     headline=comparison_headline,
