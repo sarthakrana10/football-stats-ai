@@ -238,6 +238,14 @@ end $$;
 """
 
 
+# On their own, not in TABLES: that locks the matches against readers until it ends, and AI_VIEWS stops early on a database that has its tables.
+# No index on appearances (player_id): the all-seasons top scorers then read the whole table in player order, which takes twice as long.
+INDEXES = """
+create index if not exists appearances_team_idx on appearances (team_id);
+create index if not exists player_matches_ai_player_idx on player_matches_ai (player);
+"""
+
+
 def connect():
     return psycopg.connect(os.environ["DATABASE_URL"], prepare_threshold=None, row_factory=dict_row)
 
@@ -245,6 +253,7 @@ def connect():
 def create_tables(conn):
     conn.execute(TABLES)
     conn.execute(AI_VIEWS)
+    conn.execute(INDEXES)
 
 
 def refresh_ai_views(conn):
