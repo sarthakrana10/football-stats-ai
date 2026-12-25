@@ -6,6 +6,7 @@ from app import db, rules
 from app.verified.shared import COMPETITIONS, LEAGUES, MOST_NAMED
 
 RELOAD_SECONDS = 600
+WORDS_REMEMBERED = 100  # More than one question has.
 WORDS_IN_A_NAME = 5
 PARTICLES = set("al ben da de del della den der di dos du el la le mac mc saint san st ten ter van von".split())
 CHOICES = 5
@@ -107,6 +108,12 @@ class Index:
                 self.spellings[self.rows[team[club]]["id"]].append(word_list(nickname))
                 for word in nickname.split():
                     self.with_nickname_word.setdefault(word, set()).add(team[club])
+        # The only words "distance" can find close to another: those with the same first letter, and those with the same letters after it.
+        self.starting, self.after_first = {}, {}
+        for word in self.with_word.keys() | self.with_nickname_word.keys():
+            self.starting.setdefault(word[0], []).append(word)
+            self.after_first.setdefault(word[1:], []).append(word)
+        self.found_near = {}
 
     def containing(self, run):
         return set.intersection(*(self.with_word.get(word, set()) for word in run))
@@ -144,12 +151,19 @@ class Index:
 
     def near(self, word):
         """Everyone with a word like this one, and how far off it is."""
+        if (found := self.found_near.get(word)) is not None:  # One question asks about the same word many times.
+            return found
         found = {}
-        for table in (self.with_word, self.with_nickname_word):
-            for other, rows in table.items():
-                if (d := distance(word, other)) is not None:
-                    for i in rows:
-                        found[i] = min(d, found.get(i, d))
+        # Without its first letter, with its first two swapped, with another first letter, or with one more before it.
+        others = {word[1:], word[1:2] + word[:1] + word[2:], *self.starting.get(word[0], ()), *self.after_first.get(word[1:], ()), *self.after_first.get(word, ())}
+        for other in others:
+            rows = self.with_word.get(other, set()) | self.with_nickname_word.get(other, set())
+            if rows and (d := distance(word, other)) is not None:
+                for i in rows:
+                    found[i] = min(d, found.get(i, d))
+        if len(self.found_near) >= WORDS_REMEMBERED:
+            self.found_near.clear()
+        self.found_near[word] = found
         return found
 
     def spells(self, run, club):

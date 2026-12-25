@@ -116,3 +116,41 @@ def test_names_are_read_again_after_ten_minutes(ask, conn, monkeypatch):  # noqa
     assert "Zed Newman" not in str(offered(ask("Haaland or Newman")))
     clock.now += 1
     assert ("Newman", ["Zed Newman"]) in offered(ask("Haaland or Newman"))
+
+
+@pytest.fixture
+def index(conn, monkeypatch):
+    everyone = ["Mohamed Salah", "Alaa Smith", "Erling Haaland", "Vinicius Junior", "Harry Kane", "Sané", "Ane Hal", "Halan Aalborg", "Vi Li", "O Neil", "Tottenham Hotspur", "Hottenham"]
+    monkeypatch.setattr(names.db, "names", lambda conn, everyone_=None, **_: [{"id": str(i), "name": n, "club": None if "Totten" in n else "Any"} for i, n in enumerate(everyone)])
+    return names.Index(conn)
+
+
+def test_a_misspelled_word_finds_everyone_it_could_mean(index):
+    words = index.with_word.keys() | index.with_nickname_word.keys()
+    letters = "ahkstz1"
+    typed = set(words)
+    for word in words:
+        for i in range(len(word) + 1):
+            typed |= {word[:i], word[:i] + word[i + 1:], word[:i] + word[i + 1:i + 2] + word[i:i + 1] + word[i + 2:]}
+            typed |= {word[:i] + letter + word[j:] for letter in letters for j in (i, i + 1)}
+    for word in typed - {""}:
+        like = {}
+        for table in (index.with_word, index.with_nickname_word):
+            for other, rows in table.items():
+                for i in rows if names.distance(word, other) is not None else ():
+                    like[i] = min(names.distance(word, other), like.get(i, 9))
+        assert index.near(word) == like, word
+
+
+def test_a_word_said_again_is_not_compared_again(index, monkeypatch):
+    compared, distance = [], names.distance
+    monkeypatch.setattr(names, "distance", lambda typed, word: compared.append(typed) or distance(typed, word))
+    index.near("halland")
+    once = len(compared)
+    assert index.near("halland") and len(compared) == once < len(index.with_word)
+
+
+def test_endless_different_words_are_not_all_remembered(index):
+    for i in range(1000):
+        index.near(f"salah{i}")
+    assert len(index.found_near) <= names.WORDS_REMEMBERED
