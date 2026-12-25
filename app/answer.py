@@ -574,13 +574,14 @@ def fill_left_out(request, read, question):
     A League it names also takes the place of "league". Points count League matches only, so with them an empty competition is "league".
     A "league" the AI wrote is taken out if nothing in the question asks for it."""
     blanks, only, venue = library.blanks(request.query), read.only_competitions(), rules.venue(question)
-    if rules.LEAVES_OUT.search(question):
+    leaves_out = rules.LEAVES_OUT.search(question)
+    if request.competition == "league" and request.stat != "points" and not only and not read.maybe_league and not (leaves_out and (read.excluded or read.competitions)):
+        request = request.model_copy(update={"competition": None})
+    if leaves_out:
         return request
     filled = {}
     if request.stat == "points" and not request.competition:
         filled["competition"] = "league"
-    if request.competition == "league" and request.stat != "points" and not only and not read.maybe_league:
-        filled["competition"] = None
     if only and "competition" in blanks and not request.competition:
         if len(only) == 1:
             filled["competition"] = next(iter(only))

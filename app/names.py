@@ -232,8 +232,8 @@ def distance(typed, word):
 # Beside "league" these make it another competition, or ask which one, as in "Spanish league", "Nations League", "League Two" or "each league".
 NOT_JUST_LEAGUE = PLACES | LEVELS | set("nations national major super minor second non other another which what each every any per".split())
 AFTER_LEAGUE = set("one two cup 1 2".split())
-# With one of these the fan may mean the league or its country, so code leaves the "league" the AI wrote.
-MAYBE_LEAGUE = PLACES | set("championship continental country cup cups division divisional divisions domestic domestically euro europe european flight lge national nationally premiership tier topflight".split())
+# With one of these the fan may mean the league or its country, or points, which only a league has, so code leaves the "league" the AI wrote.
+MAYBE_LEAGUE = PLACES | set("big championship continental country cup cups div division divisional divisions domestic domestically euro europe european flight lg lge liga national nationally point points premiership regular tier title topflight uefa".split())
 FULL_NAMES = {word_list(name): code for code, name in COMPETITIONS.items()}
 COMPETITION_NAMES = {**FULL_NAMES, **{tuple(name.split()): code for code, short in SHORT_NAMES.items() for name in short}, **{tuple(name.split()): None for name in NOT_HELD}}
 
@@ -397,7 +397,7 @@ def read(conn, question, settled=None, shown=None):
             result.competitions[question[start:end]] = code
     text = "".join(text)
     result.free = words(text)
-    result.maybe_league = any(word in MAYBE_LEAGUE or distance(word, "league") is not None for word, _, _ in result.free)
+    result.maybe_league = any(word in MAYBE_LEAGUE or any(distance(word, w) is not None for w in ("league", "domestic", "division", "flight")) for word, _, _ in result.free)
     league = says_league(text, result.free)
     result.league = league is not None
     if result.league and rules.JUST_OUTSIDE.search(text[:league]):

@@ -407,6 +407,7 @@ def test_every_query_with_a_competition_blank_takes_the_league(ask, cup, request
     (GOALS, "Ann Bee goals this season", "Ann Bee (PSV): 9 goals this season (2 Premier League, 2 La Liga, 5 Champions League)"),
     (GOALS, "How many goals has Ann Bee scored in all competitions?", "9 goals this season (2 Premier League"),
     (GOALS, "How many goals has Premier League star Ann Bee scored in all competitions?", "9 goals this season (2 Premier League"),
+    (GOALS, "Ann Bee goals this season, not assists", "9 goals this season (2 Premier League"),
     (PAIR, "Who has more goals, Ann Bee or Cy Dee?", "Ann Bee (PSV): 9 goals; Cy Dee (Ajax): 1 goal this season"),
     (RECORD, "How have PSV done this season?", "PSV: 2 wins, 2 draws and 1 loss, 10 goals for and 4 against, 2 clean sheets this season"),
     ({**TOP, "team": "PSV"}, "PSV top scorer", "PSV, most goals this season: top 1"),
@@ -419,9 +420,14 @@ def test_a_league_the_ai_adds_by_itself_is_not_used(ask, cup, request_, question
 
 @pytest.mark.parametrize("question", [
     "Ann Bee domestic goals", "Ann Bee's top-flight goals", "Ann Bee goals in the top division", "Ann Bee legue goals", "Ann Bee goals across the leagues", "Ann Bee goals, not counting Europe",
+    "Ann Bee goals in all competitions, but not the Champions League", "Ann Bee goals in England", "Ann Bee domestc goals", "Ann Bee goals in the big five",
 ])
 def test_other_words_for_the_league_leave_it_to_the_ai(ask, cup, question):
     assert "4 goals this season in the league" in ask({**GOALS, "competition": "league"}, question)["headline"]
+
+
+def test_a_club_record_asked_for_in_points_keeps_the_league(ask, cup):
+    assert "this season in the league" in ask({**RECORD, "competition": "league"}, "How many points have PSV got this season?")["headline"]
 
 
 def test_a_competition_the_ai_reads_in_the_question_is_left_alone(ask, cup):
