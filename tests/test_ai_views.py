@@ -231,7 +231,8 @@ def test_an_old_database_changes_over_to_the_stored_match_table(old_database, ai
     db.refresh_ai_views(conn)
 
 
-@pytest.mark.parametrize("missing", ["materialized view player_seasons_ai", "index player_matches_ai_key", "index player_matches_ai_season_idx"])
+@pytest.mark.parametrize("missing", ["materialized view player_seasons_ai", "index player_matches_ai_key", "index player_matches_ai_season_idx",
+                                     "index player_matches_ai_player_idx"])
 def test_a_missing_table_or_index_is_built_again(old_database, missing):
     conn, _ = old_database
     db.create_tables(conn)
@@ -240,6 +241,18 @@ def test_a_missing_table_or_index_is_built_again(old_database, missing):
     db.create_tables(conn)
     assert [r["name"] for r in stored(conn)] == names
     db.refresh_ai_views(conn)
+
+
+def test_a_database_from_before_the_indexes_gets_them(old_database):
+    conn, _ = old_database
+    db.create_tables(conn)
+    indexes = "select indexname from pg_indexes where schemaname = current_schema() and tablename in ('appearances', 'player_matches_ai') order by 1"
+    fresh = conn.execute(indexes).fetchall()
+    conn.execute("drop index appearances_team_idx, player_matches_ai_player_idx")
+    before = stored(conn)
+    db.create_tables(conn)
+    assert conn.execute(indexes).fetchall() == fresh
+    assert [r for r in stored(conn) if r["name"] != "player_matches_ai_player_idx"] == before, "the stored tables were built again"
 
 
 def test_a_changeover_that_fails_leaves_the_old_views_readable(old_database, ai):
