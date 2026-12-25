@@ -86,7 +86,7 @@ export default function AskBox({ names, placeholder, working = false, opensUp = 
     if (!options.length) return
     if (key === 'ArrowDown') setActive((active + 1) % options.length)
     else if (key === 'ArrowUp') setActive(active < 1 ? options.length - 1 : active - 1)
-    else if (key === 'Enter') pick(options[active])
+    else if (key === 'Enter' || (key === 'Tab' && !event.shiftKey)) pick(options[active])
     else if (key === 'Escape') setOpen(false)
     else return
     event.preventDefault()

@@ -208,16 +208,6 @@ test('after any other key, Backspace deletes one letter', async ({ page }) => {
   await expect(box(page)).toHaveValue('Cole Palme ')
 })
 
-test('Tab moves on to the Ask button and never picks a name', async ({ page }) => {
-  const sent = await open(page)
-  await type(page, 'cole')
-  await press(page, 'Tab')
-  await expect(box(page)).toHaveValue('cole')
-  await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeFocused()
-  await expect(options(page)).toHaveCount(0)
-  expect(sent).toEqual([])
-})
-
 test('dashes on their own bring up nobody', async ({ page }) => {
   await open(page)
   await type(page, 'goals ---')

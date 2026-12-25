@@ -263,6 +263,95 @@ def test_every_club_search_works_without_any_matches(ask, conn):
         assert ask({**request, "team": "Genk"}, "Genk")["message"].startswith("Genk has no ")
 
 
-def test_a_comparison_ignores_a_stat_the_ai_gave(ask):
-    body = ask({**PAIR, "stat": "goals_conceded"}, "Who has conceded more goals, PSV or Ajax?")
-    assert body["card"]["say"] == "PSV and Ajax are level on goals conceded this season."
+@pytest.mark.parametrize("stat, question, say", [
+    ("goals_conceded", "Who has conceded more goals, PSV or Ajax?", "PSV and Ajax are level on goals conceded this season."),
+    ("clean_sheets", "Who has shut out more teams, PSV or Ajax?", "Ajax have kept more clean sheets this season."),
+    ("draws", "Who has more draws, PSV or Ajax?", "PSV and Ajax are level on draws this season."),
+])
+def test_a_comparison_shows_the_stat_the_ai_gave(ask, stat, question, say):
+    assert ask({**PAIR, "stat": stat}, question)["card"]["say"] == say
+
+
+# Two clubs' points
+
+POINTS = {**PAIR, "stat": "points"}
+
+
+@pytest.fixture
+def cup_win(conn, ask):
+    """PSV beat Ajax in the Champions League too, which counts for no points."""
+    play(conn, 90, 2026, 25, PSV, AJAX, (2, 0), [("x1", "Ann Bee", PSV, 2, 0)], "uefa.champions")
+
+
+def test_two_clubs_points_are_their_league_points_and_not_those_of_their_meetings(ask, cup_win):
+    body = ask(POINTS, "PSV or Ajax, who got more points last season?")
+    assert body["headline"] == "PSV: 6 points; Ajax: 0 points in 2025/26 in the league, before any points deductions"
+    assert body["summary"] == "PSV: 6 points from 2 matches. Ajax: 0 points from 1 match."
+    assert body["card"]["say"] == "PSV have won more points in 2025/26 in the league, before any points deductions."
+    assert body["card"]["versus"] == [{"name": "PSV", "value": 6}, {"name": "Ajax", "value": 0}]
+    assert body["card"]["line"].startswith("PSV: 2 wins, no draws and no losses")
+    assert body["read_as"] == "Team comparison: PSV, Ajax, points, the league, 2025/26"
+
+
+@pytest.mark.parametrize("question, points", [
+    ("Who has more points, PSV or Ajax?", [5, 5]),
+    ("Who has more pts, PSV or Ajax?", [5, 5]),
+    ("Who has more points in the last five seasons, PSV or Ajax?", [11, 8]),
+    ("Who has more points at home, PSV or Ajax?", [3, 1]),
+    ("Who has more points away from home this season, PSV or Ajax?", [2, 4]),
+    ("Who has more points in the Premier League, PSV or Ajax?", [4, 2]),
+    ("Who has more points excluding the Champions League, PSV or Ajax?", [5, 5]),
+])
+def test_points_take_a_season_a_venue_and_a_league(ask, cup_win, question, points):
+    """The AI writes "league" whatever league the question names."""
+    body = ask({**POINTS, "competition": "league", "season": "every" if "five" in question else None}, question)
+    assert [v["value"] for v in body["card"]["versus"]] == points
+    assert "before any points deductions" in body["headline"] and "before any points deductions" in body["card"]["say"]
+    totals = {r["team"]: r["points"] for r in body["proof"]}
+    assert list(totals.values()) == points
+
+
+def test_a_shootout_gives_one_point_each(ask, conn):
+    conn.execute("update matches set home_shootout = 4, away_shootout = 3 where id = '85'")
+    assert [v["value"] for v in ask(POINTS, "Who has more points, PSV or Ajax?")["card"]["versus"]] == [5, 5]
+
+
+@pytest.mark.parametrize("stat", [None, "points"])
+@pytest.mark.parametrize("question", [
+    "Who gets more points per game, PSV or Ajax?", "Who has the better points-per-game, PSV or Ajax?", "Who has more points in the Champions League, PSV or Ajax?",
+    "Who has more points in all competitions, PSV or Ajax?", "Who has more points in the games against each other, PSV or Ajax?", "Points in PSV head to head with Ajax", "Who dropped more points, PSV or Ajax?",
+    "Who had more points after 10 games, PSV or Ajax?", "Who has more points after deductions, PSV or Ajax?",
+    "Who has more points from their five most recent games, PSV or Ajax?", "Who had more points in October, PSV or Ajax?", "Who has more points against Manchester United, PSV or Ajax?",
+])
+def test_other_points_get_a_computed_answer(ask, cup_win, stat, question):
+    ask({**PAIR, "stat": stat}, question)
+    assert computed(ask)
+
+
+def test_a_ranking_by_points_gets_a_computed_answer(ask):
+    for request in (RANKING, {**RANKING, "stat": "points"}):
+        ask(request, "Which La Liga team has the most points?")
+        assert computed(ask)
+
+
+@pytest.mark.parametrize("stat", [None, "wins"])
+@pytest.mark.parametrize("word", ["points", "pts"])
+def test_points_the_ai_missed_get_a_computed_answer(ask, stat, word):
+    ask({**PAIR, "stat": stat}, f"Who has more {word}, PSV or Ajax?")
+    assert computed(ask)
+
+
+def test_the_ai_decides_that_a_question_is_about_points(ask):
+    assert ask(POINTS, "Who has done better in the league, PSV or Ajax?")["card"]["say"].startswith("PSV and Ajax are level on points this season in the league")
+
+
+def test_points_without_a_competition_are_not_counted_when_the_question_leaves_something_out(ask, cup_win):
+    ask(POINTS, "Who has more points excluding the Champions League, PSV or Ajax?")
+    assert computed(ask)
+
+
+def test_a_league_the_question_names_is_used_when_the_ai_writes_league(ask):
+    body = ask({**PAIR, "competition": "league"}, "Compare PSV and Ajax in the Premier League this season")
+    assert body["read_as"] == "Team comparison: PSV, Ajax, Premier League, 2026/27"
+    ask({**PAIR, "competition": "league"}, "Compare PSV and Ajax in the Champions League this season")
+    assert computed(ask)

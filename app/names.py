@@ -83,6 +83,7 @@ annual breakdown concedes drubbing hammering haul invincible meanest progression
 
 
 BREAK = re.compile(r"[,;:!?()]")
+GAP = re.compile(r"\s+|[-'’.]\s?")  # What may be between two words of one name.
 
 
 class Index:
@@ -92,6 +93,7 @@ class Index:
         self.rows = [{**row, "kind": "players" if row["club"] else "teams", "words": word_list(row["name"])} for row in db.names(conn, everyone=True)]
         self.by_id = {(row["id"], row["name"]): row for row in self.rows}
         self.with_word, self.with_nickname_word, self.nicknames = {}, {}, {}
+        self.spellings = {row["id"]: [row["words"]] for row in self.rows if row["kind"] == "teams"}  # Each club's name and nicknames, as words, by its id.
         self.first_words = {row["words"][0] for row in self.rows if len(row["words"]) > 1}
         for i, row in enumerate(self.rows):
             for word in row["words"]:
@@ -100,6 +102,7 @@ class Index:
         for nickname, club in db.NICKNAMES.items():
             if club in team:
                 self.nicknames[nickname] = team[club]
+                self.spellings[self.rows[team[club]]["id"]].append(word_list(nickname))
                 for word in nickname.split():
                     self.with_nickname_word.setdefault(word, set()).add(team[club])
 
@@ -121,6 +124,33 @@ class Index:
                     for i in rows:
                         found[i] = min(d, found.get(i, d))
         return found
+
+    def spells(self, run, club):
+        """Whether every word is one of this club's, in order and maybe misspelled."""
+        fits = lambda typed, word: typed == word or not is_ordinary(typed) and distance(typed, word) is not None and not self.another_club(typed, word, club)
+        # Each typed word is looked for after the one before it, as "left" never goes back.
+        in_order = lambda left: all(any(fits(typed, word) for word in left) for typed in run)
+        return any(in_order(iter(spelling)) for spelling in self.spellings[club])
+
+    def another_club(self, typed, word, club):
+        """Whether a typed word is at least as close to the one-word name of another club as to this word, so "bayern leverkusen" is two clubs."""
+        return any(len(name) == 1 and name != (word,) and (d := distance(typed, name[0])) is not None and d <= distance(typed, word)
+                   for other, spellings in self.spellings.items() if other != club for name in spellings)
+
+    def one_club(self, run):
+        """Whether neighbouring words are together one club's name, such as "atletico madird"."""
+        core = [word for word in run if word not in PARTICLES]
+        return len(core) > 1 and run[0] == core[0] and run[-1] == core[-1] and not all(map(is_ordinary, core)) and any(self.spells(core, club) for club in self.spellings)
+
+    def two_names(self, run, more):
+        """Whether these are two names and one is a club's, such as "gordon newcastel": each is like someone, and nobody is like both."""
+        sides = []
+        for side in (run, more):
+            near = [self.near(word) for word in side if word not in PARTICLES]
+            sides.append({i: sum(n[i] for n in near) for i in set.intersection(*map(set, near))} if near else {})
+        if not all(sides) or sides[0].keys() & sides[1].keys():
+            return False
+        return any(d == min(side.values()) and self.rows[i]["kind"] == "teams" for side in sides for i, d in side.items())
 
     def can_start(self, word):
         """Whether a name could start with this word. "haaland" can't, so "haaland mbappe" is two names, but "harry cane" is one."""
@@ -303,14 +333,18 @@ def runs(text, names):
                 closed = any(names.rows[i]["kind"] == "teams" for i in full) or bool(full) and n > 1
                 kind = "player" if players else "team"
                 break
+            if all(GAP.fullmatch(text[a[2]:b[1]]) for a, b in zip(left, left[1:n])) and names.one_club(run):
+                closed, kind = True, "team"
+                break
         else:
             word = left[0][0]
             closed, kind = False, "particle" if word in PARTICLES else None if is_ordinary(word) or is_ordinary_misspelled(word, names) else "unknown"
         if kind:
             last = found[-1] if found else None
-            if last and not closed and not last["closed"] and re.fullmatch(r"\s+|[-'’.]\s?", text[last["run"][-1][2]:start]) \
+            if last and not closed and not last["closed"] and GAP.fullmatch(text[last["run"][-1][2]:start]) \
                     and ({kind, last["kind"]} & {"unknown", "particle"} or kind == last["kind"] == "player") \
-                    and (last["kind"] == "particle" or names.can_start(last["run"][0][0])):
+                    and (last["kind"] == "particle" or names.can_start(last["run"][0][0])) \
+                    and not names.two_names([w for w, _, _ in last["run"]], [w for w, _, _ in left[:n]]):
                 last["run"] += left[:n]
                 last["kind"] = kind
             else:
@@ -376,10 +410,13 @@ def read(conn, question, settled=None, shown=None):
                 continue
         options = names.options(run)
         start, end = widened(result.free, text, start, end, options)
-        if run in asked:
-            asked[run]["at"].append([start, end])
+        clubs = [row["id"] for row in options if row["kind"] == "teams"]
+        # Two ways to write one club, such as "atleti" and "atletico madird", are one thing to pick.
+        key = clubs[0] if len(clubs) == 1 and options[0]["kind"] == "teams" and names.spells(run, clubs[0]) else run
+        if key in asked:
+            asked[key]["at"].append([start, end])
         elif options:
-            asked[run] = asking(question, [[start, end]], options)
+            asked[key] = asking(question, [[start, end]], options)
         elif question[start:end] not in result.unknown:
             result.unknown.append(question[start:end])
     result.asked = list(asked.values())

@@ -4,9 +4,9 @@ from itertools import groupby
 
 from app import db
 from app.card import STRIP_GAMES, by_season_card, count, names_list, natural, team_strip, whose
-from app.rules import stat_name
+from app.rules import ALL_COMPETITIONS, stat_name
 from app.verified.shared import (
-    AGAINST, AVERAGES, COMPETITIONS, LEAST, WORST, Definition, every_row, match_url, names_or_count, nothing, only_found, plural, results_url, season_lines,
+    AGAINST, AVERAGES, COMPETITIONS, LEAGUES, LEAST, RATES, WORST, Definition, every_row, match_url, names_or_count, nothing, only_found, plural, results_url, season_lines,
     split, team_match, wants_else,
 )
 
@@ -191,7 +191,7 @@ def find_meetings(conn, request):
         return {"message": f"{first['name']} and {second['name']} have not met in the covered competitions over the last five seasons."}
     decided = [r["home_score"] > r["away_score"] if r["home_team_id"] == first["id"] else r["away_score"] > r["home_score"] for r in rows if r["home_score"] != r["away_score"]]
     return {
-        "proof": [meeting(r) for r in rows], "seasons": sorted({r["season"] for r in rows}),
+        "proof": [meeting(r) for r in rows], "seasons": request._seasons or sorted({r["season"] for r in rows}),
         "facts": {
             "teams": (first["name"], second["name"]), "wins": (sum(decided), len(decided) - sum(decided)), "draws": len(rows) - len(decided),
             "meetings": len(rows), "short": bool(request.games and len(rows) < request.games and not request._seasons),
@@ -236,14 +236,14 @@ HEAD_TO_HEAD = Definition(
     label="Head-to-head",
     blanks=("team", "opponent", "games", "competition", "season", "venue"),
     stats=(),
-    defaults={},
+    defaults={"games": None},  # Every meeting.
     every_season=False,
     needed=("team", "opponent"),
     without='Please name two teams, for example "Show the last 5 Liverpool vs Manchester City results".',
-    prompt="""the matches between two teams, such as "Show the last 5 Liverpool vs Manchester City results" or "Arsenal's home record against Chelsea".
+    prompt="""the matches between two teams, such as "Show the last 5 Liverpool vs Manchester City results", "Arsenal's home record against Chelsea" or "How many times have Everton beaten Fulham?".
 - team: the first team's name exactly as written in the question. If venue is not null, the team that was at home or away.
 - opponent: the second team's name exactly as written in the question.
-- games: N. If the question gives no number, use 5.
+- games: N if the question asks for the last N, also with the number in words. "The last match" or "their latest meeting" means 1. Null if it asks for a record or a count, such as wins, draws or how often they met: every meeting counts then. If it asks for neither, as in "Arsenal vs Chelsea", use 5.
 - competition, season and venue.""",
     rules_out=lambda request, question: False,
     find=find_meetings,
@@ -534,6 +534,13 @@ TEAM_STREAK = Definition(
 )
 
 
+DEDUCTIONS = ", before any points deductions"
+# The AI decides what points the question means. If it misses that they are of another kind, these words only make code step back.
+OTHER_POINTS = (
+    rf"{RATES}|\b(?:points|pts)[- ]per\b|goal difference|\bdrop|deduct|\blost (?:\w+ )?points|\bpoints lost|\b(?:each other|between them|meetings?|head[- ]to[- ]head)\b"
+    r"|\b(?:first|last|past|latest|opening|after) (?:\w+ )?(?:games?|match(?:es)?|matchdays?|rounds?)\b|\bhalf[- ]?time\b|\bfrom behind\b|\blosing positions?\b")
+
+
 def find_comparison(conn, request):
     pair = [request._named["team"], request._named["opponent"]]
     if pair[0]["id"] == pair[1]["id"]:
@@ -545,6 +552,8 @@ def find_comparison(conn, request):
         if not rows:
             return nothing(request, current, f"{team['name']} has no matches")
         lines = record_lines(request, team, rows, current)
+        if request.stat == "points":
+            lines = [{**line, "points": 3 * line["won"] + line["drawn"]} for line in lines]
         proof += [{"team": team["name"], **line} for line in lines]
         totals[team["name"]] = lines[-1]
     return {"proof": proof, "seasons": request._seasons, "facts": {"totals": totals}}
@@ -554,47 +563,64 @@ def comparison_records(facts):
     return [f"{name}: {record_text(total)}" for name, total in facts["totals"].items()]
 
 
+def comparison_headline(request, found):
+    if request.stat == "points":
+        return "; ".join(f"{name}: {plural(total['points'], 'point')}" for name, total in found["facts"]["totals"].items()) + request._scope + DEDUCTIONS
+    return "; ".join(comparison_records(found["facts"])) + request._scope
+
+
 def comparison_summary(request, found):
+    if request.stat == "points":
+        return " ".join(f"{name}: {plural(total['points'], 'point')} from {plural(total['played'], 'match')}." for name, total in found["facts"]["totals"].items())
     return " ".join(f"{name} won {total['won']} of {total['played']}." for name, total in found["facts"]["totals"].items())
 
 
-# The number the Card compares: the words that ask for it, its column, its name, and what the team with more of it has done.
+# The number the Card compares: the stat's name or the words that ask for it, its column, its name, and what the team with more of it has done.
 COMPARED = (
-    (r"clean[- ]sheet", "clean sheets", "clean sheets", "kept more clean sheets"), (r"conced|defen[cs]", "goals against", "goals conceded", "conceded more goals"),
-    (r"\blos[et]|\bloss|defeat", "lost", "losses", "lost more games"), (r"\bdr[ae]wn?", "drawn", "draws", "drawn more games"),
+    (r"\bpoints\b", "points", "points", "won more points"), (r"clean[- ]sheet", "clean sheets", "clean sheets", "kept more clean sheets"), (r"conced|defen[cs]", "goals against", "goals conceded", "conceded more goals"),
+    (r"\blos[et]|\bloss|defeat", "lost", "losses", "lost more games"), (r"\bdr[ae]w[ns]?\b", "drawn", "draws", "drawn more games"),
     (r"goal|scor|attack", "goals for", "goals", "scored more goals"), ("", "won", "wins", "won more games"),
 )
 
 
 def comparison_card(request, found, question):
     totals = found["facts"]["totals"]
-    column, word, have = next(rest for pattern, *rest in COMPARED if re.search(pattern, question, re.I))
+    asked = stat_name(request.stat) if request.stat else question
+    column, word, have = next(rest for pattern, *rest in COMPARED if re.search(pattern, asked, re.I))
+    scope = request._scope + (DEDUCTIONS if request.stat == "points" else "")
     one, two = totals
     ahead = max(totals, key=lambda name: totals[name][column])
     level = totals[one][column] == totals[two][column]
     return {
-        "tab": f"{one} v {two}, season", "say": f"{one} and {two} are level on {word}{request._scope}." if level else f"{ahead} have {have}{request._scope}.",
+        "tab": f"{one} v {two}, season", "say": f"{one} and {two} are level on {word}{scope}." if level else f"{ahead} have {have}{scope}.",
         "versus": [{"name": name, "value": total[column]} for name, total in totals.items()],
         "line": " ".join(map(natural, comparison_records(found["facts"]))),
         "chips": [f"{one} v {two} last 5 meetings", f"{one} last 5 games", f"{two} last 5 games"],
     }
 
 
+def comparison_rules_out(request, question):
+    if request.stat == "points":
+        return request.competition not in ("league", *LEAGUES) or bool(ALL_COMPETITIONS.search(question)) or wants_else(request, question, OTHER_POINTS)
+    return wants_else(request, question, rf"{AVERAGES}|goal difference")
+
+
 TEAM_COMPARISON = Definition(
     label="Team comparison",
-    blanks=("team", "opponent", "competition", "season", "venue"),
-    stats=(),
+    blanks=("team", "opponent", "stat", "competition", "season", "venue"),
+    stats=(*TEAM_STATS, "points"),
     defaults={},
     every_season=False,
     needed=("team", "opponent"),
     without='Please name two teams, for example "Compare Arsenal and Chelsea this season".',
-    prompt="""two teams' seasons side by side, such as "Compare Arsenal and Chelsea this season" or "Who has scored more goals, Arsenal or Chelsea?". Use it only if the question compares their seasons or a stat. For the matches between them, or if it isn't clear, as in "Arsenal vs Chelsea", use head_to_head.
+    prompt="""two teams' seasons side by side, such as "Compare Arsenal and Chelsea this season", "Who has scored more goals, Arsenal or Chelsea?" or "Milan or Juventus, who got more points last season?". Use it only if the question compares their seasons or a stat. For the matches between them, or if it isn't clear, as in "Arsenal vs Chelsea", use head_to_head.
 - team: the first team's name exactly as written in the question.
 - opponent: the second team's name exactly as written in the question.
-- competition, season and venue.""",
-    rules_out=lambda request, question: wants_else(request, question, rf"{AVERAGES}|goal difference"),
+- stat: "points" only if the question asks for each club's whole total of league points over whole seasons, for all its matches or only those at home or away. If it sets any further condition on which matches or which points count, asks for a rate, or means points of any other kind, the query is "none". Null for anything but points, also for goals or wins.
+- competition, season and venue. For points, competition is "league" unless the question names one of the five leagues.""",
+    rules_out=comparison_rules_out,
     find=find_comparison,
-    headline=lambda request, found: "; ".join(comparison_records(found["facts"])) + request._scope,
+    headline=comparison_headline,
     summary=comparison_summary,
     card=comparison_card,
     score=every_row,

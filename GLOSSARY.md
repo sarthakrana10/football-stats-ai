@@ -19,7 +19,7 @@ The short text in an Answer that puts the numbers in context. It may only mentio
 _Avoid_: Commentary, explanation
 
 **Card**:
-The short version of an Answer that the page draws: one plain sentence, and where it fits one big number, a side-by-side score, a row of games or bars. Built by code from the same rows as the Proof, never by the AI. It names the seasons it covers, and when the question named none, its first button asks for the other choice: all five seasons or this one.
+The short version of an Answer that the page draws: one plain sentence, and where it fits one big number, a side-by-side score, a row of games or bars. Built by code from the same rows as the Proof, never by the AI. It names the seasons it covers, and when the question named none, its first button asks for the other choice: all five seasons or this one. "This season" is not offered when the player has left the club asked about.
 _Avoid_: Widget, tile, headline
 
 **Correct**:
@@ -202,7 +202,7 @@ _Avoid_: Leaderboard, top scorers (the stat may be assists)
 Two players' Season totals for the same stats, side by side, with the same choice of season, home or away, and opponent as Player season stat.
 
 **Head-to-head** (Verified query):
-The Head-to-head matches between two teams and their Results: the last N, or all of them in a season the question names. Home or away means the first team's.
+The Head-to-head matches between two teams and their Results: all of them when the question asks for a record or a count or names a season, or else the last N. An unclear "Arsenal vs Chelsea" gives the last 5. A full record covers every Covered season unless the question names one, and says "in the last five seasons". It can count one Tracked competition or only Leagues. Home or away means the first team's.
 
 **Team ranking**:
 The teams ranked by goals scored, goals conceded, clean sheets, wins, draws or losses, in one Tracked competition or in all of them, for one season or every Covered season, home or away. For goals conceded the fewest come first; for the rest, the most. Teams tied at the cut-off are all included. When goals conceded are counted over several competitions or seasons, or in the Champions League, only teams with at least half as many matches as the team with the most are ranked, and the Answer says so. It never ranks by points: that is the Competition table.
@@ -218,7 +218,7 @@ One team's longest run of wins, matches unbeaten, defeats or clean sheets, with 
 _Avoid_: Form (that is Team recent form)
 
 **Team comparison**:
-Two teams' records for the same season side by side. Their matches against each other are the Head-to-head, which is also what an unclear "Arsenal vs Chelsea" means.
+Two teams' records side by side, for one season or every Covered season, home or away. Asked for points, it leads with each team's points: 3 for a win and 1 for a draw, over League matches only and before any points deductions. A match decided by a penalty shootout is a draw. Points per game and points in the Champions League get a Computed Answer. Their matches against each other are the Head-to-head, which is also what an unclear "Arsenal vs Chelsea" means.
 
 **Player season by season**:
 One stat of one player with a row for each Covered season. A season without an Appearance is n/a, and so are Detailed stats before 2026/27.

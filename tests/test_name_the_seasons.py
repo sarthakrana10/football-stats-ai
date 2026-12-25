@@ -18,7 +18,7 @@ SWITCHES = {ALL_FIVE, THIS_ONE}
     ({**GOALS, "season": "this"}, "Ann Bee goals", [ALL_FIVE, "And in his last 5 games?", "Compare him with Kylian Mbappé"]),
     ({**GOALS, "season": "every"}, "Ann Bee goals altogether", [THIS_ONE, "And assists?", "Compare him with Kylian Mbappé"]),
     ({**GOALS, "against": "Ajax"}, "Ann Bee goals against Ajax", [THIS_ONE, "And assists?", "Compare him with Kylian Mbappé"]),
-    ({**GOALS, "team": "Ajax"}, "Ann Bee goals for Ajax", [THIS_ONE, "And assists?", "Compare him with Kylian Mbappé"]),
+    ({**GOALS, "team": "Ajax"}, "Ann Bee goals for Ajax", ["And assists?", "Compare him with Kylian Mbappé"]),
     (RECORD, "PSV record", [ALL_FIVE]),
     (TOP, "Top 5 scorers in the Premier League", [ALL_FIVE, "Erling Haaland last 5 games", "Premier League table"]),
     (q("favourite_opponents", player="Ann Bee", stat="goals"), "Who has Ann Bee scored against most?", [THIS_ONE, "Ann Bee last 5 games"]),

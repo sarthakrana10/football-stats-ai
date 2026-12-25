@@ -31,8 +31,8 @@ from app import main as page
 from app.main import Ask, RecordingAI
 
 ROOT = Path(__file__).resolve().parent.parent
-QUESTIONS = ROOT / ".scratch/quicker-answers/questions/unseen.json"
-RESULTS = ROOT / ".scratch/quicker-answers/results"
+QUESTIONS = ROOT / ".scratch/done/quicker-answers/questions/unseen.json"
+RESULTS = ROOT / ".scratch/done/quicker-answers/results"
 WORKERS = 4
 MARKS = ("correct", "partly", "wrong", "not answered")
 LABELS = {"correct": "Correct", "partly": "Partly right", "wrong": "Wrong", "not answered": "Not answered"}
