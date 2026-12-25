@@ -248,11 +248,35 @@ def test_a_database_from_before_the_indexes_gets_them(old_database):
     db.create_tables(conn)
     indexes = "select indexname from pg_indexes where schemaname = current_schema() and tablename in ('appearances', 'player_matches_ai') order by 1"
     fresh = conn.execute(indexes).fetchall()
-    conn.execute("drop index appearances_team_idx, player_matches_ai_player_idx")
+    conn.execute("drop index appearances_team_idx, appearances_player_idx, player_matches_ai_player_idx")
     before = stored(conn)
     db.create_tables(conn)
     assert conn.execute(indexes).fetchall() == fresh
     assert [r for r in stored(conn) if r["name"] != "player_matches_ai_player_idx"] == before, "the stored tables were built again"
+
+
+def test_a_players_games_are_found_by_the_player_index_and_rankings_never_use_it(conn):
+    def plan(read):
+        class Explained:
+            def execute(self, query, params):
+                self.plan = "\n".join(r["QUERY PLAN"] for r in conn.execute("explain " + query, params))
+                raise StopIteration
+        explained = Explained()
+        with pytest.raises(StopIteration):
+            read(explained)
+        return explained.plan
+
+    everything = dict(seasons=None, competitions=None, at_home=None, against=None)
+    with conn.transaction(force_rollback=True):
+        conn.execute("set local enable_seqscan = off")  # the test data is so small that reading it all is cheapest
+        assert "appearances_player_idx" in plan(lambda c: db.appearances(c, "1", everything))
+        assert "appearances_player_idx" in plan(lambda c: db.last_seasons_for(c, ["1"], ["2"]))
+        assert "appearances_player_idx" not in plan(lambda c: db.top_players(c, "goals", 10, None, everything))
+        assert "appearances_player_idx" not in plan(lambda c: db.season_goals(c, "eng.1", 2025))
+        # Between the release and the sync that builds the index, the primary key still finds the games.
+        conn.execute("drop index appearances_player_idx")
+        without = plan(lambda c: db.appearances(c, "1", everything))
+        assert any("Index Cond" in line and "player_id = '1'" in line for line in without.splitlines()), without
 
 
 def test_a_changeover_that_fails_leaves_the_old_views_readable(old_database, ai):

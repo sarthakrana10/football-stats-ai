@@ -239,9 +239,11 @@ end $$;
 
 
 # On their own, not in TABLES: that locks the matches against readers until it ends, and AI_VIEWS stops early on a database that has its tables.
-# No index on appearances (player_id): the all-seasons top scorers then read the whole table in player order, which takes twice as long.
+# One index is on player_id || '', not player_id, so that only a query that says player_id || '' can use it: with a plain one, Postgres makes the all-seasons top scorers twice as slow.
+# Those queries also say player_id, so that without the index they still have the primary key.
 INDEXES = """
 create index if not exists appearances_team_idx on appearances (team_id);
+create index if not exists appearances_player_idx on appearances ((player_id || ''));
 create index if not exists player_matches_ai_player_idx on player_matches_ai (player);
 """
 
@@ -533,7 +535,7 @@ def appearances(conn, player_id, only, n=None, team_id=None):
            left join detailed_stats d on d.match_id = a.match_id and d.player_id = a.player_id
            join teams opp on opp.id = case when m.home_team_id = a.team_id
                                            then m.away_team_id else m.home_team_id end
-           where a.player_id = %(player)s and (%(team)s::text is null or a.team_id = %(team)s) and {limits("a.team_id")}
+           where a.player_id = %(player)s and a.player_id || '' = %(player)s and (%(team)s::text is null or a.team_id = %(team)s) and {limits("a.team_id")}
            order by m.kickoff desc
            limit %(n)s""",
         {"player": player_id, "team": team_id, "n": n, **only},
@@ -544,8 +546,9 @@ def last_seasons_for(conn, players, teams):
     """The last season in which each of these players had an Appearance for each of these teams, by player and team. A pair without one is left out."""
     return {(r["player_id"], r["team_id"]): r["season"] for r in conn.execute(
         """select a.player_id, a.team_id, max(m.season) as season from appearances a join matches m on m.id = a.match_id
-           where a.player_id = any(%s) and a.team_id = any(%s) group by a.player_id, a.team_id""",
-        (players, teams),
+           where a.player_id = any(%(players)s) and a.player_id || '' = any(%(players)s) and a.team_id = any(%(teams)s)
+           group by a.player_id, a.team_id""",
+        {"players": players, "teams": teams},
     )}
 
 
