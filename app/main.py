@@ -2,6 +2,7 @@ import hashlib
 import json
 import math
 import os
+import secrets
 import time
 import unicodedata
 import urllib.error
@@ -197,6 +198,12 @@ def visitor_id(http):
     return hashlib.sha256(ip.encode()).hexdigest()
 
 
+def has_test_key(http):
+    """The owner's own tests skip the question limits."""
+    key = os.environ.get("TEST_KEY", "")
+    return bool(key) and secrets.compare_digest(http.headers.get("x-test-key", "").encode(), key.encode())
+
+
 def wait_text(seconds):
     if seconds <= 3600:
         minutes = max(math.ceil(seconds / 60), 1)
@@ -259,7 +266,7 @@ def ask(body: Ask, http: Request, arrived_at=Depends(arrived), conn=Depends(get_
     if held:
         return held
     with conn.transaction():
-        limited = db.record_question(conn, visitor_id(http))
+        limited = None if has_test_key(http) else db.record_question(conn, visitor_id(http))
     if limited:
         return {"message": limit_message(*limited)}
     started = datetime.now(timezone.utc)
