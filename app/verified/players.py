@@ -219,14 +219,14 @@ PLAYER_SEASON_STAT = Definition(
     label="Player season stat",
     blanks=("player", "team", "stat", "competition", "season", "venue", "against"),
     stats=PLAYER_STATS,
-    defaults={},
+    defaults={"stat": "goals_and_assists"},
     every_season=False,
-    needed=("player", "stat"),
+    needed=("player",),
     without=None,
     prompt=f"""one player's goals, assists, yellow cards or another stat in a season, or added up over every season, such as "How many goals has Haaland scored this season?", "Salah's away goals last season", "How many goals does Haaland have against Chelsea?" or "Rice's goals for West Ham".
 - player: the player's name exactly as written in the question.
 - team: the one team he played those games for, such as West Ham in "Rice's goals for West Ham", also if he has left it. Null if the question names no such team. The team he played against goes in "against", never here.
-- stat: "goals", "assists" or, if the question asks for both, "goals_and_assists". If the question names no stat, use "goals". For {stat_words("yellow_cards")} use "yellow_cards", for minutes played "minutes", for {stat_words("xg")} "xg", for {stat_words("xa")} "xa", for {stat_words("chances_created")} "chances_created", for shots "shots" and for shots on target "shots_on_target".
+- stat: "goals", "assists" or, if the question asks for both, "goals_and_assists". If the question names no stat, use "goals" for "how many has he scored", "how many has he got" or "his tally", and "goals_and_assists" for anything else, such as "Rice stats". For {stat_words("yellow_cards")} use "yellow_cards", for minutes played "minutes", for {stat_words("xg")} "xg", for {stat_words("xa")} "xa", for {stat_words("chances_created")} "chances_created", for shots "shots" and for shots on target "shots_on_target".
 - competition, season, venue and against.""",
     rules_out=lambda request, question: False,
     find=find_season,
