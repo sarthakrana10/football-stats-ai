@@ -56,6 +56,12 @@ EXPECTED = {
     "How many goals has Erling Haaland scored for Manchester City this season?": "Erling Haaland (Manchester City): 5 goals for Manchester City this season (4 Premier League, 1 Champions League)",
     "How many goals did Erling Haaland manage during his whole time at Manchester City?": "Erling Haaland (Manchester City): 5 goals for Manchester City in the last five seasons",
     "Phil Foden's assists, all added together": "Phil Foden (Manchester City): 0 assists in the last five seasons",
+    "Phil Foden stats": "Phil Foden (Manchester City): 0 goals and 0 assists this season",
+    "Erling Haaland stats this season": "Erling Haaland (Manchester City): 5 goals and 0 assists this season (4 goals and 0 assists Premier League, 1 goal and 0 assists Champions League)",
+    "How many has Erling Haaland got this season?": "Erling Haaland (Manchester City): 5 goals this season (4 Premier League, 1 Champions League)",
+    "How many has Phil Foden scored?": "Phil Foden (Manchester City): 0 goals this season",
+    "Erling Haaland tally": "Erling Haaland (Manchester City): 5 goals this season (4 Premier League, 1 Champions League)",
+    "Phil Foden assist stats": "Phil Foden (Manchester City): 0 assists this season",
     "Phil Foden's assists since 2023/24": answer.COULDNT_VERIFY,
     "Phil Foden assists": "Phil Foden (Manchester City): 0 assists this season",
     "Manchester City's record last season": "Manchester City has no matches in 2025/26.",
@@ -153,7 +159,7 @@ def test_question_is_answered_from_the_data(ask, question, expected):
 
 
 NEEDED = {
-    "player_recent_form": ["player"], "player_season_stat": ["player", "stat"], "team_recent_form": ["team"], "team_season_record": ["team"],
+    "player_recent_form": ["player"], "player_season_stat": ["player"], "team_recent_form": ["team"], "team_season_record": ["team"],
     "top_players": ["stat"], "competition_table": ["competition"], "head_to_head": ["team", "opponent"], "player_comparison": ["player", "opponent"],
     "team_ranking": ["stat"], "team_by_season": ["team"], "biggest_results": ["stat"], "team_streak": ["team", "stat"], "team_comparison": ["team", "opponent"],
     "player_by_season": ["player"], "rate_ranking": ["stat", "competition"], "big_games": ["player", "at_least"], "favourite_opponents": ["player"],
@@ -191,6 +197,7 @@ def test_a_missing_detail_is_asked_for_or_the_ai_tries(ask, query, blank):
     ("How has Manchester City performed?", {"query": "team_recent_form", "team": "Manchester City"}, "Last 5 matches"),
     ("Erling Haaland's recent form", {"query": "player_recent_form", "player": "Erling Haaland"}, "Last 5 games"),
     ("Erling Haaland's recent form", {"query": "player_recent_form", "player": "Erling Haaland"}, "Stat: goals and assists"),
+    ("Phil Foden stats", {"query": "player_season_stat", "player": "Phil Foden"}, "Stat: goals and assists"),
     ("Top scorers", {"query": "top_players", "stat": "goals"}, "Top 10"),
 ])
 def test_a_default_is_not_a_missing_detail(ask, question, request_, assumption):
@@ -198,8 +205,13 @@ def test_a_default_is_not_a_missing_detail(ask, question, request_, assumption):
     assert assumption in ask(question)["assumptions"]
 
 
+@pytest.mark.parametrize("question", ["How many has Erling Haaland got this season?", "Erling Haaland tally"])
+def test_goals_alone_are_not_the_default_for_a_player(ask, question):
+    assert not [a for a in ask(question)["assumptions"] if a.startswith("Stat")]
+
+
 def test_there_are_a_few_dozen_questions_covering_every_type():
-    assert 30 <= len(CASES) <= 90
+    assert 30 <= len(CASES) <= 100
     assert {e["query"] for _, e in CASES} == {
         *library.DEFINITIONS, "none", "not_in_data",
     }
