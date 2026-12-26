@@ -52,8 +52,9 @@ def ask(conn):
     app.dependency_overrides[get_client] = lambda: StandInAI(lambda question: QUESTIONS[question])
     client = TestClient(app)
 
-    def post(question, ip="203.0.113.7", **extra):
-        return without_id(post_picking(client, {"question": question, **extra}, headers={"x-forwarded-for": ip}).json())
+    def post(question, ip="203.0.113.7", key=None, **extra):
+        headers = {"x-forwarded-for": ip, **({} if key is None else {"x-test-key": key})}
+        return without_id(post_picking(client, {"question": question, **extra}, headers=headers).json())
 
     yield post
     app.dependency_overrides.clear()
@@ -232,6 +233,28 @@ def test_501st_question_in_a_day_is_refused_for_everyone(ask, conn):
     assert set(body) == {"message"}
     assert "500 questions" in body["message"]
     assert "ask again in 19 hours" in body["message"]
+
+
+@pytest.mark.parametrize("used_up", [
+    "insert into asks select encode(sha256('203.0.113.7'), 'hex'), now() from generate_series(1, 30)",
+    "insert into asks select 'visitor-' || n, now() from generate_series(1, 500) n",
+])
+def test_the_test_key_skips_both_limits_and_is_not_counted(ask, conn, monkeypatch, used_up):
+    monkeypatch.setenv("TEST_KEY", "the-key")
+    used = conn.execute(used_up).rowcount
+    assert "headline" in ask("Haaland goals last 5", key="the-key")
+    assert conn.execute("select count(*) as n from asks").fetchone()["n"] == used
+    assert set(ask("Haaland goals last 5")) == {"message"}
+    assert set(ask("Haaland goals last 5", key="wrong")) == {"message"}
+
+
+@pytest.mark.parametrize("on_server", [{}, {"TEST_KEY": ""}])
+def test_without_a_test_key_on_the_server_every_question_is_counted(ask, conn, monkeypatch, on_server):
+    monkeypatch.delenv("TEST_KEY", raising=False)
+    for name, value in on_server.items():
+        monkeypatch.setenv(name, value)
+    ask("Haaland goals last 5", key="")
+    assert conn.execute("select count(*) as n from asks").fetchone()["n"] == 1
 
 
 def test_the_visitor_is_stored_only_as_a_hash(ask, conn):
