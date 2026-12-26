@@ -1,0 +1,22 @@
+name: Load missing shootout scores
+
+on:
+  workflow_dispatch:
+    inputs:
+      print_only:
+        description: Only print the matches it would fetch, and save nothing
+        type: boolean
+        default: false
+
+jobs:
+  shootouts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency: sync
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --no-dev python -m app.sync shootouts $PRINT
+        env:
+          PRINT: ${{ inputs.print_only && 'print' || '' }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
