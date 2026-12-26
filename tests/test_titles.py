@@ -1,9 +1,9 @@
-"""Who won a League, on the small league of test_blanks. Ann won the Premier League with Ajax in 2024/25, and with PSV in 2025/26, when she also won La Liga."""
+"""Who won a League or the Champions League, on the small league of test_blanks. Ann won the Premier League with Ajax in 2024/25, and with PSV in 2025/26, when she also won La Liga."""
 from datetime import date
 
 import pytest
 
-from app import answer
+from app import answer, db
 from tests.test_blanks import AJAX, PSV, UTD, ask, computed, play, q  # noqa: F401
 from tests.test_where_the_data_starts import NO_EARLIER
 
@@ -11,6 +11,7 @@ TITLES = q("titles")
 ANNS, PREMIER = {**TITLES, "player": "Ann Bee"}, {**TITLES, "competition": "eng.1"}
 BEFORE, AFTER = date(2027, 6, 14), date(2027, 6, 15)
 BUNDESLIGA = {**TITLES, "competition": "ger.1"}
+EUROPE = {**TITLES, "competition": "uefa.champions"}
 
 
 @pytest.fixture(autouse=True)
@@ -33,6 +34,22 @@ def bundesliga(conn, ask):  # noqa: F811
     play(conn, 105, 2024, 1, UTD, PSV, (1, 0), [], "ger.1")
     play(conn, 106, 2025, 1, UTD, PSV, (1, 0), [], "ger.1")
     return ask
+
+
+@pytest.fixture
+def finals(conn, ask):  # noqa: F811
+    """PSV win the 2022/23 final, and Ajax the next one. PSV are level with Manchester United in the 2025/26 one, after Ann played for them in the group. Nothing is held for 2024/25."""
+    play(conn, 201, 2022, 9, UTD, PSV, (0, 1), [], "uefa.champions")
+    play(conn, 202, 2023, 9, AJAX, PSV, (2, 0), [("x2", "Cy Dee", AJAX, 0, 0)], "uefa.champions")
+    play(conn, 203, 2025, 1, UTD, PSV, (5, 0), [("x1", "Ann Bee", PSV, 0, 0), ("x3", "Vic Zed", UTD, 0, 0)], "uefa.champions")
+    play(conn, 204, 2025, 20, PSV, UTD, (1, 1), [], "uefa.champions")
+    return ask
+
+
+@pytest.fixture
+def penalties(conn, finals):
+    db.save_shootout(conn, {"id": "8204", "home_shootout": 4, "away_shootout": 3})
+    return finals
 
 
 def say(body):
@@ -150,10 +167,90 @@ def test_it_counts_from_15_june(ask, on):  # noqa: F811
     assert [r["season"] for r in ask(laliga, "La Liga winners")["proof"]] == ["2025/26", "2026/27"]
 
 
+# The Champions League
+
+def test_the_last_match_of_the_season_decides_it_after_a_shootout(penalties):
+    body = penalties({**EUROPE, "season": "last"}, "Who won the last Champions League final")
+    assert say(body) == "PSV won the Champions League in 2025/26." and not computed(penalties)
+    assert body["card"]["line"] == "The final was PSV 1-1 Manchester United, and PSV won 4-3 on penalties."
+    [row] = body["proof"]
+    assert {k: v for k, v in row.items() if k != "url"} == {
+        "season": "2025/26", "winner": "PSV", "date": "2025-11-20", "competition": "Champions League", "home": "PSV", "score": "1-1", "away": "Manchester United",
+        "result": "Draw (PSV won 4-3 on penalties)"}
+
+
+def test_an_away_side_can_win_the_final_and_the_shootout(conn, finals):
+    assert say(finals({**EUROPE, "season": 2022}, "Who won the Champions League in 2022/23")) == "PSV won the Champions League in 2022/23."
+    db.save_shootout(conn, {"id": "8204", "home_shootout": 2, "away_shootout": 3})
+    body = finals({**EUROPE, "season": "last"}, "Who won the Champions League last season")
+    assert say(body) == "Manchester United won the Champions League in 2025/26." and body["card"]["line"].endswith("Manchester United won 3-2 on penalties.")
+
+
+@pytest.mark.parametrize("request_, question, text", [
+    ({"team": "PSV"}, "How many Champions Leagues have PSV won", "PSV have won the Champions League twice in the last five seasons, in 2022/23 and 2025/26."),
+    ({"team": "PSV"}, "Have PSV ever won the Champions League", "Yes, since 2022/23, PSV have won the Champions League twice, in 2022/23 and 2025/26."),
+    ({"team": "Manchester United"}, "Have Manchester United ever won the Champions League", "No, since 2022/23, Manchester United haven't won the Champions League."),
+    ({"team": "Manchester United", "season": "last"}, "Did Manchester United win the Champions League last season", "No, Manchester United didn't win the Champions League in 2025/26. PSV did."),
+    ({"player": "Ann Bee"}, "Has Ann Bee won the Champions League", "Yes, Ann Bee has won the Champions League once in the last five seasons, with PSV in 2025/26."),
+    ({"player": "Vic Zed"}, "Has Vic Zed won the Champions League", "No, Vic Zed hasn't won the Champions League since 2022/23."),
+    ({}, "Which club has won the most Champions Leagues", "PSV have won the most Champions League titles in the last five seasons, with 2."),
+])
+def test_what_is_said_of_the_champions_league(penalties, request_, question, text):
+    assert say(penalties({**EUROPE, **request_}, question)) == text and not computed(penalties)
+
+
+def test_a_champions_league_title_is_not_a_league_title(penalties):
+    card = penalties({**EUROPE, "team": "PSV"}, "How many Champions Leagues have PSV won")["card"]
+    assert (card["number"], card["unit"]) == (2, "Champions League titles")
+    assert say(penalties({**TITLES, "team": "PSV", "competition": "league"}, "How many league titles do PSV have")).startswith("PSV have won 2 league titles in the last five seasons, the Premier League in 2025/26, and La Liga")
+
+
+@pytest.mark.parametrize("request_, question", [
+    ({"season": "last"}, "Who won the Champions League last season"),
+    ({"season": "last", "team": "Ajax"}, "Did Ajax win the Champions League last season"),
+    ({}, "Which club has won the most Champions Leagues"),
+    ({"team": "PSV"}, "How many Champions Leagues have PSV won"),
+    ({"player": "Vic Zed"}, "Has Vic Zed won the Champions League"),
+])
+def test_a_level_final_without_a_shootout_score_is_never_guessed(finals, request_, question):
+    body = finals({**EUROPE, **request_}, question)
+    assert body["message"] == "I don't have the result of the 2025/26 Champions League final." and not computed(finals)
+
+
+def test_a_missing_result_doesnt_matter_to_a_club_that_wasnt_in_that_final(finals):
+    body = finals({**EUROPE, "team": "Ajax"}, "How many Champions Leagues have Ajax won")
+    assert say(body) == "Ajax have won the Champions League once in the last five seasons, in 2023/24."
+
+
+def test_the_champions_league_isnt_finished_before_15_june(conn, penalties, on):
+    this = {**EUROPE, "season": "this"}
+    body = penalties(this, "Who won the Champions League this season")
+    assert body["message"] == "The 2026/27 season isn't finished yet." and body["card"]["chips"] == ["Champions League table"]
+    play(conn, 205, 2026, 25, AJAX, PSV, (1, 0), [], "uefa.champions")
+    on(AFTER)
+    assert say(penalties(this, "Who won the Champions League this season")) == "Ajax won the Champions League in 2026/27."
+    # The last final is then this season's, but last season is still the one before.
+    last = {**EUROPE, "season": "last"}
+    assert say(penalties(last, "Who won the last Champions League final")) == "Ajax won the Champions League in 2026/27."
+    for question in ("Who won the Champions League last season", "Who won the Champions League last year"):
+        assert say(penalties(last, question)) == "PSV won the Champions League in 2025/26."
+
+
+@pytest.mark.parametrize("question", [
+    "Who won the 2024 Champions League final", "Who won the Champions League final in 2024", "Who won the Champions League final 2024", "Who won the final of the 2024 Champions League",
+])
+@pytest.mark.parametrize("read", [2023, 2024, None])
+def test_the_year_of_a_final_is_the_one_its_season_ends_in(penalties, question, read):
+    assert say(penalties({**EUROPE, "season": read}, question)) == "Ajax won the Champions League in 2023/24."
+
+
+def test_a_final_before_the_data_is_said_to_be_missing(penalties):
+    assert penalties({**EUROPE, "season": 2022}, "Who won the 2022 Champions League final")["message"] == "I don't have 2021/22. My data covers 2022/23 to 2026/27."
+
+
 # What it leaves to a Computed Answer
 
 @pytest.mark.parametrize("request_, question", [
-    ({**TITLES, "competition": "uefa.champions"}, "Who won the Champions League last season"), (TITLES, "Who won the Champions League last season"),
     (TITLES, "Which club has won the most trophies"), (TITLES, "Which player has won the most league titles"), (PREMIER, "Which club has won the fewest Premier League titles"),
     ({**PREMIER, "season": "last"}, "Who were the Premier League runners-up last season"), (PREMIER, "Which club won the Premier League three seasons in a row"),
 ])

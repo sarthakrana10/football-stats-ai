@@ -1100,6 +1100,9 @@ def fill_seasons(conn, request, question, current, not_played):
     covered = range(current - 4, current + 1)
     asked = rules.asked_seasons(question, current)
     season = next(iter(asked)) if asked else {"this": current, "last": current - 1, "before last": current - 2}.get(request.season, request.season)
+    # Once this season is over, "the last final" is this season's.
+    if request.query == "titles" and request.season == "last" and not asked and not rules.names_one_season(question) and rules.finished(current, current, today()):
+        season = current
     if request.team and request.player:
         request._left_club = bool(absent(conn, [request._named["player"]["id"]], [request._named["team"]["id"]], current))
         # For a club he has left, this season would be nothing.

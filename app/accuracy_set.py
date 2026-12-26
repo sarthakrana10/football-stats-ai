@@ -134,9 +134,11 @@ VERIFIED = [
     (["In how many games has {player} got an assist this season?"], {**GAMES, "stat": "assists", "at_least": 1}, players(8, 1)),
     (["Who does {player} score against most?"], {"query": "favourite_opponents", "player": "{player}", "stat": "goals"}, players(0, 2)),
     (["Which teams has {player} got the most assists against?"], {"query": "favourite_opponents", "player": "{player}", "stat": "assists"}, players(21, 2)),
-    (["Has {player} won the {competition}?"], {**TITLES, "player": "{player}", "competition": "{competition}"}, pairs("player", "competition", ("Harry Kane", "ger.1"), ("Cole Palmer", "eng.1"))),
+    (["Has {player} won the {competition}?"], {**TITLES, "player": "{player}", "competition": "{competition}"}, pairs("player", "competition", ("Harry Kane", "ger.1"), ("Cole Palmer", "eng.1"), ("Bukayo Saka", "uefa.champions"))),
     (["How many league titles do {team} have?", "How many times have {team} won the league?"], {**TITLES, "team": "{team}", "competition": "league"}, [{"team": "Juventus"}, {"team": "Bayern Munich"}]),
     (["Who won the {competition} last season?"], {**TITLES, "competition": "{competition}", "season": "last"}, EACH_LEAGUE),
+    (["Who won the last Champions League final?"], {**TITLES, "competition": "uefa.champions", "season": "last"}, [{}]),
+    (["How many times have {team} won the Champions League?"], {**TITLES, "team": "{team}", "competition": "uefa.champions"}, [{"team": "Real Madrid"}]),
     (["Which club has won the most {competition} titles?"], {**TITLES, "competition": "{competition}"}, EACH_LEAGUE[:1]),
     # The cases below have hand-written SQL, which checks the Answer without the app's own code.
     (["How many goals has {player} scored away from home this season?", "{player}'s away goals this season"], f"select sum(goals) as goals {HIS} and not at_home", players(0, 10)),
