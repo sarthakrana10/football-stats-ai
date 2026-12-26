@@ -492,6 +492,26 @@ def league_winners(conn, seasons, competitions):
     ).fetchall()
 
 
+def finals(conn, seasons):
+    """The last Champions League match of each season, with the oldest season first. The winner is null if it was level and has no shootout score."""
+    return conn.execute(
+        """select f.*, t.name as team from (
+               select distinct on (m.season) m.id as match_id, m.competition, m.season, m.kickoff, m.home_team_id, m.away_team_id, home.name as home, away.name as away,
+                      m.home_score, m.away_score, m.home_shootout, m.away_shootout,
+                      case when m.home_score > m.away_score or m.home_score = m.away_score and m.home_shootout > m.away_shootout then m.home_team_id
+                           when m.home_score < m.away_score or m.home_score = m.away_score and m.home_shootout < m.away_shootout then m.away_team_id end as team_id
+               from matches m
+               join teams home on home.id = m.home_team_id
+               join teams away on away.id = m.away_team_id
+               where m.season = any(%(seasons)s) and m.competition = 'uefa.champions'
+               order by m.season, m.kickoff desc
+           ) f
+           left join teams t on t.id = f.team_id
+           order by season""",
+        {"seasons": seasons},
+    ).fetchall()
+
+
 def biggest_results(conn, stat, team_id, n, only):
     """Matches by goal difference, for wins or losses, or by goals scored. Home and away are the named team's, or else the winner's or loser's."""
     beaten = {"wins": ">", "losses": "<"}.get(stat)

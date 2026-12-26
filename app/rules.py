@@ -1,4 +1,5 @@
 import re
+from datetime import date
 
 from app import db
 
@@ -23,6 +24,9 @@ NAMES_FIVE_SEASONS = re.compile(r"\b(?:five|5) seasons\b", re.I)
 MANY_SEASONS = re.compile(r"\b(?:seasons|(?:by|each|every|per) season|career|ever|history|all[- ]time)\b", re.I)
 # "His last 10/11 games" counts games.
 WRITTEN_SEASON = re.compile(r"(?<![\d/-])(?!\d\d/\d\d (?:games?|match(?:es)?)\b)(?:((?:19|20)\d\d)[/-](?:19|20)?|(\d\d)/)(\d\d)\b(?![/-]\d)")
+# The year of a Champions League final is the one its season ends in.
+CHAMPIONS_LEAGUE = r"(?:uefa )?(?:champions league|ucl)"
+FINAL_YEAR = re.compile(rf"\b(20\d\d)(?= {CHAMPIONS_LEAGUE} final\b| final of the {CHAMPIONS_LEAGUE}\b)|(?<=\bfinal of the )(20\d\d)(?= {CHAMPIONS_LEAGUE}\b)|({CHAMPIONS_LEAGUE} final (?:in |of )?(?:the )?)(20\d\d)\b(?![/-]\d)", re.I)
 MONTHS = "january|february|april|june|july|august|september|october|november|december"
 # "On 10/11" and "on Saturday 10/11" are dates.
 ON_A_DATE = re.compile(r"\bon (?:the |\w+day,? )?\d\d/(?:0\d|1[0-2])\b(?!/)", re.I)
@@ -129,6 +133,11 @@ def season_name(season):
     return f"{season}/{(season + 1) % 100:02d}"
 
 
+def finished(season, current, today):
+    """Whether a season has a winner. Every League and the Champions League are over by 15 June."""
+    return season < current or today >= date(season + 1, 6, 15)
+
+
 def meant_season(words, current):
     words = words.lower()
     return current - (2 if "before" in words or "ago" in words else 1 if "last" in words else 0)
@@ -147,7 +156,7 @@ def first_covered(sql):
 
 
 def season_text(question):
-    """A question with each season written out, such as "2023/24", "2023-24" or "23/24", as "#", and without its dates. Then those seasons."""
+    """A question with each season written out, such as "2023/24", "2023-24" or "23/24", or as the year of a final, as "#", and without its dates. Then those seasons."""
     found = set()
 
     def written(m):
@@ -157,8 +166,12 @@ def season_text(question):
             return m[0]
         found.add(season)
         return "#"
+
+    def ended(m):
+        found.add(int(m[1] or m[2] or m[4]) - 1)
+        return f"{m[3] or ''}#"
     text = WRITTEN_SEASON.sub(written, NO_SEASON.sub(" ", ON_A_DATE.sub(" ", question)))
-    return text, found
+    return FINAL_YEAR.sub(ended, text), found
 
 
 def bare_years(text):
