@@ -119,7 +119,7 @@ The newest season in which any Tracked competition has played a match. Until the
 _Avoid_: This year, latest season
 
 **Covered seasons**:
-The current season and the four before it. The app knows nothing about earlier seasons, and an Answer that reaches back says which seasons it covers. No Answer says that someone holds a record, or "in history", as only five seasons were checked. "Since" the first of them, or since an earlier season or year, means all five.
+The current season and the four before it. The app knows nothing about earlier seasons, and an Answer that reaches back says which seasons it covers. The app avoids saying that someone holds a record, or "in history", as only five seasons were checked: such a sentence gets one rewrite, and stays if that fails. "Since" the first of them, or since an earlier season or year, means all five.
 _Avoid_: History, archive
 
 **Detailed stats**:

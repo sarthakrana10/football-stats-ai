@@ -1,9 +1,11 @@
 """Answers over every season say in their first sentence that the data starts in 2022/23, on the small league of test_blanks. Ann has 11 goals in it."""
 import pytest
+from fastapi.testclient import TestClient
 
 from app import answer
-from app.main import OutOfTime
-from tests.test_blanks import GOALS, HERS, MEETINGS, PAIR, RECORD, TOP, ask, ask_sql  # noqa: F401
+from app.main import OutOfTime, app, get_client
+from tests.stand_in import StandInAI
+from tests.test_blanks import AJAX, GOALS, HERS, MEETINGS, PAIR, RECORD, TOP, UTD, ask, ask_sql, play  # noqa: F401
 from tests.test_records import BIGGEST, RUN
 
 NO_EARLIER = "I don't have seasons before that."
@@ -40,6 +42,12 @@ def says(ask_sql):  # noqa: F811
     ("{1.player}, since 2022/23, has {1.goals} goals", "Since 2022/23, Ann Bee has 11 goals."),
     ("{1.player} has {1.goals} goals since the 2022/23 season, more than anyone", "Since 2022/23, Ann Bee has 11 goals, more than anyone."),
     ("From 2022/23 to 2026/27, {1.player} has {1.goals} goals", "Since 2022/23, Ann Bee has 11 goals."),
+    ("Yes, in the last five seasons, {1.player} has {1.goals} goals", "Yes, since 2022/23, Ann Bee has 11 goals."),
+    ("Yes, since 2022/23, {1.player} has {1.goals} goals", "Yes, since 2022/23, Ann Bee has 11 goals."),
+    ("{1.player} has the most goals in the last five seasons of the Premier League", "Since 2022/23, Ann Bee has the most goals in the Premier League."),
+    ("In the last five seasons of the Premier League, {1.player} has {1.goals} goals", "Since 2022/23, in the Premier League, Ann Bee has 11 goals."),
+    # A name keeps its capital.
+    ("In-Beom Hwang trails {1.player}", "Since 2022/23, In-Beom Hwang trails Ann Bee."),
 ])
 def test_a_computed_answer_over_every_season_starts_with_the_first(says, headline, say):
     body = says(headline)
@@ -52,6 +60,7 @@ def test_a_computed_answer_over_every_season_starts_with_the_first(says, headlin
     ("Ann Bee goals as a sub in 2024/25", None, HERS_ALL.replace("group", "and season = 2024 group"), "{1.player} has {1.goals} goals"),
     ("Ann Bee goals as a sub in the last five seasons", "every", HERS_ALL, "{1.player} has {1.goals} goals in the last five seasons"),
     ("Ann Bee goals as a sub since 2022/23", "every", HERS_ALL, "{1.player} has {1.goals} goals since 2022/23"),
+    ("Ann Bee goals in 2022/23 to 2026/27 as a sub", "every", HERS_ALL, "{1.player} has {1.goals} goals"),
     ("Ann Bee goals as a sub since the start of 2024/25", None, HERS_ALL.replace("group", "and season >= 2024 group"), "{1.player} has {1.goals} goals"),
 ])
 def test_seasons_the_fan_named_are_not_named_again(says, question, seasons, sql, headline):
@@ -80,6 +89,11 @@ def test_an_all_time_question_is_also_told_that_there_is_nothing_earlier(says, q
     assert "coverage_note" not in body
 
 
+def test_the_start_of_the_data_is_said_once(says):
+    body = says("{1.player} has {1.goals} goals", question="Ann Bee career goals since 2015 as a sub")
+    assert body["card"]["line"].startswith(NO_EARLIER) and "coverage_note" not in body
+
+
 @pytest.mark.parametrize("request_, question, say", [
     ({**GOALS, "season": "every"}, "Ann Bee career goals", "Since 2022/23, Ann Bee has 11 goals."),
     ({**PAIR, "season": "every"}, "Ann Bee vs Cy Dee career goals", "Since 2022/23, Ann Bee has more goals."),
@@ -94,6 +108,32 @@ def test_so_is_a_verified_one(ask, request_, question, say):  # noqa: F811
     card = body["card"]
     assert card["say"].startswith(say) and card["line"].startswith(NO_EARLIER)
     assert "last five seasons" not in f"{card['say']} {card['line']}".lower() and "coverage_note" not in body
+
+
+@pytest.mark.parametrize("request_, question, say", [
+    ({**BIGGEST, "team": "St. Pauli"}, "St. Pauli biggest win ever", "Since 2022/23, St. Pauli's biggest win is St. Pauli 5-0 Ajax."),
+    ({**BIGGEST, "team": "Ajax", "stat": "losses"}, "Ajax biggest defeat ever", "Since 2022/23, Ajax's biggest defeat is St. Pauli 5-0 Ajax."),
+    ({**RUN, "team": "St. Pauli"}, "St. Pauli longest unbeaten run ever", "Since 2022/23, St. Pauli's longest unbeaten run is 2 matches."),
+])
+def test_a_full_stop_in_a_name_ends_no_sentence(ask, conn, request_, question, say):  # noqa: F811
+    paul = ("x6", "Pau Lee", ("806", "St. Pauli"), 0, 0)
+    play(conn, 61, 2025, 3, ("806", "St. Pauli"), UTD, (4, 0), [paul])
+    play(conn, 62, 2025, 4, ("806", "St. Pauli"), AJAX, (5, 0), [paul])
+    body = ask({**request_, "season": "every"}, question)
+    assert body.get("card", {}).get("say") == say, body
+
+
+@pytest.mark.parametrize("latest, full, then, say, line", [
+    ("and for Ajax?", "Ann Bee goals for Ajax", {**GOALS, "team": "Ajax"}, "Ann Bee has 4 goals for Ajax in the last five seasons.", BOTH_KINDS),
+    ("in her career?", "Ann Bee career goals", {**GOALS, "season": "every"}, "Since 2022/23, Ann Bee has 11 goals.", NO_EARLIER),
+    ("in her career for PSV?", "Ann Bee career goals for PSV", {**GOALS, "team": "PSV", "season": "every"}, "Since 2022/23, Ann Bee has 7 goals for PSV.", NO_EARLIER),
+])
+def test_a_follow_up_gets_the_seasons_of_the_whole_question(ask, latest, full, then, say, line):  # noqa: F811
+    first = ask(GOALS, "Ann Bee goals this season")
+    app.dependency_overrides[get_client] = lambda: StandInAI(lambda *_: then, {latest: full})
+    body = TestClient(app).post("/api/ask", json={"question": latest, "earlier": [{"question": "Ann Bee goals this season", "headline": first["card"]["say"]}], "follow_up_of": first["question_id"],
+                                                  "chosen": {"Ajax": "802", "PSV": "801"}, "known": first["names"]}).json()
+    assert body.get("rewritten") == full and body["card"]["say"] == say and line in body["card"]["line"], body
 
 
 @pytest.mark.parametrize("request_, question, words", [
@@ -111,7 +151,7 @@ def test_other_verified_sentences_stay(ask, request_, question, words):  # noqa:
 
 @pytest.mark.parametrize("said", [
     "holds the record with {1.goals} goals", "holds the Premier League record for goals", "has a record {1.goals} goals", "is the record scorer", "set a record of {1.goals} goals for goals",
-    "is a record-breaker", "shares the record", "has the club record",
+    "is a record-breaker", "shares the record", "has the club record", "set a new record against Ajax", "holds the record against Ajax",
 ])
 def test_a_record_gets_one_rewrite(says, ask, said):  # noqa: F811
     body = says("{1.player} " + said, "{1.player} has the most goals, {1.goals}")
@@ -120,6 +160,8 @@ def test_a_record_gets_one_rewrite(says, ask, said):  # noqa: F811
 
 @pytest.mark.parametrize("said", [
     "has a head-to-head record of {1.goals} wins", "has a record of {1.goals} wins", "has the best away record", "has the better head-to-head record", "did not record a goal",
+    "improved PSV's record against Ajax", "has a winning record against Ajax", "has an unbeaten record against Ajax", "has a {1.goals}-{1.goals}-{1.goals} record against Ajax",
+    "has a record of {1.goals}-{1.goals}-{1.goals}",
 ])
 def test_a_record_of_results_needs_none(says, ask, said):  # noqa: F811
     assert says("{1.player} " + said)["headline"].startswith("Since 2022/23, Ann Bee ") and repairs(ask) == 0
@@ -130,6 +172,8 @@ def test_a_record_of_results_needs_none(says, ask, said):  # noqa: F811
     ("{1.player} has the most goals in Premier League history", "Since 2022/23, Ann Bee has the most goals in the Premier League."),
     ("{1.player} has the most goals in the history of the Premier League", "Since 2022/23, Ann Bee has the most goals in the Premier League."),
     ("{1.player} has {1.goals} goals across her whole spell at the club", "Since 2022/23, Ann Bee has 11 goals."),
+    ("In PSV's history, {1.player} has {1.goals} goals", "Since 2022/23, Ann Bee has 11 goals."),
+    ("In their history, the top scorer is {1.player}", "Since 2022/23, the top scorer is Ann Bee."),
     ("{1.player} is the all-time top scorer", "Since 2022/23, Ann Bee is the top scorer."),
 ])
 def test_code_takes_out_history_and_a_whole_spell_without_a_rewrite(says, ask, headline, say):  # noqa: F811

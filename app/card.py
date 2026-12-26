@@ -16,7 +16,7 @@ UNIT = re.compile(
 
 # First words that lose their capital when something is put before them. Any other may be a name.
 OPENS = re.compile(r"(?:The|An?(?= [a-z])|In|On|At|By|For|From|Of|With|Without|Across|Over|Among|Both|All|Only|No|None|Nobody|Neither|Each|Every|There|He|She|They|It|His|Her|Their|Its|"
-                   r"That|This|Those|These|Most|More|Fewest|Players|Clubs|Teams|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten)\b")
+                   r"That|This|Those|These|Most|More|Fewest|Players|Clubs|Teams|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten)\b(?!-[A-Z])")
 
 
 def the(competition):
@@ -94,8 +94,9 @@ def seasons_line(text, seasons, covered):
 def without_seasons(text, first, last):
     """A sentence without the words that say it covers every season from the first to the last."""
     seasons = rf"(?:(?:in|over|across|during|for) the (?:last|past) (?:five|5) seasons|(?:since|from) (?:the )?{season_name(first)}(?: season)?(?: (?:to|until) {season_name(last)})?)(?![\w/])"
+    text = re.sub(rf"\b{seasons} of\b", "in", text, flags=re.I)  # "The most goals in the last five seasons of the Premier League".
     # The comma after them goes too if they were put between commas, or came first.
-    text = re.sub(rf"(?:^|, ){seasons},", "", text, flags=re.I)
+    text = re.sub(rf"(?:^((?:yes|no),) |^|, ){seasons},", r"\1", text, flags=re.I)
     return re.sub(rf"(?:^|,? ){seasons}", "", text, flags=re.I).strip()
 
 

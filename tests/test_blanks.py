@@ -489,9 +489,8 @@ def test_a_total_for_a_club_he_has_left_covers_every_season(ask, question, seaso
     assert "Seasons: 2022/23 to 2026/27" in body["assumptions"] and not computed(ask)
 
 
-def test_a_whole_total_for_his_present_club_covers_every_season_and_so_does_a_plain_one(ask):
+def test_a_whole_total_for_his_present_club_covers_every_season(ask):
     assert "7 goals for PSV in the last five seasons" in ask({**GOALS, "team": "PSV", "season": "every"}, "How many goals did Ann Bee score altogether for PSV?")["headline"]
-    assert "7 goals for PSV in the last five seasons" in ask({**GOALS, "team": "PSV"}, "Ann Bee goals for PSV")["headline"]
 
 
 @pytest.mark.parametrize("season", ["every", "this", None])

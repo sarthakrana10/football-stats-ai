@@ -176,10 +176,12 @@ class Headline(BaseModel):
 
 REPAIR_ROWS = 12
 # What makes the Covered seasons sound like a whole career.
-CAREER = re.compile(r"^in (?:his|her|their) career,? |\s+(?:in|of|during|throughout|over|across) (?:his|her|their|the|a) (?:\w+ )?(?:career\b|spell(?=[.,]|$)|(?:spell|time) (?:at|with) the club\b)|\bcareer[- ](?=\w)|\s+ever\b(?![- ]since)", re.I)
+CAREER = re.compile(r"^in (?:(?:his|her|their) career,? |(?:(?:[^\s,]+ ){0,3}[^\s,]+['’]s?|the|its|their|club|football) history, )|\s+(?:in|of|during|throughout|over|across) (?:his|her|their|the|a) (?:\w+ )?(?:career\b|spell(?=[.,]|$)|(?:spell|time) (?:at|with) the club\b)|\bcareer[- ](?=\w)|\s+ever\b(?![- ]since)", re.I)
 # What claims more than the Covered seasons can show, and the records that don't: a club's results, and the verb.
 OVERCLAIMS = re.compile(r"\b(?:records?|record-\w+|history|career|all[- ]time)\b", re.I)
-RESULTS_RECORD = re.compile(r"\bhead[- ]to[- ]head records?\b|\b(?:best|better|worst|worse)(?: (?:home|away|league|defensive))? records?\b|\b(?:home|away) records?\b(?! for\b)"
+TALLY = r"\{\d+\.\w+\}(?:[-–]\{\d+\.\w+\}){1,2}"
+RESULTS_RECORD = re.compile(r"\bhead[- ]to[- ]head records?\b|(?:['’]s?|\b(?:its|their|his|her)) records? (?:against|vs?|versus)\b|\ban? (?:winning|losing|unbeaten) record\b|\b(?:best|better|worst|worse)(?: (?:home|away|league|defensive))? records?\b|\b(?:home|away) records?\b(?! for\b)"
+                            rf"|{TALLY} records?\b|\brecords? of {TALLY}"
                             r"|\brecords? of (?:\{\d+\.\w+\}|\d+) (?:wins?|draws?|loss(?:es)?|defeats?|points?)\b|\b(?:to|not|never|didn['’]t) record\b", re.I)
 IN_HISTORY = re.compile(rf"\bin (?:the )?({'|'.join(COMPETITIONS.values())})(?:['’]s?)? history\b", re.I)
 # Words that make a number the name of a group of clubs, as in "big six". Any other word, as in "scored 20", may claim a total.
@@ -319,17 +321,12 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected, refu
     # "Arsenal's points this season without Saka" can still be answered.
     nobody = lambda missing: missing and len(missing) == len(subjects) and not rules.LEAVES_OUT.search(question)
     not_played, not_played_text, _ = anywhere
-    # A player's goals for such a club, but not against it or since he left.
-    clubs = list(read.named["teams"].values()) if players and not refused and not rules.LEAVES_OUT.search(question) and not rules.NO_LONGER_THERE.search(question) else []
-    if any(names.named_after("against", row, question) for row in clubs):
-        clubs = []
-    club_reply = club_not_played(conn, players, clubs, current, {"competitions": only and list(only), "at_home": None, "against": None})
-    if club_reply and rules.asked_seasons(question, current) == {current}:
-        return club_reply
     if nobody(not_played) and rules.asked_seasons(question, current) == {current}:
         return not_played_reply(not_played_text, button)
     if refused:
         return {"message": OUTSIDE_DATA}
+    clubs, called = list(read.named["teams"].values()), lambda rows: {v for row in rows for v in (row["id"], row["name"])}
+    club_reply = players and club_not_played(conn, players, clubs, current, {"competitions": only and list(only), "at_home": None, "against": None})
     sent = {"question": question, **context}
     covered = range(current - 4, current + 1)
     word = rules.everyday_word(question)
@@ -359,7 +356,7 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected, refu
             rows = [{k: shown(v) for k, v in r.items()} for r in raw]
             seasons = seasons_in(reply, rows)
             meant, named = seasons_meant(conn, question, reply, read.named, current, covered, not_played)
-            if club_reply and named and meant == {current}:
+            if club_reply and meant == {current} and sql_checks.counts_games_for(reply.sql, called(players), called(clubs)):
                 return club_reply
             if nobody(not_played) and meant == {current}:
                 return not_played_reply(not_played_text, button)
@@ -381,8 +378,8 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected, refu
             if not problem:
                 rows = [{k: quoted(v) if k == "season" or v is None else COMPETITIONS.get(v, v) if k == "competition" else v for k, v in r.items()} for r in rows]
                 usable = {s for s in covered if s >= rules.first_covered(reply.sql) or s in seasons}
-                false = lambda headline: headline_fault(headline, rows, question, seasons, usable, current, tie, reply.sql, only)
-                wrong = lambda headline: false(headline) or overclaims(headline)
+                untrue = lambda headline: headline_fault(headline, rows, question, seasons, usable, current, tie, reply.sql, only)
+                wrong = lambda headline: untrue(headline) or overclaims(headline)
                 # These need the database, and a slow rewrite may leave no time for it.
                 first = max(covered[0], sql_checks.first_season(reply.sql))
                 seen = sql_checks.seasons_read(reply.sql, covered)
@@ -405,12 +402,12 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected, refu
                     try:
                         rewritten = tidy(repaired_headline(client, question, seasons, rows))
                     except Exception:  # Out of time, or the AI refused the call.
-                        if false(reply.headline):
+                        if untrue(reply.headline):
                             raise
                         rewritten = ""
                     if wrong(rewritten):
                         # A right answer is never lost over the word "record".
-                        right = [h for h in (reply.headline, rewritten) if not false(h)]
+                        right = [h for h in (reply.headline, rewritten) if not untrue(h)]
                         if not right:
                             reject("headline", f"Wrong for the rows: {rewritten}")
                             break
@@ -429,9 +426,7 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected, refu
                         result["card"]["line"] = NO_EARLIER
                 elif counted and (line := seasons_line(sentence, counted, covered)):
                     result["card"]["line"] = line
-                # "Best season" and "each season" don't say which seasons.
-                by_season = not players and "season" in rows[0]
-                if not_played and meant == set(covered) and (by_season or not rules.says_when(question, current)):
+                if not_played and meant == set(covered) and not rules.names_them_all(question, covered):
                     add_to_line(result["card"], not_played_text)
                 if adds_up:
                     add_competitions(result["card"])
@@ -439,7 +434,7 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected, refu
                     result["cutoff_note"] = note
                 every_season = meant == set(covered) and not rules.asked_seasons(question, current) and seen
                 result["assumptions"] = computed_assumptions(reply.sql, question, () if every_season else seasons, current, note)
-                coverage = rules.coverage_note(reply.sql, question, seasons, covered, since_first)
+                coverage = rules.coverage_note(reply.sql, question, seasons, covered, since_first and all_time)
                 if every_season:
                     result["assumptions"].insert(0, f"Seasons: {season_name(first)} to {season_name(current)}" if first < current else f"Season: {season_name(current)}")
                     if first > covered[0]:
@@ -1080,7 +1075,7 @@ def build_answer(conn, request, question="", read=None):
 
 def start_with_first(card, current):
     """Says in the first sentence of a Verified Answer's Card where the data starts, and then that there is nothing earlier."""
-    say = card["say"] if ". " in card["say"] else card["say"].replace(": ", " is ", 1)  # "The biggest win is", as what follows is one result.
+    say = card["say"] if " matches. " in card["say"] else card["say"].replace(": ", " is ", 1)  # "The biggest win is", unless "4 matches. The three most recent are" follows.
     card["say"] = since(without_seasons(say, current - 4, current), current - 4)
     card["line"] = f"{NO_EARLIER} {(card.get('line') or '').removeprefix(f'{FIVE_SEASONS}.')}".strip()
 
@@ -1111,10 +1106,10 @@ def fill_seasons(conn, request, question, current, not_played):
     if {"games", "season"} <= set(library.blanks(request.query)):
         if request.games is None and (last := LAST_N.search(in_digits(question))):
             request.games = up_to_50(int(last[1]))
-        if season is None and (request.games is None or rules.FIVE_SEASONS.search(question)):
+        if season is None and (request.games is None or rules.NAMES_FIVE_SEASONS.search(question)):
             season = "every"
         # 5 is only the default, and a named season has all its meetings.
-        if season is not None and request.games == 5 and "5" not in numbers_in(rules.FIVE_SEASONS.sub("", question)):
+        if season is not None and request.games == 5 and "5" not in numbers_in(rules.NAMES_FIVE_SEASONS.sub("", question)):
             request.games = None
     elif library.DEFINITIONS[request.query].every_season:
         season = "every"
