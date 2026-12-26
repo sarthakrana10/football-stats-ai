@@ -2,7 +2,6 @@ import json
 import os
 import pathlib
 import uuid
-from datetime import date
 
 import psycopg
 import pytest
@@ -19,12 +18,6 @@ NONE = {"query": "none", "player": None, "team": None, "opponent": None, "stat":
 TOP_SCORER = "select player, goals from player_seasons_ai where competition = 'eng.1' and season = 2026 order by goals desc limit 1"
 GOOD = {"sql": TOP_SCORER, "headline": "{1.player} has the most Premier League goals this season: {1.goals}"}
 EMPTY = {"sql": "select player, goals from player_seasons_ai where competition = 'eng.1' and goals > 99", "headline": "{1.player}: {1.goals}"}
-
-
-@pytest.fixture(autouse=True)
-def during_the_season(monkeypatch):
-    monkeypatch.setattr(answer, "today", lambda: date(2026, 12, 12))
-
 
 QUESTIONS = {
     "Most Premier League goals this season": [GOOD],
@@ -169,7 +162,7 @@ def test_a_failed_check_is_retried_with_the_problem_stated(ask, ai, question, pr
     assert body["headline"] == "Erling Haaland has the most Premier League goals this season: 4"
     first, retry = computes(ai)
     assert ai.efforts[-2:] == ["low", "medium"]
-    assert first == {"question": question, "current_season": 2026, "last_finished_season": 2025, **found}
+    assert first == {"question": question, "current_season": 2026, **found}
     assert problem in retry["problem"]
 
 
@@ -208,7 +201,7 @@ def test_a_failed_connection_to_the_ai_database_is_logged_as_errored_without_a_r
     finally:
         app.dependency_overrides.clear()
     assert response.status_code == 500
-    assert computes(ai) == [{"question": "Most Premier League goals this season", "current_season": 2026, "last_finished_season": 2025, "found": {"competitions": {"Premier League": "eng.1"}}}]
+    assert computes(ai) == [{"question": "Most Premier League goals this season", "current_season": 2026, "found": {"competitions": {"Premier League": "eng.1"}}}]
     row = conn.execute("select * from questions order by id desc limit 1").fetchone()
     assert (row["answer_status"], row["failed_step"]) == ("errored", "compute")
     assert "secret" not in json.dumps(row["trace"])

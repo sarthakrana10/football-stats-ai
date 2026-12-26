@@ -331,5 +331,11 @@ def test_a_league_without_a_finished_season_is_said_to_have_none(ask):  # noqa: 
 @pytest.mark.parametrize("day, last", [(BEFORE, 2025), (AFTER, 2026)])
 def test_a_computed_answer_is_told_which_season_finished_last(ask, on, day, last):  # noqa: F811
     on(day)
-    ask(q("none"), "Who came second in the Premier League in the last 3 seasons?")
+    ask(q("none"), "Which teams were relegated in the last 3 seasons?")
     assert next(json.loads(sent) for system, sent in ask.ai.sent if system == answer.COMPUTE)["last_finished_season"] == last
+
+
+@pytest.mark.parametrize("question", ["Most hat-tricks in the last 3 seasons", "Which club has won the most games in the last 3 seasons?"])
+def test_a_question_about_any_season_isnt_told(ask, question):  # noqa: F811
+    ask(q("none"), question)
+    assert "last_finished_season" not in next(json.loads(sent) for system, sent in ask.ai.sent if system == answer.COMPUTE)

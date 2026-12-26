@@ -129,7 +129,7 @@ Keep ties: use fetch first n rows with ties, never limit, and order by the ranke
 
 "seasons" is which seasons the fan meant, and the query covers those: a list of the years they start, such as [2024, 2025], if the question names them, also as "last season", even ones the data doesn't have; the current season's year if it asks how a player is doing now; "every" for every season, as explained above; or null if the question doesn't say. For a record with no season named it is "every". Null is not a guess at this season.
 
-A competition has a champion, a runner-up, relegated teams and a final only in a season up to "last_finished_season". Leave later seasons out of a question about those, so "the last 3 champions" are of the 3 seasons up to it. A Champions League final is the last match of its season, so the 2026 final is in season 2025.
+If the message has "last_finished_season", no later season has a champion, a runner-up, relegated teams or a final yet, so leave later ones out. A Champions League final is the last match of its season, so the 2026 final is in season 2025.
 
 "headline" is one sentence that answers the question. Never type a number in it: quote every value from the rows as {{1.column}}, where 1 is the row number, such as {{1.goals}} for the goals column of the first row. "per 90" is the one number you may write. Rows count from 1. Never write that someone holds, shares or set a record, or "in history" or "all-time". Say who has the most instead. A record of wins, draws and losses is fine. Never mention the data, or say that the answer is for a whole career, spell or all meetings.
 
@@ -303,7 +303,10 @@ def club_not_played(conn, players, teams, current, only):
 def computed_answer(conn, question, client, run_sql, probe, read, rejected, refused):
     """Answers with a query the AI writes, unless the first call "refused" the question as not in the data. "rejected" gets each query a check turned down, with the check and its reason."""
     current = db.current_season(conn)
-    context = {"current_season": current, "last_finished_season": current if rules.finished(current, current, today()) else current - 1, **as_found(conn, read)}
+    context = {"current_season": current, **as_found(conn, read)}
+    # Sent with every question, it made the AI leave this season out of "goals in the last 3 seasons".
+    if rules.SEASON_RESULT.search(question):
+        context["last_finished_season"] = current if rules.finished(current, current, today()) else current - 1
     context["found"] = {k: v for k, v in context["found"].items() if v}
     if not context["found"]:
         del context["found"]
