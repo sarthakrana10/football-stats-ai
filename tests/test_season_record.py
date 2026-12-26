@@ -128,7 +128,8 @@ def test_team_with_no_match_this_season(ask, conn):
     champions(conn, id="900001", year=2025)
     conn.execute("update matches set kickoff = kickoff - interval '1 year' where id = '900001'")
     body = ask("Barcelona record")
-    assert body["message"] == "Barcelona has no matches this season yet."
+    assert "in the last five seasons" in body["headline"]
+    assert "Barcelona haven't played in the competitions I cover this season." in body["card"]["line"]
 
 
 def test_team_not_found(ask):

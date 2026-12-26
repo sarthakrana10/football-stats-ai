@@ -571,6 +571,15 @@ def played_in(conn, players, since):
     )}
 
 
+def clubs_played_in(conn, teams, since):
+    """The seasons, from this one on, and Tracked competitions in which each of these teams had a match, as (team, season, competition)."""
+    return {(r["id"], r["season"], r["competition"]) for r in conn.execute(
+        """select distinct t.id, m.season, m.competition from matches m join teams t on t.id in (m.home_team_id, m.away_team_id)
+           where t.id = any(%(teams)s) and m.season >= %(since)s""",
+        {"teams": teams, "since": since},
+    )}
+
+
 def top_players(conn, stat, n, team_id, only):
     """team_id counts only what players did for that team, whichever team they are at now. A game without a Detailed stat isn't counted, and "counted" is how many have it."""
     parts = stat.split("_and_")
