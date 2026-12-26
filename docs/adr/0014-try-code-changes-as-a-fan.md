@@ -1,8 +1,8 @@
-# Try every pull request as a fan
+# Try code changes as a fan
 
-Tests and code review can both pass while a fan still gets a wrong or confusing Answer, because they check what was built and not what the page shows. So before a pull request is merged, an agent runs its version of the app and asks it questions through the real page, on a phone-sized screen. It fixes what is wrong and asks again, for at most 3 rounds. If something still fails, the pull request waits for the owner.
+Tests and code review can both pass while a fan still gets a wrong or confusing Answer, because they check what was built and not what the page shows. So before a pull request that changes what fans see is merged, an agent runs its version of the app and asks it questions through the real page, on a phone-sized screen. It fixes what is wrong and asks again, for at most 3 rounds. If something still fails, the pull request waits for the owner.
 
-A pull request that can't change what a fan sees is skipped. A pass doesn't approve a merge.
+Other pull requests skip it: documents, tests, CI, the sync, the admin pages and the owner's tools. A list of files decides, and a new file in the app counts until it is added to the ones left out. A pass doesn't approve a merge.
 
 Each round works like this:
 
@@ -15,6 +15,7 @@ The check is called `verify` in the owner's tools. It has nothing to do with Ver
 
 ## Considered Options
 
+- **Run it on every pull request**: rejected. It costs time and AI calls, and a document gives it nothing to look at.
 - **Check the live site after merging**: rejected as the only check. Fans would meet the mistake first. Made-up visitor questions still go to the live site every few hours, to find problems nobody was looking for.
 - **Run a pull request against the live database**: rejected. Its code could change live data, and its questions would fill the Question log.
 - **Use made-up AI replies**: rejected here. The tests already do that, and they can't show how the AI reads a new wording.
