@@ -19,7 +19,7 @@ The short text in an Answer that puts the numbers in context. It may only mentio
 _Avoid_: Commentary, explanation
 
 **Card**:
-The short version of an Answer that the page draws: one plain sentence, and where it fits one big number, a side-by-side score, a row of games or bars. Built by code from the same rows as the Proof, never by the AI. It names the seasons it covers, and when the question named none, its first button asks for the other choice: all five seasons or this one. "This season" is not offered when the player has left the club asked about or has not played this season, or not in the competition asked about, or when the club asked about has no match in a Tracked competition this season. When the question named no competition and more than one match counts, its line ends with "League and Champions League games only." A reply that a player hasn't played this season, or not in that competition, is not an Answer, but uses a Card for its one button. It has no button if he never played there in the Covered seasons. The reply that a club hasn't played in the Tracked competitions this season is the same, with a button for the last season it did.
+The short version of an Answer that the page draws: one plain sentence, and where it fits one big number, a side-by-side score, a row of games or bars. Built by code from the same rows as the Proof, never by the AI. It names the seasons it covers. A Computed Answer over every Covered season starts with "Since 2022/23," unless the question named them or it is about one match. An Answer of either kind does if the question has an all-time word, such as "career" or "ever", and its line then starts with "I don't have seasons before that." Any other Verified Answer says "in the last five seasons". The line under the sentence never repeats the seasons. When the question named none, its first button asks for the other choice: all five seasons or this one. "This season" is not offered when the player has left the club asked about or has not played this season, or not in the competition asked about, or when the club asked about has no match in a Tracked competition this season. When the question named no competition and more than one match counts, its line ends with "League and Champions League games only." A reply that a player hasn't played this season, or not in that competition, is not an Answer, but uses a Card for its one button. It has no button if he never played there in the Covered seasons. The reply that a club hasn't played in the Tracked competitions this season is the same, with a button for the last season it did.
 _Avoid_: Widget, tile, headline
 
 **Tie**:
@@ -57,7 +57,7 @@ A short label on an Answer for one default the app applied: the season, the stat
 _Avoid_: Tag, hint
 
 **Coverage note**:
-The line on an Answer that says the data covers only part of what was asked, such as "since 2019/20", or that a stat starts later. In a comparison over this season it also says which player hasn't played in it, or not in the competition the question names. If the app has none of the seasons asked for, there is no Answer and no nearest season: the reply is "I don't have 2007/08. My data covers 2022/23 to 2026/27."
+The line on an Answer that says the data covers only part of what was asked, such as "since 2019/20", or that a stat starts later. An Answer that already starts with "Since 2022/23," has none for an all-time word such as "career", as its Card says that there is nothing earlier. In a comparison over this season it also says which player hasn't played in it, or not in the competition the question names. If the app has none of the seasons asked for, there is no Answer and no nearest season: the reply is "I don't have 2007/08. My data covers 2022/23 to 2026/27."
 _Avoid_: Warning, disclaimer
 
 **Plain question**:
@@ -119,7 +119,7 @@ The newest season in which any Tracked competition has played a match. Until the
 _Avoid_: This year, latest season
 
 **Covered seasons**:
-The current season and the four before it. The app knows nothing about earlier seasons, and an Answer that reaches back says which seasons it covers. "Since" the first of them, or since an earlier season or year, means all five.
+The current season and the four before it. The app knows nothing about earlier seasons, and an Answer that reaches back says which seasons it covers. The app avoids saying that someone holds a record, or "in history", as only five seasons were checked: such a sentence gets one rewrite, and stays if that fails. "Since" the first of them, or since an earlier season or year, means all five.
 _Avoid_: History, archive
 
 **Detailed stats**:
@@ -194,7 +194,7 @@ _Avoid_: H2H record, rivalry history
 ### Verified queries
 
 **Player season stat**:
-One player's Season total for one stat (goals, assists, yellow cards or a Detailed stat), or for goals and assists as two separate counts, for example "How many goals has Haaland scored this season?" A question that names no stat, such as "Rice stats", gets goals and assists. It can count one past season or every Covered season, home or away games only, games against one team, or only the games he played for one team, even one he has left. Against a team, for a team he has left, or for a player without an Appearance this season, or none in the competition the question names, every Covered season counts unless the question names one.
+One player's Season total for one stat (goals, assists, yellow cards or a Detailed stat), or for goals and assists as two separate counts, for example "How many goals has Haaland scored this season?" A question that names no stat, such as "Rice stats", gets goals and assists. It can count one past season or every Covered season, home or away games only, games against one team, or only the games he played for one team, even one he has left. Against a team, for a team he played for, or for a player without an Appearance this season, or none in the competition the question names, every Covered season counts unless the question names one or asks how he is doing now. A Detailed stat for a team he still plays for is this season's.
 
 **Player recent form**:
 One player's stats over his last N Appearances, for example "Salah's goals in his last 9 games". It can count only home or away games, games against one team or games in one Tracked competition: his "last 5 away games" are his last five away Appearances.

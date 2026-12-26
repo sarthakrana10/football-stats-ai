@@ -139,8 +139,8 @@ def test_a_computed_question_about_this_season_makes_no_second_call(ask_sql, ask
 @pytest.mark.parametrize("seasons", ["every", None])
 def test_a_computed_answer_covers_every_season(ask_sql, ask, seasons):  # noqa: F811
     body = ask_sql(STARTED, (seasons, SQL.format("")))
-    assert (body["card"]["say"], ask_sql.problems()) == ("5 goals.", [])
-    assert body["card"]["line"].startswith(f"In the last five seasons. {GONE}")
+    assert (body["card"]["say"], ask_sql.problems()) == ("Since 2022/23, 5 goals.", [])
+    assert body["card"]["line"].startswith(GONE)
     assert json.loads(next(sent for system, sent in ask.ai.sent if system == answer.COMPUTE))["not_played_this_season"] == ["West Ham United"]
 
 

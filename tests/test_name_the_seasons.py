@@ -53,7 +53,7 @@ def press(ask):  # noqa: F811
 
 @pytest.mark.parametrize("first, question, button, full, season, say", [
     (GOALS, "Ann Bee goals", ALL_FIVE, "Ann Bee goals in all five seasons", "every", "Ann Bee has 11 goals in the last five seasons."),
-    ({**GOALS, "team": "PSV"}, "Ann Bee goals for PSV", ALL_FIVE, "Ann Bee goals for PSV in all five seasons", "every", "Ann Bee has 7 goals for PSV in the last five seasons."),
+    ({**GOALS, "team": "PSV"}, "Ann Bee goals for PSV", THIS_ONE, "Ann Bee goals for PSV this season", None, "Ann Bee has 4 goals for PSV this season."),
     ({**GOALS, "against": "Ajax"}, "Ann Bee goals against Ajax", THIS_ONE, "Ann Bee goals against Ajax this season", None, "Ann Bee has 3 goals against Ajax this season."),
     ({**GOALS, "competition": "league", "venue": "away"}, "Ann Bee away league goals", ALL_FIVE, "Ann Bee away league goals in all five seasons", "every",
      "Ann Bee has 2 goals away from home in the last five seasons in the league."),
@@ -79,13 +79,13 @@ def test_all_five_seasons_of_two_teams_are_not_their_last_five_meetings(press, a
 
 @pytest.mark.usefixtures("read_by_ai")
 @pytest.mark.parametrize("question, seasons, sql, headline, line", [
-    ("Ann Bee goals altogether", "every", HERS.format(""), "Ann Bee has {1.goals} goals", "In the last five seasons."),
+    ("Ann Bee goals altogether", "every", HERS.format(""), "Ann Bee has {1.goals} goals", None),
     ("Ann Bee goals", None, HERS.format(" and season = 2026"), "Ann Bee has {1.goals} goals", "In 2026/27."),
     ("Ann Bee goals this season", None, HERS.format(" and season = 2026"), "Ann Bee has {1.goals} goals this season", None),
     ("Ann Bee goals in 2024/25", [2024], HERS.format(" and season = 2024"), "Ann Bee has {1.goals} goals in 2024/25", None),
     ("Ann Bee goals in 2024/25 and 2025/26", [2024, 2025], HERS.format(" and season in (2024, 2025)"), "Ann Bee has {1.goals} goals", "In 2024/25 and 2025/26."),
     ("Which season did Ann Bee score most in?", "every", "select season, sum(goals) as goals from player_matches_ai where player = 'Ann Bee' group by season order by goals desc fetch first 1 rows with ties",
-     "Ann Bee scored most in {1.season} and {2.season}, with {1.goals} goals", "In the last five seasons."),
+     "Ann Bee scored most in {1.season} and {2.season}, with {1.goals} goals", None),
     ("Ann Bee goals in the last 3 games she started", None, LAST.format(3), "{1.goals} goals", "In 2026/27."),
     ("Ann Bee goals in the last 5 games she started", None, LAST.format(5), "{1.goals} goals", "In 2025/26 and 2026/27."),
     ("Ann Bee goals this season", None, "select sum(goals) as goals from player_matches_ai where player = 'Ann Bee' and (competition, season) = ('eng.1', 2026)", "{1.goals} goals", None),
@@ -99,8 +99,8 @@ def test_a_computed_card_names_its_seasons(ask_sql, question, seasons, sql, head
 @pytest.mark.parametrize("headline", ["In his career, Ann Bee has {1.goals} goals", "In his career the total is {1.goals} goals", "Ann Bee has {1.goals} goals in his career", "Ann Bee has {1.goals} career goals", "The most goals Ann Bee has ever scored is {1.goals}"])
 def test_five_seasons_never_sound_like_a_career(ask_sql, headline):  # noqa: F811
     body = ask_sql("Ann Bee career goals", ("every", HERS.format("")), headline=headline)
-    assert "11" in body["headline"] and not any(word in body["card"]["say"] for word in ("career", "ever")) and body["headline"][0].isupper()
-    assert body["card"]["line"] == "In the last five seasons. League and Champions League games only."
+    assert body["headline"].startswith("Since 2022/23, ") and "11" in body["headline"] and not any(word in body["card"]["say"] for word in ("career", "ever"))
+    assert body["card"]["line"] == "I don't have seasons before that. League and Champions League games only."
 
 
 def test_the_best_season_is_the_best_of_five(ask):  # noqa: F811

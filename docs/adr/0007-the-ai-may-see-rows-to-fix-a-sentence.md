@@ -1,5 +1,5 @@
 ---
-status: amended on 25 Dec 2026 (code writes the sentence when four or more are tied) and 26 Dec 2026 (number words that aren't results), see the amendments
+status: amended on 25 Dec 2026 (code writes the sentence when four or more are tied) and 26 Dec 2026 (number words that aren't results, and records), see the amendments
 ---
 
 # The AI may see the rows when it fixes a headline
@@ -44,3 +44,9 @@ A headline may repeat a number the fan typed in two cases: it names a group ("bi
 - **"One" that means "a"**, as in "by one player" or "in one match". It has to come after a word such as "most" or "record", or right after a filled-in amount and its noun, as in "{1.goals} goals in one match". There it says what the amount is of. "Has {1.goals} goals and has played in one match" is a count of matches, so it is refused.
 - **"The five leagues"**. The app always covers five, so the number can't be wrong. "Across the five leagues" is accepted anywhere, as it says what was counted. "In the five leagues" is accepted only before the first value of the sentence, as after it the words may claim that a player scored in all five.
 - **"Top three" or "bottom three" with exactly that many rows.** Code has counted the rows. The words have to introduce the list, before its first value or right after "are the" or "were the". "{1.team} finished above the bottom three" is a claim about one team, so it is refused.
+
+## Amendment, 26 Dec 2026: records, and where the data starts
+
+- **A sentence that speaks of a record, a career or history gets the one repair**, as the app checks only five seasons. A club's results may be called a record: "head-to-head record", "best away record", "a record of {1.wins} wins". "Four players share the record", which an earlier amendment gives as an example, is now refused for that word.
+- **That word alone never costs the Answer.** If the repair fails or takes too long, the first sentence is shown if nothing else is wrong with it, or else the repair if it is wrong only for that word. Code takes out "in history", "all-time" and "across his whole spell at the club" itself, without a repair.
+- **Code writes "Since 2022/23," and "I don't have seasons before that."**, after every check, with the season from the data. Before the checks it takes out the AI's own "since 2022/23" or "in the last five seasons", but only when the query counted every Covered season. Otherwise those words are checked as before.

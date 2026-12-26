@@ -105,14 +105,14 @@ STARTED = "Gus Hay goals in games he started"
 @pytest.mark.parametrize("seasons", ["every", None])
 def test_a_computed_answer_covers_every_season_too(ask_sql, ask, seasons):  # noqa: F811
     body = ask_sql(STARTED, (seasons, SQL.format(" and started")))
-    assert (body["card"]["say"], ask_sql.problems()) == ("5 goals.", [])
-    assert body["card"]["line"].startswith(f"In the last five seasons. {NOT_PLAYED}")
+    assert (body["card"]["say"], ask_sql.problems()) == ("Since 2022/23, 5 goals.", [])
+    assert body["card"]["line"].startswith(NOT_PLAYED)
     assert json.loads(next(sent for system, sent in ask.ai.sent if system == answer.COMPUTE))["not_played_this_season"] == ["Gus Hay"]
 
 
 def test_a_computed_answer_for_this_season_alone_is_sent_back(ask_sql):  # noqa: F811
     body = ask_sql(STARTED, (None, SQL.format(" and started and season = 2025")), (None, SQL.format(" and started")))
-    assert body["card"]["say"] == "5 goals." and "covers every season" in ask_sql.problems()[0]
+    assert body["card"]["say"] == "Since 2022/23, 5 goals." and "covers every season" in ask_sql.problems()[0]
 
 
 def test_one_such_player_makes_a_computed_comparison_cover_every_season(ask_sql):  # noqa: F811
@@ -224,8 +224,8 @@ def test_a_player_who_never_played_there_gets_no_button(ask, season, question): 
 @pytest.mark.usefixtures("cup")
 def test_a_computed_answer_counts_every_season_of_the_competition(ask_sql):  # noqa: F811
     body = ask_sql(CUP_QUESTION, (None, CUP_SQL.format(" and season = 2026")), (None, CUP_SQL.format("")))
-    assert body["card"]["say"] == "2 goals." and "covers every season" in ask_sql.problems()[0]
-    assert body["card"]["line"] == f"In the last five seasons. {IN_UCL}"
+    assert body["card"]["say"] == "Since 2022/23, 2 goals." and "covers every season" in ask_sql.problems()[0]
+    assert body["card"]["line"] == IN_UCL
 
 
 @pytest.mark.usefixtures("cup")
@@ -274,4 +274,4 @@ def test_a_competition_that_is_not_about_the_players_own_games(ask_sql, conn, qu
     "with t as (select * from player_matches_ai where player = 'Cy Dee') select sum(goals) as goals from t where competition in ('uefa.champions') and started",
 ])
 def test_the_competition_may_be_kept_to_in_another_part_of_the_query(ask_sql, sql):  # noqa: F811
-    assert ask_sql(CUP_QUESTION, (None, sql))["card"]["line"] == f"In the last five seasons. {IN_UCL}"
+    assert ask_sql(CUP_QUESTION, (None, sql))["card"]["line"] == IN_UCL

@@ -2,7 +2,7 @@
 import re
 
 from app import rules
-from app.rules import stat_name
+from app.rules import season_name, stat_name
 
 STRIP_GAMES = 10
 FIVE_SEASONS = "In the last five seasons"
@@ -13,6 +13,10 @@ UNIT = re.compile(
     r"(?:goal(?: involvement| contribution)?s?|assists?|xG|xA|shots?|chances?|touch(?:es)?|pass(?:es)?|tackles?|interceptions?|fouls?|cards?|minutes?"
     r"|games?|match(?:es)?|appearances?|starts?|wins?|draws?|loss(?:es)?|defeats?|points?|clean sheets?)"
     r"(?: on target| created| won| committed| suffered| conceded| and assists)?(?: per (?:90|game|match|shot on target|shot|goal))?)(?![\w-])")
+
+# First words that lose their capital when something is put before them. Any other may be a name.
+OPENS = re.compile(r"(?:The|An?(?= [a-z])|In|On|At|By|For|From|Of|With|Without|Across|Over|Among|Both|All|Only|No|None|Nobody|Neither|Each|Every|There|He|She|They|It|His|Her|Their|Its|"
+                   r"That|This|Those|These|Most|More|Fewest|Players|Clubs|Teams|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten)\b(?!-[A-Z])")
 
 
 def the(competition):
@@ -85,6 +89,23 @@ def seasons_line(text, seasons, covered):
         return None if re.search(r"\b(?:last|past) (?:five|5) seasons\b", text, re.I) else f"{FIVE_SEASONS}."
     named = rules.season_text(text)[1] | rules.bare_years(text) | {rules.meant_season(words, covered[-1]) for words in rules.SEASON_WORDS.findall(text)}
     return None if seasons <= named else f"In {names_list([rules.season_name(s) for s in sorted(seasons)])}."
+
+
+def without_seasons(text, first, last):
+    """A sentence without the words that say it covers every season from the first to the last."""
+    seasons = rf"(?:(?:in|over|across|during|for) the (?:last|past) (?:five|5) seasons|(?:since|from) (?:the )?{season_name(first)}(?: season)?(?: (?:to|until) {season_name(last)})?)(?![\w/])"
+    text = re.sub(rf"\b{seasons} of\b", "in", text, flags=re.I)  # "The most goals in the last five seasons of the Premier League".
+    # The comma after them goes too if they were put between commas, or came first.
+    text = re.sub(rf"(?:^((?:yes|no),) |^|, ){seasons},", r"\1", text, flags=re.I)
+    return re.sub(rf"(?:^|,? ){seasons}", "", text, flags=re.I).strip()
+
+
+def since(text, first):
+    """A sentence with the first season it covers put before it."""
+    start = f"since {season_name(first)}, "
+    if answered := re.match(r"(Yes|No)[,.:;] ", text):
+        start, text = f"{answered[1]}, {start}", text[answered.end():]
+    return start[0].upper() + start[1:] + (text[:1].lower() + text[1:] if OPENS.match(text) else text)
 
 
 def add_to_line(card, text):

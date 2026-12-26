@@ -79,20 +79,20 @@ def test_two_games_are_both_named(ask):  # noqa: F811
 def test_two_games_by_one_player_are_both_named(ask):  # noqa: F811
     body = accepted(ask, "Al's most goals in a Bundesliga game this season", IN_A_GAME.format("ger.1", LIMIT_1).replace(" where", " where player = 'Al' and"), headline="{1.player} scored {1.goals}")
     assert body["headline"] == "Al scored 3. It happened in 2 games: against Greens on 3 Sep 2026 and against Greens on 1 Sep 2026."
-    body = accepted(ask, "Who scored the most goals in a Bundesliga game this season?", IN_A_GAME.format("ger.1", BY_DATE), headline="Two players share the record with {1.goals}")
-    assert body["headline"] == ("Two players share the record with 3. Al and Bo are level. It happened in 3 games: Al against Greens on 3 Sep 2026, "
+    body = accepted(ask, "Who scored the most goals in a Bundesliga game this season?", IN_A_GAME.format("ger.1", BY_DATE), headline="Two players share the lead with {1.goals}")
+    assert body["headline"] == ("Two players share the lead with 3. Al and Bo are level. It happened in 3 games: Al against Greens on 3 Sep 2026, "
                                 "Bo against Blues on 2 Sep 2026 and Al against Greens on 1 Sep 2026.")
 
 
 @pytest.mark.parametrize("said, fine", [("Two players share", True), ("Three games share", True), ("The three are tied on", True), ("Three players share", False), ("Four games share", False)])
 def test_a_headline_may_say_how_many_are_tied_if_it_is_right(ask, said, fine):  # noqa: F811
-    (accepted if fine else headline_rejected)(ask, "Most goals in a Bundesliga game this season", IN_A_GAME.format("ger.1", TIES), headline=said + " the record")
+    (accepted if fine else headline_rejected)(ask, "Most goals in a Bundesliga game this season", IN_A_GAME.format("ger.1", TIES), headline=said + " the lead")
 
 
 def test_a_wrong_count_of_a_big_tie_is_never_shown(ask):  # noqa: F811
     sql = TOTALS.format("fra.1", TIES)
-    assert accepted(ask, "Most goals in Ligue 1", sql, headline="Three players share the record")["headline"].startswith("4 players are level on 3 goals in Ligue 1. The three")
-    assert accepted(ask, "Most goals in Ligue 1", sql, headline="Four players share the record")["headline"].startswith("Four players share the record. The three")
+    assert accepted(ask, "Most goals in Ligue 1", sql, headline="Three players share the lead")["headline"].startswith("4 players are level on 3 goals in Ligue 1. The three")
+    assert accepted(ask, "Most goals in Ligue 1", sql, headline="Four players share the lead")["headline"].startswith("Four players share the lead. The three")
 
 
 @pytest.mark.parametrize("end", [TIES, LIMIT_1, ", player limit 5"])
