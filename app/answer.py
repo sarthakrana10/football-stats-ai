@@ -47,6 +47,7 @@ class Request(BaseModel):
     _seasons: list | None = PrivateAttr(None)
     _scope: str = PrivateAttr("")
     _all_time: bool = PrivateAttr(False)  # Whether the Answer has to say that there is nothing before the first Covered season.
+    _today: date = PrivateAttr(None)
     _left_club: bool = PrivateAttr(False)  # Whether the player has left the team asked about.
 
     def only(self):
@@ -984,7 +985,7 @@ def another_way(conn, request, question):
         return bool((asked or {current}) - {current})
     if library.DEFINITIONS[request.query].every_season:
         return bool(asked)
-    if not asked and rules.MANY_SEASONS.search(question) and (request.season == "this" or request.season is None and "games" not in blanks and not request.against):
+    if not asked and rules.MANY_SEASONS.search(question) and (request.season == "this" or request.season is None and library.default(request.query, "season") != "every" and "games" not in blanks and not request.against):
         return True
     return len(asked or ()) > 1
 
@@ -1034,7 +1035,7 @@ def build_answer(conn, request, question="", read=None):
             return reply if has_earlier_seasons(request, current) else not_played_reply(reply["message"], [])
     if asked_now and not_played and len(not_played) == len(subjects):
         return not_played_reply(not_played_text, button if has_earlier_seasons(request, current) else [])
-    request._scope = scope(request, current)
+    request._scope, request._today = scope(request, current), today()
     if request.query == "none":
         result = {"message": OPINION, "rephrasings": request.rephrasings[:2]}
     else:
@@ -1090,7 +1091,7 @@ def other_seasons(request, question, current):
     """The button that asks for the other choice of seasons, or None if the fan named one or there is no other."""
     if not request._seasons or library.DEFINITIONS[request.query].every_season or not has_earlier_seasons(request, current) or rules.says_when(question, current):
         return None
-    return ALL_FIVE if request._seasons == [current] else THIS_SEASON if len(request._seasons) > 1 else None
+    return ALL_FIVE if request._seasons == [current] else THIS_SEASON if len(request._seasons) > 1 and current in request._seasons else None
 
 
 def fill_seasons(conn, request, question, current, not_played):
@@ -1099,7 +1100,7 @@ def fill_seasons(conn, request, question, current, not_played):
     covered = range(current - 4, current + 1)
     asked = rules.asked_seasons(question, current)
     season = next(iter(asked)) if asked else {"this": current, "last": current - 1, "before last": current - 2}.get(request.season, request.season)
-    if request.team and library.takes_a_player(request.query):
+    if request.team and request.player:
         request._left_club = bool(absent(conn, [request._named["player"]["id"]], [request._named["team"]["id"]], current))
         # For a club he has left, this season would be nothing.
         if season is None and (request._left_club or rules.COVERAGE.get(request.stat, 0) <= covered[0]):
@@ -1155,7 +1156,7 @@ def read_as(request):
         if blank in NAMES:
             chosen = request._named[blank]
             name = player_label(chosen) if kind_of(request, blank) == "players" else chosen["name"]
-            parts.append(f"against {name}" if blank == "against" else f"for {name}" if blank == "team" and library.takes_a_player(request.query) else name)
+            parts.append(f"against {name}" if blank == "against" else f"for {name}" if blank == "team" and request.player else name)
         elif blank == "stat":
             parts.append(rules.stat_name(value))
         elif blank == "competition":

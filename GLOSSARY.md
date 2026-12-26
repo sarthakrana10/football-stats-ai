@@ -247,3 +247,7 @@ _Avoid_: Hauls, multi-goal games
 
 **Favourite opponents**:
 The teams one player has the most of a stat against, whichever team he played for. Every Covered season counts unless the question names one. Teams tied at the cut-off are all included.
+
+**Titles**:
+Who won a League, which Leagues one player or club has won, or how many League titles each club has. The winner has the most Club points, then the best goal difference. A player has won it if he has an Appearance for the winning club in that League and season, also if he left during it. Every Covered season counts unless the question names one, but only once it is finished: the Current season counts from 15 June, and before that the Answer to a question about it says that it isn't finished and offers the Competition table. "League titles" counts the five Leagues. Trophies and domestic cups are not in the data. Who was relegated, or came second, gets a Computed Answer. No club or player is said to have "never" won a League, only not since the first Covered season.
+_Avoid_: Trophies, honours

@@ -49,11 +49,11 @@ def test_parts_that_do_not_fit_together_are_named(name, change, missing):
     assert lacking(name, dataclasses.replace(library.DEFINITIONS[name], **change)) == missing
 
 
-def test_the_ai_is_sent_all_17_in_their_order():
+def test_the_ai_is_sent_all_18_in_their_order():
     assert list(library.DEFINITIONS) == [
         "player_recent_form", "player_season_stat", "team_recent_form", "team_season_record", "top_players", "competition_table",
         "head_to_head", "player_comparison", "team_ranking", "team_by_season", "biggest_results", "team_streak", "team_comparison",
-        "player_by_season", "rate_ranking", "big_games", "favourite_opponents",
+        "player_by_season", "rate_ranking", "big_games", "favourite_opponents", "titles",
     ]
     places = [PICK.index(f"\n{name}: ") for name in library.DEFINITIONS]
     assert places == sorted(places)
