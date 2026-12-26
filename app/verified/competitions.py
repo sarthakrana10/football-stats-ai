@@ -381,9 +381,10 @@ TITLES = Definition(
     every_season=False,
     needed=(),
     without=None,
-    prompt="""who won a league or the Champions League, whether one player or club has won it, or how many titles one has, such as "Who won Serie A last season?", "Who won the last Champions League final?", "Serie A winners in the last five seasons", "Has Kane won the Bundesliga?", "How many league titles do Juventus have?" or "Which club has won the most Premier League titles?". About trophies in general it is "not_in_data".
+    prompt="""who won a competition, also this season, whether one player or club has won it, or how many titles one has, such as "Who won Serie A last season?", "Who won the last Champions League final?", "Serie A winners in the last five seasons", "Has Kane won the Bundesliga?", "How many league titles do Juventus have?" or "Which club has won the most Premier League titles?". About trophies in general it is "not_in_data".
 - player and team: the one the question is about, exactly as written. Otherwise null.
-- competition and season: "last" for the last final.""",
+- competition: the code of the one it names, or "league" for "league titles".
+- season: "last" for the last final. Null for when one last won it.""",
     rules_out=titles_rules_out,
     find=find_titles,
     headline=titles_sentence,
