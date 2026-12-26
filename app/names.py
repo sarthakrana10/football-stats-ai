@@ -38,7 +38,7 @@ OWN_PLACES = {"eng.1": {"england", "english"}, "esp.1": {"spain", "spanish"}, "g
 # Ordinary and football words, without a plural "s" and none under 3 letters. One that is also a name ("Young", "White") counts as a name only next to another part of it.
 ORDINARY = PLACES | set("""
 ballon boot fame glove golden kings nicest race stoppage
-anfield bernabeu capped clasico coast derbies fantasy fpl ivory transfermarkt wembley
+anfield bernabeu cap capped clasico coast derbies euro fantasy fpl ivory london sign summer transfermarkt wembley women
 able about above accuracy accurate accurately across action active actually add added adding aerial after again against aggregate ago ahead all almost along already also
 although always among and another any anybody anyone anything appear appearance appeared april are around ask assist assisted assister assisting attack attacker attacking
 attempt attempted august average averaged averaging award away back bad bag bagged ball baller bang banged beat beaten beating because become been before began begin beginning
