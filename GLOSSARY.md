@@ -19,7 +19,7 @@ The short text in an Answer that puts the numbers in context. It may only mentio
 _Avoid_: Commentary, explanation
 
 **Card**:
-The short version of an Answer that the page draws: one plain sentence, and where it fits one big number, a side-by-side score, a row of games or bars. Built by code from the same rows as the Proof, never by the AI. It names the seasons it covers, and when the question named none, its first button asks for the other choice: all five seasons or this one. "This season" is not offered when the player has left the club asked about or has not played this season, or not in the competition asked about. When the question named no competition and more than one match counts, its line ends with "League and Champions League games only." A reply that a player hasn't played this season, or not in that competition, is not an Answer, but uses a Card for its one button. It has no button if he never played there in the Covered seasons.
+The short version of an Answer that the page draws: one plain sentence, and where it fits one big number, a side-by-side score, a row of games or bars. Built by code from the same rows as the Proof, never by the AI. It names the seasons it covers, and when the question named none, its first button asks for the other choice: all five seasons or this one. "This season" is not offered when the player has left the club asked about or has not played this season, or not in the competition asked about, or when the club asked about has no match in a Tracked competition this season. When the question named no competition and more than one match counts, its line ends with "League and Champions League games only." A reply that a player hasn't played this season, or not in that competition, is not an Answer, but uses a Card for its one button. It has no button if he never played there in the Covered seasons. The reply that a club hasn't played in the Tracked competitions this season is the same, with a button for the last season it did.
 _Avoid_: Widget, tile, headline
 
 **Tie**:
@@ -194,7 +194,7 @@ _Avoid_: H2H record, rivalry history
 ### Verified queries
 
 **Player season stat**:
-One player's Season total for one stat (goals, assists, yellow cards or a Detailed stat), or for goals and assists as two separate counts, for example "How many goals has Haaland scored this season?" It can count one past season or every Covered season, home or away games only, games against one team, or only the games he played for one team, even one he has left. Against a team, for a team he has left, or for a player without an Appearance this season, or none in the competition the question names, every Covered season counts unless the question names one.
+One player's Season total for one stat (goals, assists, yellow cards or a Detailed stat), or for goals and assists as two separate counts, for example "How many goals has Haaland scored this season?" A question that names no stat, such as "Rice stats", gets goals and assists. It can count one past season or every Covered season, home or away games only, games against one team, or only the games he played for one team, even one he has left. Against a team, for a team he has left, or for a player without an Appearance this season, or none in the competition the question names, every Covered season counts unless the question names one.
 
 **Player recent form**:
 One player's stats over his last N Appearances, for example "Salah's goals in his last 9 games". It can count only home or away games, games against one team or games in one Tracked competition: his "last 5 away games" are his last five away Appearances.
@@ -203,7 +203,7 @@ One player's stats over his last N Appearances, for example "Salah's goals in hi
 One team's Results over its last N matches in Tracked competitions, or in one of them, home and away or only one of the two.
 
 **Team season record**:
-One team's Results, goals, clean sheets or Club points over a season, split by Tracked competition, or for one of them if the question names it. It can count home or away matches only. Over every Covered season it is split by season instead.
+One team's Results, goals, clean sheets or Club points over a season, split by Tracked competition, or for one of them if the question names it. It can count home or away matches only. Over every Covered season it is split by season instead. A club without a match in a Tracked competition this season gets every Covered season when the question names none.
 
 **Competition table**:
 A Tracked competition's standings exactly as the Source publishes them, including deductions and tie-breaks.

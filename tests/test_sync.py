@@ -1,3 +1,4 @@
+import contextlib
 import copy
 import json
 import os
@@ -5,6 +6,7 @@ import pathlib
 import urllib.error
 import uuid
 from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import psycopg
 import pytest
@@ -632,3 +634,96 @@ def test_a_run_that_died_after_saving_a_match_is_made_up_for_by_the_next(conn, f
     sync.run_all(conn, TODAY)
     assert conn.execute("select count(distinct match_id) from player_matches_ai").fetchone()["count"] == 4
     assert season_goals(conn, "Erling Haaland") > 0
+
+
+FINAL = "401862897"  # PSG won it 4-3 on penalties. CHAMPIONS_MATCH had none.
+
+
+@pytest.fixture
+def spring(conn, fake_espn):
+    """The 2026 final and a match moved to that spring as the app first saved them, without a shootout score, beside matches the job leaves alone."""
+    def stored(match_id, **changes):
+        match, teams, appearances = espn.parse_match(load(FIXTURES / "champions" / f"{match_id}.json"))
+        db.save_match(conn, {**match, "home_shootout": None, "away_shootout": None, **changes}, teams, appearances)
+
+    stored(FINAL)
+    stored(CHAMPIONS_MATCH, kickoff="2026-04-28T19:00Z")
+    for match_id in (FINAL, CHAMPIONS_MATCH):
+        fake_espn.responses[f"{espn.BASE}/uefa.champions/summary?event={match_id}"] = load(FIXTURES / "champions" / f"{match_id}.json")
+    stored(FINAL, id="league", competition="eng.1")
+    stored(FINAL, id="january", kickoff="2026-01-31T20:00Z")
+    stored(FINAL, id="july", kickoff="2026-07-01T00:00Z")
+    stored(FINAL, id="not covered", season=2021, kickoff="2022-05-28T19:00Z")
+    return conn
+
+
+def everything(conn):
+    return [conn.execute(f"select * from {table} order by 1, 2").fetchall() for table in ("matches", "teams", "players", "appearances", "sync_runs")]
+
+
+def shootout_scores(conn):
+    return {r["id"]: (r["home_shootout"], r["away_shootout"])
+            for r in conn.execute("select * from matches where home_shootout is not null or away_shootout is not null")}
+
+
+def test_the_shootout_job_fetches_only_spring_champions_league_matches_and_saves_their_shootouts(spring, fake_espn, monkeypatch, capsys):
+    waits = []
+    monkeypatch.setattr(sync.time, "sleep", waits.append)
+    sync.job(spring, ["shootouts"], TODAY)
+    assert fake_espn.requested == [f"{espn.BASE}/uefa.champions/summary?event={m}" for m in (CHAMPIONS_MATCH, FINAL)]
+    assert waits == [1, 1]
+    assert shootout_scores(spring) == {FINAL: (4, 3)}
+    assert "Fetched 2 of 2 matches, 1 with a shootout score" in capsys.readouterr().out
+    assert db.last_sync_runs(spring)["shootouts"]["passed"] is True
+
+
+def test_the_shootout_job_run_twice_gives_the_same_data(spring):
+    before = everything(spring)
+    sync.job(spring, ["shootouts"], TODAY)
+    once = everything(spring)
+    sync.job(spring, ["shootouts"], TODAY)
+    assert everything(spring)[:4] == once[:4]
+    assert once[1:4] == before[1:4]
+
+
+def test_one_failed_match_does_not_stop_the_shootout_job(spring, fake_espn, monkeypatch, capsys):
+    def failing(url):
+        if CHAMPIONS_MATCH in url:
+            raise OSError("ESPN down")
+        return fake_espn(url)
+
+    monkeypatch.setattr(espn, "get", failing)
+    with pytest.raises(RuntimeError, match=CHAMPIONS_MATCH):
+        sync.job(spring, ["shootouts"], TODAY)
+    assert shootout_scores(spring) == {FINAL: (4, 3)}
+    assert "Fetched 1 of 2 matches, 1 with a shootout score" in capsys.readouterr().out
+
+
+def test_the_shootout_job_can_print_its_matches_without_fetching_or_saving(spring, fake_espn, capsys):
+    before = everything(spring)
+    spring.execute("set local transaction_read_only = on")
+    sync.job(spring, ["shootouts", "print"], TODAY)
+    assert everything(spring) == before
+    assert fake_espn.requested == []
+    out = capsys.readouterr().out
+    assert f"2026-05-30 {FINAL} Paris Saint-Germain 1-1 Arsenal" in out
+    assert "2 matches to fetch" in out
+
+
+@pytest.mark.parametrize("args", [["shootouts", "prnt"], ["shootouts", "--print"], ["shootouts", "print", "x"], ["lod"], ["load", "x"], ["export"], ["correct", "x"]])
+def test_a_job_that_does_not_exist_fails_before_it_reaches_the_database(monkeypatch, args):
+    monkeypatch.setattr(db, "connect", lambda: pytest.fail("reached the database"))
+    monkeypatch.setattr(sync.sys, "argv", ["sync", *args])
+    with pytest.raises(SystemExit, match=f"No such job: {' '.join(args)}"):
+        sync.main()
+
+
+@pytest.mark.parametrize("args", [[], ["correct"], ["load"], ["load", "3"], ["export", "export"], ["shootouts"], ["shootouts", "print"]])
+def test_the_jobs_the_workflows_start_are_run(conn, monkeypatch, args):
+    ran = []
+    monkeypatch.setattr(db, "connect", lambda: contextlib.nullcontext(SimpleNamespace()))
+    monkeypatch.setattr(db, "create_tables", lambda _: None)
+    monkeypatch.setattr(sync, "job", lambda _, given, today: ran.append(given))
+    monkeypatch.setattr(sync.sys, "argv", ["sync", *args])
+    sync.main()
+    assert ran == [args]

@@ -1,6 +1,7 @@
 import gzip
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -15,6 +16,7 @@ CORRECTION_DAYS = 7
 DETAILED_MATCHES_PER_RUN = 3
 MAX_DAILY_SPEND_USD = 1
 COMPETITIONS = ["eng.1", "esp.1", "ger.1", "ita.1", "fra.1", "uefa.champions"]
+PRINT_SHOOTOUTS = ["shootouts", "print"]
 
 
 def save_new(conn, competition, match_ids):
@@ -122,6 +124,30 @@ def load(conn, today, max_months=None):
     db.refresh_ai_views(conn)
 
 
+def shootouts(conn, today, only_print=False):
+    """Writes nothing but shootout scores, so everything else the app has for these matches stays as it is."""
+    matches = db.spring_matches(conn, "uefa.champions", date(*covered_months(today)[-1], 1))
+    if only_print:
+        for m in matches:
+            print(f"{m['day']} {m['id']} {m['home']} {m['home_score']}-{m['away_score']} {m['away']}")
+        print(f"{len(matches)} matches to fetch")
+        return
+    failed, found = [], 0
+    for m in matches:
+        try:
+            match, _, _ = espn.parse_match(espn.summary("uefa.champions", m["id"]))
+            if match["home_shootout"] is not None and match["away_shootout"] is not None:
+                db.save_shootout(conn, match)
+                found += 1
+        except Exception:
+            traceback.print_exc()
+            failed.append(m["id"])
+        time.sleep(1)
+    print(f"Fetched {len(matches) - len(failed)} of {len(matches)} matches, {found} with a shootout score")
+    if failed:
+        raise RuntimeError(f"Failed matches: {', '.join(failed)}")
+
+
 def export(conn, directory):
     data = json.dumps(db.export_tables(conn), default=str).encode()
     (pathlib.Path(directory) / "export.json.gz").write_bytes(gzip.compress(data, mtime=0))
@@ -133,7 +159,9 @@ def export(conn, directory):
 
 
 def job(conn, args, today):
-    kind = args[0] if args[:1] in (["load"], ["correct"], ["export"]) else "sync"
+    if args == PRINT_SHOOTOUTS:
+        return shootouts(conn, today, only_print=True)
+    kind = args[0] if args else "sync"
     started = datetime.now(timezone.utc)
     try:
         if kind == "correct":
@@ -142,6 +170,8 @@ def job(conn, args, today):
             export(conn, args[1])
         elif kind == "load":
             load(conn, today, int(args[1]) if len(args) > 1 else None)
+        elif kind == "shootouts":
+            shootouts(conn, today)
         else:
             run_all(conn, today, nightly=kind == "correct")
     except Exception as e:
@@ -151,9 +181,13 @@ def job(conn, args, today):
 
 
 def main():
+    asked = " ".join(sys.argv[1:])
+    if not re.fullmatch(r"|correct|load( \d+)?|export .+|shootouts( print)?", asked):
+        sys.exit(f"No such job: {asked}")
     with db.connect() as conn:
         conn.autocommit = True
-        db.create_tables(conn)
+        if sys.argv[1:] != PRINT_SHOOTOUTS:
+            db.create_tables(conn)
         job(conn, sys.argv[1:], date.today())
 
 
