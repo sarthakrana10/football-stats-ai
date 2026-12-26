@@ -1,0 +1,115 @@
+"""Questions about what a player did for a club the question names, on the small league of test_blanks. Ann scored 3 for PSV in 2025/26 and 4 this season."""
+import pytest
+
+from tests.test_blanks import AJAX, GOALS, HERS, PSV, UTD, ask, ask_sql, computed, play, q  # noqa: F401
+from tests.test_club_not_played import FOR, GONE, HAM, LAST  # noqa: F401
+
+THIS_ONE, ALL_FIVE = "What about this season?", "What about all five seasons?"
+FOR_PSV = {**GOALS, "team": "PSV"}
+
+
+# Verified Answers
+
+def test_a_club_he_still_plays_for_counts_every_season_with_a_button_for_this_one(ask):  # noqa: F811
+    body = ask(FOR_PSV, "Ann Bee goals for PSV")
+    assert body["card"]["say"] == "Ann Bee has 7 goals for PSV in the last five seasons."
+    assert "3 in 2025/26, 4 in 2026/27" in body["card"]["line"]
+    assert body["card"]["chips"][0] == THIS_ONE and not computed(ask)
+
+
+@pytest.mark.parametrize("season, question", [(None, "Ann Bee goals for PSV this season"), ("this", "How many is Ann Bee scoring for PSV?")])
+def test_this_season_typed_or_read_by_the_ai_is_this_season(ask, season, question):  # noqa: F811
+    assert ask({**FOR_PSV, "season": season}, question)["card"]["say"] == "Ann Bee has 4 goals for PSV this season."
+
+
+def test_without_a_club_it_is_still_this_season(ask):  # noqa: F811
+    card = ask(GOALS, "Ann Bee goals")["card"]
+    assert card["say"] == "Ann Bee has 4 goals this season." and card["chips"][0] == ALL_FIVE
+
+
+@pytest.mark.parametrize("stat, words", [("minutes", "minutes"), ("xg", "xG"), ("shots", "shots")])
+def test_a_stat_that_starts_this_season_is_this_seasons_for_a_club_he_still_plays_for(ask, stat, words):  # noqa: F811
+    body = ask({**FOR_PSV, "stat": stat}, f"Ann Bee {words} for PSV")
+    assert body["card"]["say"].endswith("for PSV this season.") and "last five seasons" not in str(body) and " games" not in body["card"]["say"]
+
+
+# Computed Answers
+
+STARTED = "Ann Bee goals for PSV in games she started"
+PSV_SQL = HERS.format(" and team = 'PSV' and started{}")
+THIS = " and season = 2026"
+
+
+def test_a_computed_answer_counts_every_season_too(ask_sql):  # noqa: F811
+    body = ask_sql(STARTED, (None, PSV_SQL.format("")))
+    assert (body["headline"], ask_sql.problems()) == ("7 goals", [])
+    assert ask_sql(STARTED, (None, PSV_SQL.format(THIS)), (None, PSV_SQL.format("")))["headline"] == "7 goals"
+    assert "leaves out 2022, 2023, 2024, 2025" in ask_sql.problems()[0]
+
+
+@pytest.mark.parametrize("seasons, question", [(None, f"{STARTED} this season"), ([2026], f"{STARTED} right now")])
+def test_a_computed_answer_about_this_season_stays_so(ask_sql, seasons, question):  # noqa: F811
+    assert (ask_sql(question, (seasons, PSV_SQL.format(THIS)))["headline"], ask_sql.problems()) == ("4 goals", [])
+
+
+def test_a_computed_answer_on_a_stat_that_starts_this_season_stays_so(ask_sql, conn):  # noqa: F811
+    conn.execute("""insert into detailed_stats (match_id, player_id, stats) values ('84', 'x1', '{"minutes": 90}')""")
+    sql = "select sum(minutes) as minutes from player_matches_ai where player = 'Ann Bee' and team = 'PSV' and started and season = 2026"
+    body = ask_sql("Ann Bee minutes for PSV in games she started", (None, sql), headline="{1.minutes} minutes")
+    assert (body.get("headline"), ask_sql.problems()) == ("90 minutes", [])
+
+
+def test_two_players_at_two_clubs_are_counted_over_the_same_seasons(ask_sql):  # noqa: F811
+    sql = """select player, sum(goals) as goals from player_matches_ai where (player = 'Ann Bee' and team = 'PSV' or player = 'Cy Dee' and team = 'Ajax'){}
+             group by player_id, player order by goals desc"""
+    body = ask_sql("Who scored more, Ann Bee for PSV or Cy Dee for Ajax?", (None, sql.format(THIS)), (None, sql.format("")), headline="{1.player} has more goals")
+    assert [(r["player"], r["goals"]) for r in body["proof"]] == [("Ann Bee", 7), ("Cy Dee", 2)]
+    assert "leaves out" in ask_sql.problems()[0]
+
+
+# A club without a match this season
+
+@pytest.fixture
+def ham(ask, conn):  # noqa: F811
+    """Joe scored 2 for West Ham in 2024/25, their last match, and plays for Manchester United now."""
+    play(conn, 42, 2024, 12, HAM, FOR, (2, 0), [("y1", "Joe Kay", HAM, 2, 0), ("y3", "Sam Rye", HAM, 0, 0)])
+    play(conn, 44, 2026, 14, UTD, AJAX, (2, 0), [("y1", "Joe Kay", UTD, 2, 0)])
+
+
+BEST = "select season, sum(goals) as goals from player_matches_ai where team = 'West Ham United' group by season order by goals desc fetch first 1 rows with ties"
+
+
+@pytest.mark.usefixtures("ham")
+def test_a_clubs_best_season_says_that_it_has_not_played_in_this_one(ask_sql):  # noqa: F811
+    body = ask_sql("West Ham United best season for goals by starters", ("every", BEST), headline="West Ham United scored most in {1.season}")
+    assert body["card"]["line"].count(GONE) == 1, ask_sql.problems()
+
+
+JOE = "select sum(goals) as goals from player_matches_ai where player = 'Joe Kay' and team = 'West Ham United' and started{}"
+
+
+@pytest.mark.usefixtures("ham")
+@pytest.mark.parametrize("question, seasons, calls", [("Joe Kay goals as a starter for West Ham United this season", None, 1), ("Joe Kay goals as a starter for West Ham United this campaign", [2026], 2)])
+def test_a_players_goals_as_a_starter_for_the_club_this_season_get_its_reply(ask_sql, ask, question, seasons, calls):  # noqa: F811
+    body = ask_sql(question, (seasons, JOE.format(THIS)))
+    assert (body["message"], body["card"]["chips"], len(ask.ai.sent)) == (GONE, [LAST], calls)
+
+
+@pytest.mark.usefixtures("ham")
+@pytest.mark.parametrize("question, sql", [
+    ("Joe Kay goals as a starter for West Ham United", JOE.format("")),
+    ("Goals as a starter this season by former West Ham United player Joe Kay", "select sum(goals) as goals from player_matches_ai where player = 'Joe Kay' and season = 2026 and started and 'West Ham United' <> team"),
+    ("Joe Kay goals as a starter for Manchester United this season, after West Ham United", JOE.format(THIS).replace("team = 'West Ham United'", "team in ('Manchester United', 'West Ham United')")),
+])
+def test_other_questions_that_name_the_club_are_answered(ask_sql, question, sql):  # noqa: F811
+    assert ask_sql(question, (None, sql)).get("headline") == "2 goals", ask_sql.problems()
+
+
+@pytest.mark.parametrize("shown", ["sum(minutes) / nullif(sum(goals), 0) as rate", "sum(goals) as goals, sum(minutes) as rate", "sum(minutes) / count(*) as rate"])
+@pytest.mark.parametrize("seasons", ["every", None])
+def test_minutes_of_this_season_are_never_put_beside_goals_or_games_of_all_five(ask_sql, conn, shown, seasons):  # noqa: F811
+    conn.execute("""insert into detailed_stats (match_id, player_id, stats) values ('84', 'x1', '{"minutes": 90}')""")
+    sql = f"select {shown} from player_matches_ai where player = 'Ann Bee' and team = 'PSV' and started"
+    body = ask_sql("Ann Bee minutes and goals for PSV in games she started", (seasons, sql), (seasons, f"{sql} and season = 2026"), headline="{1.rate} it is")
+    assert "headline" in body and "2026" in ask_sql.problems()[0]
+    assert body["card"]["line"].startswith("In 2026/27.")
