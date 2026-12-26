@@ -186,7 +186,7 @@ WHOSE = r"^(?:yes\b,? )?(?:(?!\b(?:in|at|on|against|for|from|since|before|after|
 ALL_OF_IT = r"(?: (?:in|of|for|during|across|over|the|so far|_when|_season|league{}))*[.!]?$"
 PLACEHOLDER = re.compile(r"\{(\d+)\.(\w+)\}")
 # "one" that means "a", as in "by one player". After a verb, "only", "all" or "leads by" it may be a count, as in "won one match".
-ONE = re.compile(r"(?<!\bonly )(?<!\bjust )(?<!\ball )\b(?:(?:by|for|from|against|at|with) one (?:player|scorer|goalkeeper|man|club|team|side|opponent)|in one (?:match|game|season))\b(?!-| (?:ago|more|fewer|less|or)\b)", re.I)
+ONE = re.compile(rf"(?<!\bonly )(?<!\bjust )(?<!\ball )\b(?:(?:by|for|from|against|at|with) one (?:player|scorer|goalkeeper|man|club|team|side|opponent)|in one (?:(?:{'|'.join(COMPETITIONS.values())}) )?(?:match|game|season))\b(?!-| (?:ago|more|fewer|less|or)\b)", re.I)
 AN_AMOUNT = re.compile(r"\b(?:most|fewest|highest|lowest|best|biggest|longest|record)\b", re.I)
 FIVE_LEAGUES = re.compile(r"\b(?:across (?:the |all |all the )?|(in|of|from) the )five leagues\b", re.I)
 # "Above the bottom three" is where someone didn't finish.
