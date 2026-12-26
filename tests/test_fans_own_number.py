@@ -47,7 +47,7 @@ def test_the_fans_number_is_not_a_total(ask, question, headline):  # noqa: F811
     ("Who has 11 goals this season?", f"with t as ({TOTAL.format('')}) select player from t where goals = 11", "{1.player} has eleven goals", "Star has eleven goals"),
     ("Has Star scored 9 goals in the Premier League this season?", f"{STAR} and goals = 9", "Yes, {1.player} has scored 9 goals", "Yes, Star has scored 9 goals"),
     ("Has Star scored 9 this season?", f"{STAR} and goals = 9", "Yes, {1.player} has scored 9 Premier League goals this season.", "Yes, Star has scored 9 Premier League goals this season."),
-    ("Has Star scored 9 Premier League goals in a season?", IN_A_SEASON, "Yes, {1.player} scored nine goals in {1.season}", "Yes, Star scored nine goals in 2026/27"),
+    ("Has Star scored 9 Premier League goals in a season?", IN_A_SEASON, "Yes, {1.player} scored nine goals in {1.season}", "Yes, since 2022/23, Star scored nine goals in 2026/27"),
     ("Has Star scored 15 goals in the last five seasons?", ALL_TIME, "Yes, {1.player} has 15 goals in the last five seasons", "Yes, Star has 15 goals in the last five seasons"),
     ("Has Star played 12 games this season?", TOTAL.format("and player = 'Star'") + " having count(*) = 12", "Yes, {1.player} has played 12 games this season", "Yes, Star has played 12 games this season"),
     ("Has Star scored 9 in a Premier League game this season?", IN_A_GAME.format("= 9"), "Yes, {1.player} scored 9 against {1.opponent} this season", "Yes, Star scored 9 against Blues this season"),

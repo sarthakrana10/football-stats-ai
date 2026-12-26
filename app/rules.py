@@ -19,6 +19,7 @@ OTHER_NAMES = {"xg": "expected goals", "xa": "expected assists", "chances_create
 EVERYDAY = re.compile(rf"\b(?:(?:best|worst|most|least) )?({'|'.join(GLOSSARY)})s?\b", re.I)
 OWN_STAT = re.compile(r"\b(?:by|using|based on|in terms of)\b(?! (?:season|league|competition|team|club)\b)", re.I)
 ALL_TIME = re.compile(r"\b(?:career|ever(?![- ]since)|history|all[- ]time)\b", re.I)
+FIVE_SEASONS = re.compile(r"\b(?:five|5) seasons\b", re.I)
 MANY_SEASONS = re.compile(r"\b(?:seasons|(?:by|each|every|per) season|career|ever|history|all[- ]time)\b", re.I)
 # "His last 10/11 games" counts games.
 WRITTEN_SEASON = re.compile(r"(?<![\d/-])(?!\d\d/\d\d (?:games?|match(?:es)?)\b)(?:((?:19|20)\d\d)[/-](?:19|20)?|(\d\d)/)(\d\d)\b(?![/-]\d)")
@@ -247,7 +248,14 @@ def says_when(question, current):
     return bool(asked_seasons(question, current) != set() or part_of_seasons(question) or names_one_season(question) or HELD_SEASON.search(question))
 
 
-def coverage_note(sql, question, seasons, covered):
+def names_them_all(question, covered):
+    """Whether a question names the Covered seasons itself, so that an Answer needn't say where the data starts. "Since 2019/20" reaches further back."""
+    start = re.search(r"\b(?:since|from|between) (?:the )?(?:(?:start|beginning) of (?:the )?)?(?:season )?((?:19|20)\d\d|\d\d(?=/))", question, re.I)
+    return bool(asked_seasons(question, covered[-1]) or FIVE_SEASONS.search(question) or start and int(start[1]) + 2000 * (len(start[1]) == 2) >= covered[0])
+
+
+def coverage_note(sql, question, seasons, covered, said=False):
+    """What the data lacks of what was asked, or None. "said" is whether the Answer already says where the data starts."""
     asked = asked_seasons(question, covered[-1]) or set()
     years = {int(y) for y in re.findall(r"(?<![/-])\b20\d\d\b", question)} | bare_years(question) | season_text(question)[1] | asked
     outside = {y for y in years if y < covered[0]} | {y for y in asked if y > covered[-1]}
@@ -256,7 +264,7 @@ def coverage_note(sql, question, seasons, covered):
     first = max((COVERAGE[c] for c in stats), default=0)
     if stats and (MANY_SEASONS.search(question) or any(y < first for y in years)):
         return stats_note(stats, first, seasons)
-    if outside or ALL_TIME.search(question):
+    if outside or ALL_TIME.search(question) and not said:
         return f"The data covers {season_name(covered[0])} to {season_name(covered[-1])} only."
     return None
 

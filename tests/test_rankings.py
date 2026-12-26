@@ -480,9 +480,8 @@ def test_the_seasons_label_matches_what_ran(ask):
     rejected(ask, "Star's goals against Blues", STAR.format("goals", "goals", " and opponent = 'Blues' and season >= 2026"), "leaves out 2022, 2023, 2024, 2025")
 
 
-@pytest.mark.parametrize("question", ["Star's career goals", "Star's goals since 2015"])
-def test_a_question_reaching_past_the_data_says_what_is_covered(ask, question):
-    assert accepted(ask, question, STAR.format("goals", "goals", ""))["coverage_note"] == "The data covers 2022/23 to 2026/27 only."
+def test_a_question_reaching_past_the_data_says_what_is_covered(ask):
+    assert accepted(ask, "Star's goals since 2015", STAR.format("goals", "goals", ""))["coverage_note"] == "The data covers 2022/23 to 2026/27 only."
 
 
 def test_an_extra_column_never_moves_a_total_to_another_season(ask):
@@ -569,7 +568,7 @@ def test_goals_from_a_team_in_one_season_still_needs_that_season(ask):
 
 def test_an_all_time_question_is_not_narrowed_to_this_season(ask):
     rejected(ask, "Most goals in Premier League history", GOALS.format(LEAGUE), "every season")
-    headline_rejected(ask, "Most goals in Premier League history", GOALS.format("competition = 'eng.1' and season >= 2022"), headline="Most goals in history")
+    headline_rejected(ask, "Most goals in Premier League history", GOALS.format("competition = 'eng.1' and season >= 2022"), headline="Most goals ever since 1992")
 
 
 @pytest.mark.usefixtures("read_by_ai")

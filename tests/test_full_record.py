@@ -31,7 +31,7 @@ def test_a_record_is_never_called_all_time(ask, eight, question):  # noqa: F811
     body = ask(RECORD, question)
     assert "in their 8 meetings in the last five seasons" in body["headline"]
     assert not any(word in body["headline"] + body["card"]["say"] for word in ("all-time", "ever "))
-    assert body["coverage_note"] == "The data covers 2022/23 to 2026/27 only."
+    assert body["card"]["line"].startswith("I don't have seasons before that.") and "coverage_note" not in body
 
 
 @pytest.mark.parametrize("blanks, question, end, rows", [
