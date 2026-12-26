@@ -409,6 +409,28 @@ def test_awards_places_and_occasions_are_not_taken_for_names(ask, conn, question
     assert "unknown" not in json.loads(ask.ai.sent[0][1])
 
 
+@pytest.mark.parametrize("question", [
+    "who did england lose to at euro 2024", "Who won the golden boot at Euro 2024?", "How many caps does Luka Modrić have for Croatia?", "Who did Newcastle United sign last summer?",
+    "north london derby top scorer", "who won the women's euro 2025", "goals at the last two euros", "best signs of the last three summers",
+])
+def test_words_about_other_football_are_not_taken_for_names(ask, conn, question):
+    play(conn, 74, 2026, 12, ("361", "Newcastle United"), ("906", "Al Hilal"), [
+        ("b1", "Luka Modrić", "361"), ("b2", "Hugo Duro", "361"), ("b3", "Ridgeciano Haps", "361"), ("b4", "Sion Oppong", "361"), ("b5", "Yann Sommer", "361"), ("b6", "Domen Crnigoj", "361"), ("b7", "Salomón Rondón", "361"),
+    ])
+    assert "candidates" not in ask(question, computed("true"), chosen={"Luka Modrić": "b1"})
+    assert "unknown" not in json.loads(ask.ai.sent[0][1])
+
+
+@pytest.mark.parametrize("question, written, meant", [
+    ("yann summer goals", "yann", "Yann Sommer"), ("jack london goals", "jack london", "Jack London"), ("somer goals", "somer", "Yann Sommer"), ("duroo goals", "duroo", "Hugo Duro"),
+    ("Inter Miami goals", "Inter", "Internazionale"),
+])
+def test_such_a_word_beside_part_of_a_name_and_a_misspelled_name_are_still_asked_about(ask, conn, question, written, meant):
+    play(conn, 74, 2026, 12, ("110", "Internazionale"), ("906", "Al Hilal"), [("b1", "Yann Sommer", "110"), ("b2", "Hugo Duro", "110"), ("b3", "Jack London Smith", "110")])
+    [(typed, options)] = offered(ask(question))
+    assert typed == written and any(option.startswith(meant) for option in options)
+
+
 def test_an_ordinary_word_the_ai_reads_as_a_player_is_asked_about_and_never_guessed(ask, stars):
     body = ask("white goals last 5", form("White"))
     assert offered(body) == [("white", ["Ben White"])]

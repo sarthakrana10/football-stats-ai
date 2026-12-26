@@ -666,6 +666,21 @@ def record_question(conn, visitor):
     return None
 
 
+def spring_matches(conn, competition, since):
+    """The matches from February to June, when a Champions League match can go to penalties."""
+    return conn.execute(
+        """select m.id, (m.kickoff at time zone 'utc')::date as day, h.name as home, a.name as away, m.home_score, m.away_score
+           from matches m join teams h on h.id = m.home_team_id join teams a on a.id = m.away_team_id
+           where m.competition = %s and m.kickoff >= %s and extract(month from m.kickoff at time zone 'utc') between 2 and 6
+           order by m.kickoff, m.id""",
+        (competition, since),
+    ).fetchall()
+
+
+def save_shootout(conn, match):
+    conn.execute("update matches set home_shootout = %(home_shootout)s, away_shootout = %(away_shootout)s where id = %(id)s", match)
+
+
 def recent_match_ids(conn, competition, since):
     return [
         r["id"]

@@ -139,7 +139,8 @@ The message is a JSON object with "question", "seasons" (the seasons the rows co
 Never type a number in it: quote every value from the rows as {1.column}, where 1 is the row number, such as {1.goals} for the goals column of the first row. Rows count from 1. Quote only rows and columns that exist.
 If the question claims a number ("did he score 20 goals?"), do not repeat it. Say yes or no, and quote the real number, such as "No, he scored {1.goals}".
 If several rows share the best value, name every one of them, such as {1.team}, {2.team} and {3.team}.
-Name a season only as {1.season} if the rows have that column, or as it is written in "seasons"."""
+Name a season only as {1.season} if the rows have that column, or as it is written in "seasons".
+Only state the answer. Never comment on the data, and never doubt the answer or say it should be checked."""
 
 COVERS = "the last 5 seasons of the Premier League, La Liga, Bundesliga, Serie A, Ligue 1 and Champions League"
 OUTSIDE_DATA = f"I can't answer that from my data. It only covers {COVERS}."
@@ -184,6 +185,10 @@ HAS_A_NUMBER = r"(?:scor(?:ed|es|ing)|has|have|had|with|got|netted|hit|played|ma
 WHOSE = r"^(?:yes\b,? )?(?:(?!\b(?:in|at|on|against|for|from|since|before|after|when|while|by|to|as|but|during|over)\b)[^\d.:;!?])*"
 ALL_OF_IT = r"(?: (?:in|of|for|during|across|over|the|so far|_when|_season|league{}))*[.!]?$"
 PLACEHOLDER = re.compile(r"\{(\d+)\.(\w+)\}")
+# "one" that means "a", as in "by one player". After a verb, "only" or "leads by" it may be a count, as in "won one match".
+ONE = re.compile(r"(?<!\bonly )(?<!\bjust )\b(?:(?:by|for|from|against|at|with) one (?:player|scorer|goalkeeper|man|club|team|side|opponent)|in one (?:match|game|season))\b(?!-| (?:ago|more|fewer|less|or)\b)", re.I)
+AN_AMOUNT = re.compile(r"\b(?:most|fewest|highest|lowest|best|biggest|longest|record)\b", re.I)
+FIVE_LEAGUES = re.compile(r"\b(?:(?:in|of|from) the|across (?:the |all |all the )?)five leagues\b", re.I)
 REPEATABLE = re.compile(rf"\b{GROUP} \d+\b(?! (?:times|seasons|years|points)\b)|" r"\b(?:top|last|first|at least|more than|minimum) \w+\b|\b\w+ or more\b|\bsince (?:\d+ )?[a-z]+ 20\d\d\b(?!/)|\b(?:20)?\d\d/\d\d\b|\b20\d\d\b|\b\d-\d\b", re.I)
 
 
@@ -511,6 +516,20 @@ def without_tied(text, tie):
     return re.sub(rf"(?<![\w.{{-])({NUMBER})[- ](?:(?:different|separate) )?([a-z][a-z-]*)", counted, text, flags=re.I)
 
 
+def without_other_uses(text, rows):
+    """The text without the number words that aren't results: one player, the five leagues, and the top or bottom as many as there are rows."""
+    def an(m):
+        before = text[:m.start()]
+        amount = AN_AMOUNT.search(before) or any(isinstance(rows[0].get(column), (int, float, Decimal)) for _, column in PLACEHOLDER.findall(before))
+        return re.sub(r"\bone\b", "a", m[0], flags=re.I) if amount else m[0]
+
+    def group(m):
+        return "" if numbers_in(m[1]) == {str(len(rows))} else m[0]
+    # "in the bottom three" may be where one team finished, and "bottom three times" how often.
+    ranked = rf"(?:^|(?<!\bin )(?<!\binto )(?<!\boutside )\bthe |'s )(?:top|bottom)[- ]({NUMBER})\b(?!-| (?:times|seasons|years|points)\b)"
+    return re.sub(ranked, group, FIVE_LEAGUES.sub("", ONE.sub(an, text)), flags=re.I)
+
+
 def numbers_asked_for(headline, question, sql, rows, usable, named, only):
     """Patterns for the fan's own number where the query proves it: one game's or one season's number if the sentence says so right there,
     and a total if it is of the seasons and competitions the answer names. "named" is the seasons in the sentence, "only" the competitions in the question."""
@@ -586,7 +605,7 @@ def headline_fault(headline, rows, question, seasons, usable, current, tie, sql,
         not headline.strip()
         or bool(named - usable or seasons and named - seasons)
         or re.search(r"\b(?:history|career|all[- ]time)\b", headline, re.I)
-        or typed_numbers(without_tied(headline, tie) if tie else headline, question, usable, seasons, numbers_asked_for(headline, question, sql, rows, usable, named, only))
+        or typed_numbers(without_other_uses(without_tied(headline, tie) if tie else headline, rows), question, usable, seasons, numbers_asked_for(headline, question, sql, rows, usable, named, only))
         or any(not 0 < int(m[1]) <= len(rows) or m[2] not in rows[0] for m in PLACEHOLDER.finditer(headline))
         or re.search(r"[{}]", filled(headline, rows))
         or len(rows) > 1 and re.search(r"\bthe only\b", headline, re.I)
