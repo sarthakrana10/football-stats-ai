@@ -321,12 +321,13 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected, refu
     # "Arsenal's points this season without Saka" can still be answered.
     nobody = lambda missing: missing and len(missing) == len(subjects) and not rules.LEAVES_OUT.search(question)
     not_played, not_played_text, _ = anywhere
-    if nobody(not_played) and rules.asked_seasons(question, current) == {current}:
+    clubs, called = list(read.named["teams"].values()), lambda rows: {v for row in rows for v in (row["id"], row["name"])}
+    club_reply = players and club_not_played(conn, players, clubs, current, {"competitions": only and list(only), "at_home": None, "against": None})
+    # If his club hasn't played either, the query shows which of the two the question is about.
+    if nobody(not_played) and (refused or not club_reply) and rules.asked_seasons(question, current) == {current}:
         return not_played_reply(not_played_text, button)
     if refused:
         return {"message": OUTSIDE_DATA}
-    clubs, called = list(read.named["teams"].values()), lambda rows: {v for row in rows for v in (row["id"], row["name"])}
-    club_reply = players and club_not_played(conn, players, clubs, current, {"competitions": only and list(only), "at_home": None, "against": None})
     sent = {"question": question, **context}
     covered = range(current - 4, current + 1)
     word = rules.everyday_word(question)

@@ -100,6 +100,13 @@ def test_a_players_goals_as_a_starter_for_the_club_this_season_get_its_reply(ask
 
 
 @pytest.mark.usefixtures("ham")
+@pytest.mark.parametrize("team, says", [("team", GONE), ("opponent", "Sam Rye hasn't played this season.")])
+def test_so_does_a_player_who_has_not_played_either(ask_sql, team, says):  # noqa: F811
+    sql = JOE.format(THIS).replace("Joe Kay", "Sam Rye").replace("team =", f"{team} =")
+    assert ask_sql(f"Sam Rye goals as a starter {'for' if team == 'team' else 'against'} West Ham United this season", (None, sql))["message"] == says, ask_sql.problems()
+
+
+@pytest.mark.usefixtures("ham")
 @pytest.mark.parametrize("question, sql", [
     ("Joe Kay goals as a starter for West Ham United", JOE.format("")),
     ("Goals as a starter this season by former West Ham United player Joe Kay", "select sum(goals) as goals from player_matches_ai where player = 'Joe Kay' and season = 2026 and started and 'West Ham United' <> team"),
