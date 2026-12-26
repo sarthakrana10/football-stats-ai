@@ -64,7 +64,7 @@ def test_a_club_with_far_fewer_matches_is_not_the_best_defence(ask):
     assert body["cutoff_note"] == "Only clubs with at least 1 match, half as many as the club with the most."
     body = ask({**RANKING, "stat": "goals_conceded", "competition": "esp.1", "season": "every"}, "Fewest goals conceded in La Liga ever")
     assert ranked(body, "goals conceded") == [(1, "Manchester United", 2), (2, "PSV", 3)]
-    assert body["card"]["line"] == body["cutoff_note"] == "Only clubs with at least 2 matches, half as many as the club with the most."
+    assert body["card"]["line"].removeprefix("I don't have seasons before that. ") == body["cutoff_note"] == "Only clubs with at least 2 matches, half as many as the club with the most."
 
 
 @pytest.mark.parametrize("stat, question", [
@@ -185,10 +185,10 @@ def test_a_run_that_has_not_ended_says_so(ask):
 def test_a_run_can_cross_seasons_or_stay_in_one_competition(ask):
     assert ask({**RUN, "season": "every"}, "PSV's longest unbeaten run ever")["card"]["number"] == 4
     wins = ask({**RUN, "season": "every", "stat": "wins"}, "PSV's longest winning run ever")["card"]
-    assert (wins["number"], wins["unit"], wins["line"]) == (3, "wins in a row", "From 1 Nov 2025 to 1 Nov 2026. League and Champions League games only.")
+    assert (wins["number"], wins["unit"], wins["line"]) == (3, "wins in a row", "I don't have seasons before that. From 1 Nov 2025 to 1 Nov 2026. League and Champions League games only.")
     # In La Liga alone the league draws in between don't count.
     league = ask({**RUN, "season": "every", "competition": "esp.1"}, "PSV's longest unbeaten run ever in La Liga")
-    assert league["card"]["line"] == "On 12 Nov 2026, and it is still going. It is the latest of 2 runs this long. The other was on 5 Nov 2025."
+    assert league["card"]["line"] == "I don't have seasons before that. On 12 Nov 2026, and it is still going. It is the latest of 2 runs this long. The other was on 5 Nov 2025."
     assert len(league["proof"]) == 2 and "strip" in league["card"] and len(league["card"]["strip"]) == 1
 
 

@@ -57,8 +57,8 @@ def test_the_button_gives_the_run_of_this_season(press):  # noqa: F811
 ])
 def test_a_record_the_ai_says_no_season_for_is_accepted_at_once(ask_sql, ask, question, sql, best):  # noqa: F811
     body = ask_sql(question, (None, sql))
-    assert body.get("headline") == f"{best} goals", ask_sql.problems()
-    assert body["card"]["line"] == "In the last five seasons. League and Champions League games only." and "Seasons: 2022/23 to 2026/27" in body["assumptions"]
+    assert body.get("headline") == f"Since 2022/23, {best} goals", ask_sql.problems()
+    assert body["card"]["line"] == "League and Champions League games only." and "Seasons: 2022/23 to 2026/27" in body["assumptions"]
     assert [system for system, _ in ask.ai.sent] == [answer.PICK, answer.COMPUTE]
 
 
@@ -118,14 +118,14 @@ def test_the_same_score_in_several_seasons_is_told_apart_by_its_date(ask, level)
 def test_a_computed_record_reached_in_several_seasons_names_the_three_latest(ask_sql, level):  # noqa: F811
     level(2022, 2023, 2024, 2025)
     body = ask_sql("Ann Bee most goals in a game", (None, GAME.format("").replace("with ties", "only")), headline="Ann Bee scored {1.goals} against {1.opponent}")
-    assert body["headline"] == ("Ann Bee scored 6 against Ajax. 4 games are level. The three most recent are against Ajax on 21 Nov 2025, against Ajax on 21 Nov 2024 "
+    assert body["headline"] == ("Since 2022/23, Ann Bee scored 6 against Ajax. 4 games are level. The three most recent are against Ajax on 21 Nov 2025, against Ajax on 21 Nov 2024 "
                                 "and against Ajax on 21 Nov 2023."), ask_sql.problems()
-    assert body["card"]["line"] == "In the last five seasons. League and Champions League games only." and len(body["proof"]) == 4
+    assert body["card"]["line"] == "League and Champions League games only." and len(body["proof"]) == 4
 
 
 def test_a_best_season_reached_more_than_once_names_each(ask_sql, level):  # noqa: F811
     level(2022, 2023)
     sql = "select season, sum(goals) as goals from player_matches_ai where player = 'Ann Bee' group by season order by goals desc limit 1"
     body = ask_sql("Ann Bee best season for goals", (None, sql), headline="Ann Bee scored {1.goals} in {1.season} and {2.season}")
-    assert body["headline"] in ("Ann Bee scored 6 in 2022/23 and 2023/24", "Ann Bee scored 6 in 2023/24 and 2022/23"), ask_sql.problems()
-    assert len(body["proof"]) == 2 and body["card"]["line"].startswith("In the last five seasons.")
+    assert body["headline"] in ("Since 2022/23, Ann Bee scored 6 in 2022/23 and 2023/24", "Since 2022/23, Ann Bee scored 6 in 2023/24 and 2022/23"), ask_sql.problems()
+    assert len(body["proof"]) == 2 and "last five seasons" not in body["card"]["line"]

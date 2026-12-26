@@ -272,7 +272,7 @@ def test_a_clubs_scorers_count_only_goals_for_that_club(ask):
     ajax = ask({**TOP, "team": "Ajax", "competition": None, "season": "every"}, "Ajax top scorers ever")
     assert [(r["player"], r["total"]) for r in ajax["proof"]] == [("Ann Bee", 4), ("Cy Dee", 2)]
     assert ajax["headline"] == "Ajax, most goals in the last five seasons: top 2"
-    assert ajax["card"]["say"] == "Ann Bee leads Ajax with 4 goals in the last five seasons."
+    assert ajax["card"]["say"] == "Since 2022/23, Ann Bee leads Ajax with 4 goals."
     psv = ask({**TOP, "team": "PSV", "competition": "esp.1"}, "PSV top scorer in La Liga")
     assert (psv["headline"], psv["proof"][0]["total"]) == ("PSV, most goals this season in La Liga: top 1", 2)
     assert psv["read_as"] == "Top players: goals, PSV, La Liga, top 5, 2026/27"
@@ -471,11 +471,11 @@ BOTH_CLUBS = "select team, sum(goals) as goals from player_matches_ai where play
 @pytest.fixture
 def ask_sql(ask, conn):
     """Asks a question that gets a Computed Answer, with each reply as (what the AI says of the seasons, its query)."""
-    def post(question, *tries, headline="{1.goals} goals"):
+    def post(question, *tries, headline="{1.goals} goals", repair=""):
         for view in ("player_matches_ai", "player_seasons_ai"):
             conn.execute(f"refresh materialized view {view}")
         app.dependency_overrides[get_run_sql] = lambda: lambda sql, timeout_ms: conn.execute(sql).fetchall()
-        return ask({**q("none"), "computed": [{"seasons": seasons, "sql": sql, "headline": headline} for seasons, sql in tries]}, question)
+        return ask({**q("none"), "computed": [{"seasons": seasons, "sql": sql, "headline": headline} for seasons, sql in tries], "repair": repair}, question)
 
     post.problems = lambda: [json.loads(sent).get("problem") for system, sent in ask.ai.sent if system == answer.COMPUTE][1:]
     return post
@@ -504,19 +504,19 @@ def test_a_season_the_question_names_wins_over_the_ai(ask, season):
 @pytest.mark.parametrize("question", WHOLE_TOTALS)
 def test_a_computed_total_for_a_club_he_has_left_covers_every_season(ask_sql, question, seasons):
     body = ask_sql(question, (seasons, HERS.format(" and team = 'Ajax'")))
-    assert (body["headline"], ask_sql.problems()) == ("4 goals", [])
+    assert (body["headline"], ask_sql.problems()) == ("Since 2022/23, 4 goals", [])
     assert "Seasons: 2022/23 to 2026/27" in body["assumptions"]
 
 
 @pytest.mark.usefixtures("read_by_ai")
 def test_a_computed_whole_total_is_never_this_seasons(ask_sql):
     question, this, whole = "How many goals did Ann Bee score altogether for PSV?", HERS.format(" and team = 'PSV' and season = 2026"), HERS.format(" and team = 'PSV'")
-    assert ask_sql(question, ("every", whole))["headline"] == "7 goals" and not ask_sql.problems()
-    assert ask_sql(question, ("every", this), ("every", whole))["headline"] == "7 goals"
+    assert ask_sql(question, ("every", whole))["headline"] == "Since 2022/23, 7 goals" and not ask_sql.problems()
+    assert ask_sql(question, ("every", this), ("every", whole))["headline"] == "Since 2022/23, 7 goals"
     assert "leaves out 2022, 2023, 2024, 2025" in ask_sql.problems()[0]
     assert ask_sql(question, ("every", this))["message"] == answer.COULDNT_VERIFY
     # The club he plays for is named, so every season counts also if the AI says "not said".
-    assert ask_sql(question, (None, whole))["headline"] == "7 goals" and not ask_sql.problems()
+    assert ask_sql(question, (None, whole))["headline"] == "Since 2022/23, 7 goals" and not ask_sql.problems()
     # Without a club its query and "not said" don't agree, so it is asked which it is.
     assert ask_sql("Ann Bee goals", (None, whole), (None, this))["headline"] == "4 goals"
     assert 'set "seasons" to "every"' in ask_sql.problems()[0]
@@ -698,7 +698,7 @@ def test_a_date_or_a_number_is_not_a_season(ask, ask_sql):
 @pytest.mark.parametrize("question", ["Ann Bee goals since 2019/20", "Ann Bee goals since the 2019/20 season", "Ann Bee goals since 2019", "Ann Bee goals since joining in 1998"])
 def test_since_a_season_before_the_data_covers_every_season_there_is(ask_sql, question):
     body = ask_sql(question, (None, HERS.format(" and season = 2026")), ([2019], HERS.format("")))
-    assert (body["headline"], body["coverage_note"]) == ("11 goals", "The data covers 2022/23 to 2026/27 only.")
+    assert (body["headline"], body["coverage_note"]) == ("Since 2022/23, 11 goals", "The data covers 2022/23 to 2026/27 only.")
     assert "leaves out 2022, 2023, 2024, 2025" in ask_sql.problems()[0]
 
 
@@ -714,14 +714,14 @@ def test_only_the_seasons_the_app_has_are_answered_with_a_note(ask_sql, question
 @pytest.mark.parametrize("question", ["Ann Bee goals from 2019/20 to 2025/26", "Ann Bee goals from 2019/20 onwards", "Ann Bee goals between 2019/20 and now", "Ann Bee goals until 2030/31", "Ann Bee goals after 2019/20",
                                       "Ann Bee goals 2021/22 season to date"])
 def test_a_range_that_reaches_the_data_is_still_answered(ask_sql, question):
-    assert ask_sql(question, (None, HERS.format("")))["headline"] == "11 goals"
+    assert ask_sql(question, (None, HERS.format("")))["headline"].endswith("11 goals")
 
 
 @pytest.mark.parametrize("question", ["Ann Bee goals from the 2019/20 season onwards", "Ann Bee goals from the 2019/20 season", "Ann Bee goals starting in 2019/20"])
 @pytest.mark.parametrize("seasons", [list(range(2019, 2027)), list(range(2022, 2027)), "every"])
 def test_a_range_is_answered_when_the_ai_lists_a_season_the_app_has(ask_sql, question, seasons):
     body = ask_sql(question, (seasons, HERS.format("")))
-    assert (body["headline"], body["coverage_note"]) == ("11 goals", "The data covers 2022/23 to 2026/27 only.")
+    assert (body["headline"], body["coverage_note"]) == ("Since 2022/23, 11 goals", "The data covers 2022/23 to 2026/27 only.")
 
 
 def test_a_number_of_games_is_not_a_season(ask):

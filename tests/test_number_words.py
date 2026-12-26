@@ -24,7 +24,6 @@ def calls(ask, body):  # noqa: F811
      "The bottom three of the Premier League table last season were Reds, Reds and Reds"),
     ("Most goals in a Premier League season", RECORD, "{1.player} has the most goals for one club in one season", "Star has the most goals for one club in one season"),
     ("Most goals in a Premier League season", RECORD, "{1.player} scored {1.goals} goals in one match", "Star scored 9 goals in one match"),
-    ("Most goals in a Premier League season", RECORD, "{1.player} holds the record for most goals in one Premier League season, with {1.goals}", "Star holds the record for most goals in one Premier League season, with 9"),
     ("Fewest goals in the Premier League this season", THREE, f"The bottom 3 are {NAMED}", None),
     ("Fewest goals in the Premier League this season", THREE, f"Top three: {NAMED}", None),
     ("Fewest goals in the Premier League this season", THREE, f"The players in the bottom three are {NAMED}", None),

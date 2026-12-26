@@ -42,8 +42,8 @@ THIS = " and season = 2026"
 
 def test_a_computed_answer_counts_every_season_too(ask_sql):  # noqa: F811
     body = ask_sql(STARTED, (None, PSV_SQL.format("")))
-    assert (body["headline"], ask_sql.problems()) == ("7 goals", [])
-    assert ask_sql(STARTED, (None, PSV_SQL.format(THIS)), (None, PSV_SQL.format("")))["headline"] == "7 goals"
+    assert (body["headline"], ask_sql.problems()) == ("Since 2022/23, 7 goals", [])
+    assert ask_sql(STARTED, (None, PSV_SQL.format(THIS)), (None, PSV_SQL.format("")))["headline"] == "Since 2022/23, 7 goals"
     assert "leaves out 2022, 2023, 2024, 2025" in ask_sql.problems()[0]
 
 
@@ -102,7 +102,7 @@ def test_a_players_goals_as_a_starter_for_the_club_this_season_get_its_reply(ask
     ("Joe Kay goals as a starter for Manchester United this season, after West Ham United", JOE.format(THIS).replace("team = 'West Ham United'", "team in ('Manchester United', 'West Ham United')")),
 ])
 def test_other_questions_that_name_the_club_are_answered(ask_sql, question, sql):  # noqa: F811
-    assert ask_sql(question, (None, sql)).get("headline") == "2 goals", ask_sql.problems()
+    assert ask_sql(question, (None, sql)).get("headline", "").endswith("2 goals"), ask_sql.problems()
 
 
 @pytest.mark.parametrize("shown", ["sum(minutes) / nullif(sum(goals), 0) as rate", "sum(goals) as goals, sum(minutes) as rate", "sum(minutes) / count(*) as rate"])

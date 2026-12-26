@@ -122,7 +122,7 @@ def test_a_hat_trick_is_three_or_more_goals(ask):  # noqa: F811
     body = ask({**BIG, "at_least": 3, "season": "every"}, "How many hat-tricks has Ann Bee scored ever?")
     assert body["headline"] == "Ann Bee (PSV): 1 hat-trick in 7 games in the last five seasons"
     assert [(r["season"], r["goals"], r["opponent"]) for r in body["proof"]] == [("2024/25", 4, "Manchester United (H)")]
-    assert (body["card"]["number"], body["card"]["unit"], body["card"]["say"]) == (1, "hat-trick", "Ann Bee has 1 hat-trick in 7 games in the last five seasons.")
+    assert (body["card"]["number"], body["card"]["unit"], body["card"]["say"]) == (1, "hat-trick", "Since 2022/23, Ann Bee has 1 hat-trick in 7 games.")
     assert body["proof"][0]["url"].endswith("/gameId/81")
 
 
