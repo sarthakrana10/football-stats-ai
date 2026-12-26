@@ -476,6 +476,38 @@ def team_ranking(conn, stat, n, uneven, only):
     ).fetchall()
 
 
+def league_winners(conn, seasons, competitions):
+    """The club with the most Club points in each League and season, with the oldest season first. Goal difference decides between clubs level on points, and then goals scored."""
+    return conn.execute(
+        f"""select distinct on (season, array_position(%(competitions)s, competition)) c.*, t.name as team from (
+               select m.competition, m.season, s.team_id, ({POINTS})::int as points, sum(gf - ga)::int as difference, sum(gf) as goals
+               from matches m
+               cross join lateral (values (m.home_team_id, m.home_score, m.away_score), (m.away_team_id, m.away_score, m.home_score)) s (team_id, gf, ga)
+               where m.season = any(%(seasons)s) and m.competition = any(%(competitions)s)
+               group by m.competition, m.season, s.team_id
+           ) c
+           join teams t on t.id = c.team_id
+           order by season, array_position(%(competitions)s, competition), points desc, difference desc, goals desc""",
+        {"seasons": seasons, "competitions": competitions},
+    ).fetchall()
+
+
+def finals(conn, seasons):
+    """The last Champions League match of each season, with the oldest season first. The winner is null if it was level and has no shootout score."""
+    return conn.execute(
+        """select distinct on (m.season) m.id as match_id, m.competition, m.season, m.kickoff, m.home_team_id, m.away_team_id, home.name as home, away.name as away,
+                  m.home_score, m.away_score, m.home_shootout, m.away_shootout, t.id as team_id, t.name as team
+           from matches m
+           join teams home on home.id = m.home_team_id
+           join teams away on away.id = m.away_team_id
+           left join teams t on t.id = case when (m.home_score, m.home_shootout) > (m.away_score, m.away_shootout) then home.id
+                                            when (m.home_score, m.home_shootout) < (m.away_score, m.away_shootout) then away.id end
+           where m.season = any(%(seasons)s) and m.competition = 'uefa.champions'
+           order by m.season, m.kickoff desc""",
+        {"seasons": seasons},
+    ).fetchall()
+
+
 def biggest_results(conn, stat, team_id, n, only):
     """Matches by goal difference, for wins or losses, or by goals scored. Home and away are the named team's, or else the winner's or loser's."""
     beaten = {"wins": ">", "losses": "<"}.get(stat)
@@ -568,6 +600,16 @@ def played_in(conn, players, since):
         """select distinct a.player_id, m.season, m.competition from appearances a join matches m on m.id = a.match_id
            where a.player_id = any(%(players)s) and a.player_id || '' = any(%(players)s) and m.season >= %(since)s""",
         {"players": players, "since": since},
+    )}
+
+
+def games_by_club(conn, player_id, since):
+    """How many Appearances a player had for each team in each competition and season from this one on, by (competition, season, team)."""
+    return {(r["competition"], r["season"], r["team_id"]): r["games"] for r in conn.execute(
+        """select m.competition, m.season, a.team_id, count(*)::int as games from appearances a join matches m on m.id = a.match_id
+           where a.player_id = %(player)s and a.player_id || '' = %(player)s and m.season >= %(since)s
+           group by m.competition, m.season, a.team_id""",
+        {"player": player_id, "since": since},
     )}
 
 

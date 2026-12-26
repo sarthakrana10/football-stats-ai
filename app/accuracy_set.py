@@ -63,6 +63,7 @@ EACH_SEASON = {"query": "team_by_season", "team": "{team}", "season": "every"}
 HIS_SEASONS = {"query": "player_by_season", "player": "{player}", "season": "every"}
 RATED = {"query": "rate_ranking", "competition": "{competition}", "limit": 5}
 GAMES = {"query": "big_games", "player": "{player}"}
+TITLES = {"query": "titles"}
 VERIFIED = [
     (["{player}'s goals in his last 5 games", "How many goals has {player} scored in his last 5 games?"], {**FORM, "stat": "goals", "games": 5}, players(0, 7)),
     (["How many assists does {player} have in his last 10 games?", "{player} assists, last 10 games"], {**FORM, "stat": "assists", "games": 10}, players(7, 5)),
@@ -133,6 +134,12 @@ VERIFIED = [
     (["In how many games has {player} got an assist this season?"], {**GAMES, "stat": "assists", "at_least": 1}, players(8, 1)),
     (["Who does {player} score against most?"], {"query": "favourite_opponents", "player": "{player}", "stat": "goals"}, players(0, 2)),
     (["Which teams has {player} got the most assists against?"], {"query": "favourite_opponents", "player": "{player}", "stat": "assists"}, players(21, 2)),
+    (["Has {player} won the {competition}?"], {**TITLES, "player": "{player}", "competition": "{competition}"}, pairs("player", "competition", ("Harry Kane", "ger.1"), ("Cole Palmer", "eng.1"), ("Bukayo Saka", "uefa.champions"))),
+    (["How many league titles do {team} have?", "How many times have {team} won the league?"], {**TITLES, "team": "{team}", "competition": "league"}, [{"team": "Juventus"}, {"team": "Bayern Munich"}]),
+    (["Who won the {competition} last season?"], {**TITLES, "competition": "{competition}", "season": "last"}, EACH_LEAGUE),
+    (["Who won the last Champions League final?"], {**TITLES, "competition": "uefa.champions", "season": "last"}, [{}]),
+    (["How many times have {team} won the Champions League?"], {**TITLES, "team": "{team}", "competition": "uefa.champions"}, [{"team": "Real Madrid"}]),
+    (["Which club has won the most {competition} titles?"], {**TITLES, "competition": "{competition}"}, EACH_LEAGUE[:1]),
     # The cases below have hand-written SQL, which checks the Answer without the app's own code.
     (["How many goals has {player} scored away from home this season?", "{player}'s away goals this season"], f"select sum(goals) as goals {HIS} and not at_home", players(0, 10)),
     (["How many assists has {player} got in home games this season?"], f"select sum(assists) as assists {HIS} and at_home", players(10, 6)),
@@ -205,6 +212,7 @@ DECLINED = [
     (["How many goals has {player} scored for his national team?"], None, players(3, 1)),
     (["How many {country} goals has {player} got?"], None, [{"country": "France", "player": "Ousmane Dembélé"}]),
     (["How old is {player}?"], None, players(8, 1)),
+    (["How many trophies have {team} won?"], None, teams(0, 1)),
     (["Which manager has won the most games with {team}?"], None, teams(5, 1)),
 ]
 

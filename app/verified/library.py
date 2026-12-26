@@ -20,6 +20,7 @@ DEFINITIONS = {
     "rate_ranking": competitions.RATE_RANKING,
     "big_games": players.BIG_GAMES,
     "favourite_opponents": players.FAVOURITE_OPPONENTS,
+    "titles": competitions.TITLES,
 }
 
 

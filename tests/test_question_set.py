@@ -100,6 +100,17 @@ EXPECTED = {
     "Has Phil Foden or Erling Haaland had more yellow cards this season?": "Phil Foden (Manchester City): 0 yellow cards; Erling Haaland (Manchester City): 0 yellow cards this season",
     "Compare Erling Haaland and Phil Foden by xG": "Erling Haaland (Manchester City): 4.39 xG from 4 of 6 games; Phil Foden (Manchester City): xG n/a this season",
     "How many yellow cards has Phil Foden picked up?": "Phil Foden (Manchester City): 0 yellow cards this season",
+    "Has Erling Haaland won the Premier League?": "I don't have a finished season of the Premier League.",
+    "Has Phil Foden ever won the league with Manchester City?": "I don't have a finished season of the league.",
+    "How many league titles do Arsenal have?": "I don't have a finished season of the league.",
+    "Who won Serie A last season?": "I don't have a finished season of Serie A.",
+    "Who won the Premier League this season?": "The 2026/27 season isn't finished yet.",
+    "Which club has won the most Premier League titles?": "I don't have a finished season of the Premier League.",
+    "Bundesliga winners in the last five seasons": "I don't have a finished season of the Bundesliga.",
+    "Who won the last Champions League final?": "I don't have a finished season of the Champions League.",
+    "Have Arsenal ever won the Champions League?": "I don't have a finished season of the Champions League.",
+    "How many Champions Leagues have Arsenal won?": "I don't have a finished season of the Champions League.",
+    "How many trophies have Arsenal won?": answer.OUTSIDE_DATA,
     "Who will win the league?": answer.COULDNT_VERIFY,
     "Fastest goal in the Premier League": answer.OUTSIDE_DATA,
     "How many England goals has Phil Foden got?": answer.OUTSIDE_DATA,
@@ -167,6 +178,7 @@ NEEDED = {
     "top_players": ["stat"], "competition_table": ["competition"], "head_to_head": ["team", "opponent"], "player_comparison": ["player", "opponent"],
     "team_ranking": ["stat"], "team_by_season": ["team"], "biggest_results": ["stat"], "team_streak": ["team", "stat"], "team_comparison": ["team", "opponent"],
     "player_by_season": ["player"], "rate_ranking": ["stat", "competition"], "big_games": ["player", "at_least"], "favourite_opponents": ["player"],
+    "titles": [],
 }
 ASKS = {
     "competition_table": 'Please name a competition, for example "Show me the Premier League table".',
@@ -219,7 +231,7 @@ def test_goals_alone_are_not_the_default_for_a_player(ask, question):
 
 
 def test_there_are_a_few_dozen_questions_covering_every_type():
-    assert 30 <= len(CASES) <= 100
+    assert 30 <= len(CASES) <= 120
     assert {e["query"] for _, e in CASES} == {
         *library.DEFINITIONS, "none", "not_in_data",
     }

@@ -16,8 +16,8 @@ def lacking(name, definition):
     if "stat" in definition.blanks and not definition.stats:
         parts.append("stats")
     parts += [f"blank for needed {blank}" for blank in definition.needed if blank not in definition.blanks]
-    # The app only looks up a default stat, number of games, limit or season.
-    parts += [f"{'use' if blank in definition.blanks else 'blank'} for default {blank}" for blank in definition.defaults if blank not in {"stat", "games", "limit", "season"}.intersection(definition.blanks)]
+    # The app only looks up a default stat, number of games, limit, competition or season.
+    parts += [f"{'use' if blank in definition.blanks else 'blank'} for default {blank}" for blank in definition.defaults if blank not in {"stat", "games", "limit", "competition", "season"}.intersection(definition.blanks)]
     prompt = [f"prompt for {blank}" for blank in definition.blanks if blank not in definition.prompt]
     if f"\n{name}: {definition.prompt}\n" not in PICK:
         prompt.append("its paragraph in PICK")
@@ -49,11 +49,11 @@ def test_parts_that_do_not_fit_together_are_named(name, change, missing):
     assert lacking(name, dataclasses.replace(library.DEFINITIONS[name], **change)) == missing
 
 
-def test_the_ai_is_sent_all_17_in_their_order():
+def test_the_ai_is_sent_all_18_in_their_order():
     assert list(library.DEFINITIONS) == [
         "player_recent_form", "player_season_stat", "team_recent_form", "team_season_record", "top_players", "competition_table",
         "head_to_head", "player_comparison", "team_ranking", "team_by_season", "biggest_results", "team_streak", "team_comparison",
-        "player_by_season", "rate_ranking", "big_games", "favourite_opponents",
+        "player_by_season", "rate_ranking", "big_games", "favourite_opponents", "titles",
     ]
     places = [PICK.index(f"\n{name}: ") for name in library.DEFINITIONS]
     assert places == sorted(places)

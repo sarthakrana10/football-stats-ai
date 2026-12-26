@@ -82,11 +82,11 @@ def test_champions_league_appearance_counts_in_recent_form(ask):
 
 def test_current_season_is_open_until_the_summer(ask):
     assert ask("Haaland last 5")["season"] == "2026/27"
-    assert ask("Haaland last 5", date(2027, 6, 30))["season"] == "2026/27"
+    assert ask("Haaland last 5", date(2027, 6, 14))["season"] == "2026/27"
 
 
 def test_finished_season_is_labelled_finished(ask):
-    assert ask("Haaland last 5", date(2027, 7, 15))["season"] == "2026/27 (finished)"
+    assert ask("Haaland last 5", date(2027, 6, 15))["season"] == "2026/27 (finished)"
 
 
 def test_season_switches_over_with_the_first_match_of_the_new_season(ask, conn):
