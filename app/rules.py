@@ -24,9 +24,7 @@ NAMES_FIVE_SEASONS = re.compile(r"\b(?:five|5) seasons\b", re.I)
 MANY_SEASONS = re.compile(r"\b(?:seasons|(?:by|each|every|per) season|career|ever|history|all[- ]time)\b", re.I)
 # "His last 10/11 games" counts games.
 WRITTEN_SEASON = re.compile(r"(?<![\d/-])(?!\d\d/\d\d (?:games?|match(?:es)?)\b)(?:((?:19|20)\d\d)[/-](?:19|20)?|(\d\d)/)(\d\d)\b(?![/-]\d)")
-# The year of a Champions League final is the one its season ends in.
-CHAMPIONS_LEAGUE = r"(?:uefa )?(?:champions league|ucl)"
-FINAL_YEAR = re.compile(rf"\b(20\d\d)(?= {CHAMPIONS_LEAGUE} final\b| final of the {CHAMPIONS_LEAGUE}\b)|(?<=\bfinal of the )(20\d\d)(?= {CHAMPIONS_LEAGUE}\b)|({CHAMPIONS_LEAGUE} final (?:in |of )?(?:the )?)(20\d\d)\b(?![/-]\d)", re.I)
+LONE_YEAR = re.compile(r"(?<![\d/-])\b20\d\d\b(?![/-]\d)")
 MONTHS = "january|february|april|june|july|august|september|october|november|december"
 # "On 10/11" and "on Saturday 10/11" are dates.
 ON_A_DATE = re.compile(r"\bon (?:the |\w+day,? )?\d\d/(?:0\d|1[0-2])\b(?!/)", re.I)
@@ -156,7 +154,7 @@ def first_covered(sql):
 
 
 def season_text(question):
-    """A question with each season written out, such as "2023/24", "2023-24" or "23/24", or as the year of a final, as "#", and without its dates. Then those seasons."""
+    """A question with each season written out, such as "2023/24", "2023-24" or "23/24", as "#", and without its dates. Then those seasons."""
     found = set()
 
     def written(m):
@@ -166,12 +164,8 @@ def season_text(question):
             return m[0]
         found.add(season)
         return "#"
-
-    def ended(m):
-        found.add(int(m[1] or m[2] or m[4]) - 1)
-        return f"{m[3] or ''}#"
     text = WRITTEN_SEASON.sub(written, NO_SEASON.sub(" ", ON_A_DATE.sub(" ", question)))
-    return FINAL_YEAR.sub(ended, text), found
+    return text, found
 
 
 def bare_years(text):
@@ -254,6 +248,16 @@ def names_one_season(question):
 def seasons_when_unnamed(covered, every):
     """The seasons that count when a question names none, for Verified and Computed Answers alike. "every" is whether this kind of question covers them all, as a record does."""
     return set(covered) if every else {covered[-1]}
+
+
+def with_title_season(question, europe, current, today):
+    """A question about a title with its one bare year written out as a season, such as "2025/26".
+    A Champions League final is played in the year its season ends. A League's year is the one its season starts in, unless that season isn't finished: then it is the one it ends in."""
+    years = LONE_YEAR.findall(question)
+    if len(years) != 1 or season_text(question)[1] or part_of_seasons(question):
+        return question
+    year = int(years[0])
+    return LONE_YEAR.sub(season_name(year - 1 if europe or not finished(year, current, today) else year), question)
 
 
 def says_when(question, current):

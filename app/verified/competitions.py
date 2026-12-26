@@ -4,9 +4,9 @@ from collections import Counter
 
 from app import db, names
 from app.card import count, names_list, the
-from app.rules import COVERAGE, finished, season_name, season_text, stat_name, stat_unit, stat_words, stats_note
+from app.rules import COVERAGE, NAMES_FIVE_SEASONS, SEASON_WORDS, finished, season_name, season_text, stat_name, stat_unit, stat_words, stats_note
 from app.verified.shared import (
-    ACROSS_LEAGUES, AGAINST, COMPETITIONS, LEAGUES, LEAST, RATES, WORST, Definition, every_row, names_or_count, nothing, number, player_url, results_url, wants_else,
+    ACROSS_LEAGUES, AGAINST, COMPETITION_BLANK, COMPETITIONS, LEAGUES, LEAST, RATES, WORST, Definition, every_row, names_or_count, nothing, number, player_url, results_url, wants_else,
 )
 from app.verified.teams import meeting
 
@@ -241,8 +241,6 @@ RATE_RANKING = Definition(
 
 def find_titles(conn, request):
     current, player, team = db.current_season(conn), request._named.get("player"), request._named.get("team")
-    # "Titles" on its own means the five Leagues too.
-    request.competition = request.competition or "league"
     leagues = LEAGUES if request.competition == "league" else [request.competition]
     request._seasons = [s for s in request._seasons if finished(s, current, request._today)]
     # Where the player or club played, as (competition, season, team).
@@ -251,28 +249,30 @@ def find_titles(conn, request):
     else:
         played = {(competition, season, club) for club, season, competition in db.clubs_played_in(conn, [team["id"]], current - 4)} if team else ()
     if not request._seasons:
-        theirs = [c for c in leagues if any(where[:2] == (c, current) for where in played)] or leagues
+        played_in = [c for c in leagues if any(where[:2] == (c, current) for where in played)] or leagues
         text = f"The {season_name(current)} season isn't finished yet."
-        return {"message": text, "card": {"say": text, "chips": [f"{COMPETITIONS[c]} table" for c in theirs]}, "no_data": True}
+        return {"message": text, "card": {"say": text, "chips": [f"{COMPETITIONS[c]} table" for c in played_in]}, "no_data": True}
     europe = request.competition == "uefa.champions"
     winners = db.finals(conn, request._seasons) if europe else db.league_winners(conn, request._seasons, leagues)
+    only_club_counts = (player or team) and len(request._seasons) > 1
     # A final without a known winner leaves every count open, except for a club that wasn't in it.
-    for r in winners:
-        if not r["team_id"] and (not (player or team) or len(request._seasons) == 1 or any((r["competition"], r["season"], r[side]) in played for side in ("home_team_id", "away_team_id"))):
+    for r in [r for r in winners if not r["team_id"]]:
+        in_the_final = any((r["competition"], r["season"], r[side]) in played for side in ("home_team_id", "away_team_id"))
+        if in_the_final or not only_club_counts:
             return {"message": f"I don't have the result of the {season_name(r['season'])} Champions League final."}
     winners = [r for r in winners if r["team_id"]]
     if not winners:
-        return {"message": f"I don't have a finished season of {the(COMPETITIONS[leagues[0]]) if len(leagues) == 1 else 'the league'}."}
-    place = lambda r: (r["competition"], r["season"], r["team_id"])
-    won = [r for r in winners if place(r) in played]
+        return {"message": f"I don't have a finished season of {the(COMPETITION_BLANK[request.competition])}."}
+    club_season = lambda r: (r["competition"], r["season"], r["team_id"])
+    won = [r for r in winners if club_season(r) in played]
     # Without a title, the Proof is who did win the Leagues they were in.
-    rows = won or [r for r in winners if any(where[0] == r["competition"] for where in played)] or winners
+    rows = won or [r for r in winners if any(where[0] == r["competition"] and where[1] in request._seasons for where in played)] or winners
     counts = Counter(r["team_id"] for r in rows)
     clubs = sorted({r["team_id"]: {"team_id": r["team_id"], "name": r["team"], "titles": counts[r["team_id"]]} for r in rows}.values(), key=lambda c: (-c["titles"], c["name"]))
     leaders = names.leaders(conn, "teams", [c for c in clubs if c["titles"] == clubs[0]["titles"]])
     return {
         "proof": [{
-            "season": season_name(r["season"]), "winner": r["team"], **({"games": played[place(r)]} if player and won else {}),
+            "season": season_name(r["season"]), "winner": r["team"], **({"games": played[club_season(r)]} if player and won else {}),
             **(meeting(r) if europe else {
                 "competition": COMPETITIONS[r["competition"]], "points": r["points"], "goal difference": r["difference"],
                 "url": results_url(r["team_id"], current, r["season"], r["competition"]),
@@ -288,7 +288,8 @@ def by_club(rows):
     return [f"{club} in {names_list([r['season'] for r in rows if r['winner'] == club])}" for club in dict.fromkeys(r["winner"] for r in rows)]
 
 
-def titles_headline(request, found):
+def titles_sentence(request, found):
+    """What the headline and the Card both say."""
     rows, facts = found["proof"], found["facts"]
     who, competitions, n = facts["who"], facts["competitions"], facts["won"]
     only, season = the(competitions[0]) if len(competitions) == 1 else None, rows[0]["season"] if len(request._seasons) == 1 else None
@@ -301,19 +302,20 @@ def titles_headline(request, found):
                 f"with {facts['clubs'][0]['titles']}{' each' if len(leaders) > 1 else ''}")
     has = "has" if request.player else "have"
     if not n:
-        what = f"{only or 'a league title'}{f' with {request.team}' if request.player and request.team else ''}"
+        # They may have won one in a League the app doesn't have.
+        what = f"{only if only and (season or request.competition != 'league') else 'any of the five leagues I cover'}{f' with {request.team}' if request.player and request.team else ''}"
         if season:
             return f"{who} didn't win {what} in {season}{f'. {rows[0]["winner"]} did' if only else ''}"
         return f"{who} {has}n't won {what} since {season_name(request._seasons[0])}"
     # When, and for a player with which club: "with PSV in 2025/26".
     when = {c: " and ".join(f"with {text}" if request.player else text.removeprefix(f"{who} ") for text in by_club([r for r in rows if r["competition"] == c])) for c in competitions}
-    each = [f"{the(c)} {text}" for c, text in when.items()]
-    each = each[0] if only else f"{', '.join(each[:-1])}, and {each[-1]}"
+    parts = [f"{the(c)} {text}" for c, text in when.items()]
+    titles = parts[0] if only else f"{', '.join(parts[:-1])}, and {parts[-1]}"
     if season:
-        return f"{who} won {each}"
+        return f"{who} won {titles}"
     if only:
         return f"{who} {has} won {only} {({1: 'once', 2: 'twice'}).get(n, f'{n} times')} in the last five seasons, {when[competitions[0]]}"
-    return f"{who} {has} won {n} league titles in the last five seasons, {each}"
+    return f"{who} {has} won {n} league titles in the last five seasons, {titles}"
 
 
 def titles_summary(request, found):
@@ -321,20 +323,17 @@ def titles_summary(request, found):
     return f"{last['winner']} won {the(last['competition'])} in {last['season']}."
 
 
-# "Has he won it three times?" or "Has he never won it?" isn't answered by the Yes that he has.
-ASKS_WHETHER = re.compile(r"^\W*(?:has|have|did|do|does)\b(?!.*(?:(?<!ligue )\d|n['’]t\b|\b(?:once|twice|two|three|four|five|times|more|most|never|only|every|each|always)\b))", re.I)
-
-
 def titles_card(request, found, question):
     rows, facts, competitions = found["proof"], found["facts"], found["facts"]["competitions"]
     who, n, many, one = facts["who"], facts["won"], len(request._seasons) > 1, competitions[0] if len(competitions) == 1 else None
-    whether = f"{'Yes' if n else 'No'}, " if who and ASKS_WHETHER.search(season_text(question)[0].replace("#", "")) else ""
+    asks_whether = who and re.match(r"\W*(?:has|have|had|did|do|does)\b", question, re.I) and words_besides(request, question) <= WINNING
+    whether = f"{'Yes' if n else 'No'}, " if asks_whether else ""
     counted = n if who else facts["clubs"][0]["titles"]
     kind = "Champions League " if request.competition == "uefa.champions" else "league "
     made = {
         "tab": f"{who} titles" if who else f"{one or 'League'} winners",
         **({"number": counted, "unit": f"{kind if who else ''}{'title' if counted == 1 else 'titles'}"} if many and counted else {}),
-        "say": f"{whether}{titles_headline(request, found)}.",
+        "say": f"{whether}{titles_sentence(request, found)}.",
         "chips": [*([f"{one} table"] if one else []), f"{who or facts['leaders'][0]} last 5 games"],
     }
     if not many and "score" in rows[0]:
@@ -346,23 +345,39 @@ def titles_card(request, found, question):
     return {**made, **({"line": f"The winners were {names_list(by_club(rows))}."} if one else {}), "bars": [{"name": c["name"], "value": c["titles"]} for c in facts["clubs"]]}
 
 
-# Words that ask for more than who won a League, or for something else.
-NOT_TITLES = rf"{LEAST}|{AGAINST}|\brunners?[- ]?up\b|\b(?:second|third|points?|pts|manager|coach)\b|\brelegat|\bin a row\b|\bconsecutive|\bback[- ]to[- ]back\b"
-OTHER_TROPHIES = r"\btroph(?:y|ies)\b|\bsilverware\b|\bhonou?rs\b|\bcups?\b"
+# Titles answers a question only if all its other words are on these lists, so one with "lost", "cup" or "on penalties" gets a Computed Answer.
+# Like the lists of plain.py, they can only turn a question away (ADR 0013). A question with only the first kind can be answered with Yes or No.
+WINNING = set("""won win winning winner winners title titles champion champions championship championships crowned been be become has have had did do does a an the it any in of with for at s
+league leagues final ever since season seasons year last past this""".split())
+COUNTING = set("""who whom which what when how many much number of times time often most all every each and by from to on is are was were me my you tell show list give can could please so far now yet
+history career his her their he she they get got finals once twice three four five six club clubs team teams side sides""".split())
+A_TITLE = re.compile(r"\b(?:won|win|winning|winners?|titles?|champions?(?! league)|championships?|crowned|leagues)\b", re.I)
+
+
+def words_besides(request, question):
+    """The words of a question about titles, without its seasons and the names and competition the request has."""
+    text = season_text(NAMES_FIVE_SEASONS.sub(" ", SEASON_WORDS.sub(" ", question)))[0]
+    named = {word for name in (request.player, request.team) if name for word in names.word_list(name.split(" (")[0])}
+    competition = {word for run, code in names.COMPETITION_NAMES.items() if code and code == request.competition for word in run}
+    if request.competition in LEAGUES:
+        named |= names.OWN_PLACES[request.competition]
+    misspelled = lambda word: not names.is_ordinary(word) and any(names.distance(word, right) is not None for right in competition)
+    return {word for word in names.word_list(text) if word not in named | competition and not misspelled(word)}
 
 
 def titles_rules_out(request, question):
+    left = words_besides(request, question)
     return bool(
-        wants_else(request, question, NOT_TITLES)
-        or not request.competition and re.search(OTHER_TROPHIES, question, re.I)
-        or not request.player and re.search(r"\bplayers?\b", question, re.I))
+        request.games or left - WINNING - COUNTING or not A_TITLE.search(question)
+        # Only the Champions League has a final.
+        or left & {"final", "finals"} and request.competition != "uefa.champions")
 
 
 TITLES = Definition(
     label="Titles",
     blanks=("player", "team", "competition", "season"),
     stats=(),
-    defaults={"season": "every"},
+    defaults={"competition": "league", "season": "every"},
     every_season=False,
     needed=(),
     without=None,
@@ -371,7 +386,7 @@ TITLES = Definition(
 - competition and season: "last" for the last final.""",
     rules_out=titles_rules_out,
     find=find_titles,
-    headline=titles_headline,
+    headline=titles_sentence,
     summary=titles_summary,
     card=titles_card,
     score=every_row,

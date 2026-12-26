@@ -22,7 +22,7 @@ from app.db import DETAILED_FROM_SEASON
 from app.sync import COMPETITIONS
 from app.answer import (
     COMPUTE, COULDNT_VERIFY, FIX, MODEL, NOBODY, NO_PENALTIES, OUTSIDE_DATA, OUT_OF_TIME, PROMPT_VERSION, REWRITE, USD_PER_MILLION_TOKENS, Request as AnswerRequest, another_way,
-    as_table, build_answer, computed_answer, fill_left_out, in_full, interpret, left_out, names_shown, nobody, not_held, read_since, settle, unpicked_in_sql, who_was_meant,
+    as_table, build_answer, computed_answer, fill_left_out, in_full, in_title_seasons, interpret, left_out, names_shown, nobody, not_held, read_since, settle, unpicked_in_sql, who_was_meant,
 )
 
 MAX_QUESTION = 300
@@ -542,9 +542,11 @@ def answer_question(body, conn, ai, state, run_sql):
     if refused := request.query == "not_in_data":
         request = state["request"] = request.model_copy(update={"query": "none"})
     state["step"] = "answer"
-    if missing := not_held(conn, question, [request.season] if isinstance(request.season, int) else (), bare=request.query != "none"):
+    request = fill_left_out(request, read, question)
+    asked = in_title_seasons(conn, request, question)
+    if missing := not_held(conn, asked, [request.season] if isinstance(request.season, int) else (), bare=request.query != "none"):
         return missing
-    request, without_since = read_since(conn, fill_left_out(request, read, question), question)
+    request, without_since = read_since(conn, request, asked)
     state["request"] = request
     given = None
     if another_way(conn, request, without_since):
@@ -553,7 +555,7 @@ def answer_question(body, conn, ai, state, run_sql):
         request = state["request"] = as_table(conn, request, without_since)
         given = settle(conn, request, read, question)
         if not given:
-            given = build_answer(conn, request, question, read)
+            given = build_answer(conn, request, asked, read)
             if unused := left_out(request, read, question, given.get("proof", [])):
                 state["rejected"].append({"check": "everything used", "reason": f"Not used: {', '.join(unused)}", "query": request.query})
                 request = state["request"] = request.model_copy(update={"query": "none", "rephrasings": None})

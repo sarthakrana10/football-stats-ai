@@ -95,7 +95,7 @@ def test_one_appearance_is_enough_and_leaving_during_the_season_changes_nothing(
 
 def test_a_club_without_a_title_is_never_said_to_have_none_at_all(ask):  # noqa: F811
     body = ask({**TITLES, "team": "Manchester United", "competition": "league"}, "How many league titles do Manchester United have")
-    assert say(body) == "Manchester United haven't won a league title since 2022/23."
+    assert say(body) == "Manchester United haven't won any of the five leagues I cover since 2022/23."
     assert [r["winner"] for r in body["proof"]] == ["Ajax", "PSV", "PSV"] and not computed(ask)
 
 
@@ -238,10 +238,36 @@ def test_the_champions_league_isnt_finished_before_15_june(conn, penalties, on):
 
 @pytest.mark.parametrize("question", [
     "Who won the 2024 Champions League final", "Who won the Champions League final in 2024", "Who won the Champions League final 2024", "Who won the final of the 2024 Champions League",
+    "Who won the Champions League in 2024", "Who won the 2024 Champions League", "Which club won the Champions League in 2023/24",
 ])
 @pytest.mark.parametrize("read", [2023, 2024, None])
 def test_the_year_of_a_final_is_the_one_its_season_ends_in(penalties, question, read):
     assert say(penalties({**EUROPE, "season": read}, question)) == "Ajax won the Champions League in 2023/24."
+
+
+@pytest.mark.parametrize("read", [2024, 2025, 2026, None])
+def test_the_year_of_a_league_is_its_first_unless_that_season_isnt_finished(ask, on, read):  # noqa: F811
+    request = {**PREMIER, "season": read}
+    assert say(ask(request, "Who won the Premier League in 2026")) == "PSV won the Premier League in 2025/26."
+    assert say(ask(request, "Who won the Premier League in 2024")) == "Ajax won the Premier League in 2024/25."
+    assert ask(request, "Who won the Premier League in 2027")["message"] == ask(request, "Who won the Premier League in 2026/27")["message"] == "The 2026/27 season isn't finished yet."
+    on(AFTER)
+    assert say(ask(request, "Who won the Premier League in 2027")).endswith(" won the Premier League in 2026/27.")
+
+
+def test_a_year_after_since_is_left_as_it_was(ask):  # noqa: F811
+    ask({**PREMIER, "season": 2023}, "Who won the Premier League since 2023")
+    assert computed(ask)
+
+
+def test_the_year_of_a_final_changes_no_other_query(penalties):
+    penalties(q("top_players", stat="goals", competition="uefa.champions"), "Top scorers in the 2026 Champions League final")
+    assert computed(penalties)
+
+
+def test_each_season_still_needs_a_computed_answer_for_other_queries(ask):  # noqa: F811
+    ask(q("biggest_results", team="PSV", stat="wins"), "PSV biggest win each season")
+    assert computed(ask)
 
 
 def test_a_final_before_the_data_is_said_to_be_missing(penalties):
@@ -253,10 +279,48 @@ def test_a_final_before_the_data_is_said_to_be_missing(penalties):
 @pytest.mark.parametrize("request_, question", [
     (TITLES, "Which club has won the most trophies"), (TITLES, "Which player has won the most league titles"), (PREMIER, "Which club has won the fewest Premier League titles"),
     ({**PREMIER, "season": "last"}, "Who were the Premier League runners-up last season"), (PREMIER, "Which club won the Premier League three seasons in a row"),
+    (PREMIER, "Which clubs have never won the Premier League"), (PREMIER, "Which English club has won the most Premier League points"),
+    ({**TITLES, "team": "PSV", "competition": "league"}, "How many league cups have PSV won"), ({**TITLES, "competition": "league", "season": "last"}, "Who won the League Cup last season"),
+    ({**PREMIER, "team": "PSV", "season": "last"}, "Did PSV win the Premier League and the FA Cup last season"), ({**PREMIER, "season": "last"}, "Who won the last final"),
+    ({**PREMIER, "team": "PSV", "season": "last"}, "Did PSV win the double last season"), ({**PREMIER, "team": "PSV", "season": "last"}, "Did PSV win the Premier League unbeaten last season"),
+    ({**PREMIER, "team": "PSV"}, "Did PSV win the Premier League under Klopp"), ({**PREMIER, "player": "Ann Bee", "season": "last"}, "Did Ann Bee win the Premier League golden boot last season"),
 ])
 def test_what_it_does_not_count(ask, request_, question):  # noqa: F811
     ask(request_, question)
     assert computed(ask)
+
+
+@pytest.mark.parametrize("request_, question", [
+    ({"season": "last"}, "Who lost the last Champions League final"), ({"season": "last"}, "Who scored in the last Champions League final"),
+    ({"season": "last"}, "Who was in the last Champions League final"), ({}, "Which English club has won the most Champions Leagues"),
+    ({"season": "last", "team": "PSV"}, "Did PSV lose the Champions League final last season"), ({"season": "last", "team": "PSV"}, "Did PSV reach the Champions League final last season"),
+    ({"season": 2022, "team": "PSV"}, "Did PSV win the 2022/23 Champions League final on penalties"), ({"season": "last"}, "Who won the last Champions League final by the biggest margin"),
+])
+def test_a_final_is_only_asked_for_its_winner(penalties, request_, question):
+    penalties({**EUROPE, **request_}, question)
+    assert computed(penalties)
+
+
+@pytest.mark.parametrize("request_, question", [
+    (PREMIER, "Which English club has won the most Premier League titles"), (PREMIER, "Tell me who won the Premeir League in each season"),
+    (PREMIER, "How many times has each club won the Premier League"), ({**TITLES, "player": "Ann Bee", "competition": "league"}, "What titles has Ann Bee won in her career"),
+    ({**TITLES, "team": "PSV", "competition": "league"}, "How many league titles have PSV won since 2022/23"), ({**PREMIER, "season": "last"}, "Who were crowned Premier League champions last season"),
+    ({**PREMIER, "season": "last"}, "Who were the prem winners last year"), (EUROPE, "How many Champions Leagues does each club have"),
+])
+def test_a_plain_question_needs_no_computed_answer(penalties, request_, question):
+    assert say(penalties(request_, question)) and not computed(penalties)
+
+
+@pytest.mark.parametrize("question", ["When did Ajax last win the Premier League", "When did Ajax win their last Premier League title", "When was the last time Ajax won the Premier League"])
+def test_a_last_win_can_be_in_any_season(ask, question):  # noqa: F811
+    assert say(ask({**PREMIER, "team": "Ajax", "season": "last"}, question)) == "Ajax have won the Premier League once in the last five seasons, in 2024/25."
+
+
+def test_no_league_title_is_only_said_of_the_leagues_the_app_covers(ask):  # noqa: F811
+    zed = {**TITLES, "player": "Vic Zed"}
+    for competition in (None, "league"):
+        assert say(ask({**zed, "competition": competition}, "Has Vic Zed won a league title")) == "No, Vic Zed hasn't won any of the five leagues I cover since 2022/23."
+    assert say(ask({**zed, "season": "last"}, "Did Vic Zed win a league title last season")) == "No, Vic Zed didn't win any of the five leagues I cover in 2025/26."
 
 
 def test_a_league_without_a_finished_season_is_said_to_have_none(ask):  # noqa: F811

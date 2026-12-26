@@ -739,8 +739,7 @@ def ai_client():
 
 def season_label(season, current):
     label = season_name(season)
-    finished = season < current or today() >= date(season + 1, 7, 1)
-    return f"{label} (finished)" if finished else label
+    return f"{label} (finished)" if rules.finished(season, current, today()) else label
 
 
 def ask_ai(client, system, content, schema, effort="low", think=True):
@@ -855,6 +854,7 @@ AGAINST_A_GROUP = re.compile(r"\b(?:against|vs?|versus) (?:the )?(?:top|bottom|b
 LAST_N = re.compile(r"\b(?:last|past|latest|previous|most recent) (\d+)\b(?!/| (?:[\w-]+ ){0,2}(?:seasons?|years?|months?|weeks?|days?)\b)", re.I)
 # "Their 5 most recent games", but not "2024/25 games".
 N_GAMES = re.compile(r"(?<![\d/-])\d+ (?:[\w-]+ ){0,2}(?:games?|match(?:es)?)\b", re.I)
+LAST_WIN = re.compile(r"\blast (?:win|won|time)\b|^\W*when\b", re.I)
 HAT_TRICK = re.compile(r"\bhat[- ]?tricks?\b", re.I)
 
 
@@ -896,6 +896,11 @@ def read_since(conn, request, question):
     if rules.asked_seasons(rest, current) is None and request.season != "every" and not library.DEFINITIONS[request.query].every_season:
         return request, question
     return request.model_copy(update={"season": "every"}), rest
+
+
+def in_title_seasons(conn, request, question):
+    """The question with a year in it as the season Titles reads it as. For any other query it stays as it is."""
+    return rules.with_title_season(question, request.competition == "uefa.champions", db.current_season(conn), today()) if request.query == "titles" else question
 
 
 def as_table(conn, request, question):
@@ -985,7 +990,7 @@ def another_way(conn, request, question):
         return bool((asked or {current}) - {current})
     if library.DEFINITIONS[request.query].every_season:
         return bool(asked)
-    if not asked and rules.MANY_SEASONS.search(question) and (request.season == "this" or request.season is None and library.default(request.query, "season") != "every" and "games" not in blanks and not request.against):
+    if not asked and rules.MANY_SEASONS.search(question) and (request.season == "this" or request.season is None and request.query != "titles" and "games" not in blanks and not request.against):
         return True
     return len(asked or ()) > 1
 
@@ -1015,6 +1020,7 @@ def build_answer(conn, request, question="", read=None):
         "games": games and up_to_50(games),
         "limit": up_to_50(request.limit or library.default(request.query, "limit", 10)),
         "stat": request.stat or library.default(request.query, "stat"),
+        "competition": request.competition or library.default(request.query, "competition"),
     })
     current = db.current_season(conn)
     players = [row for slot, row in request._named.items() if kind_of(request, slot) == "players"]
@@ -1100,9 +1106,12 @@ def fill_seasons(conn, request, question, current, not_played):
     covered = range(current - 4, current + 1)
     asked = rules.asked_seasons(question, current)
     season = next(iter(asked)) if asked else {"this": current, "last": current - 1, "before last": current - 2}.get(request.season, request.season)
-    # Once this season is over, "the last final" is this season's.
-    if request.query == "titles" and request.season == "last" and not asked and not rules.names_one_season(question) and rules.finished(current, current, today()):
-        season = current
+    if request.query == "titles" and request.season == "last" and not asked and not rules.names_one_season(question):
+        # "When did they last win it?" is about every season. Once this season is over, "the last final" is this season's.
+        if request._named and LAST_WIN.search(question):
+            season = "every"
+        elif rules.finished(current, current, today()):
+            season = current
     if request.team and request.player:
         request._left_club = bool(absent(conn, [request._named["player"]["id"]], [request._named["team"]["id"]], current))
         # For a club he has left, this season would be nothing.

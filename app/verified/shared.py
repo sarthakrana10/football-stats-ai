@@ -30,12 +30,13 @@ class Definition:
     `find` returns {"message"} if there is nothing to show, or else "proof", "seasons" (those it covers, oldest first), "facts",
     and "coverage_note", "cutoff_note" or "names" if it has them. The headline, Summary and Card are written from that, never from
     each other. "facts" goes no further than the library.
-    `find` may also set `request._scope`, the words for which matches count, which the headline and Card then use.
+    `find` may also set `request._scope`, the words for which matches count, which the headline and Card then use,
+    and take out of `request._seasons` those it can't count, such as one that isn't finished.
     """
     label: str
     blanks: tuple[str, ...]
     stats: tuple[str, ...]  # Empty if it takes no stat.
-    defaults: dict  # Its own "stat", "games", "limit" or "season" for an empty blank, where that isn't the usual one.
+    defaults: dict  # Its own "stat", "games", "limit", "competition" or "season" for an empty blank, where that isn't the usual one.
     every_season: bool  # Whether it always covers every season, whatever the question names.
     needed: tuple[str, ...]  # The blanks it can't do without.
     without: str | None  # What to ask for if one of those is empty. None if the AI should try, with a Computed Answer.
