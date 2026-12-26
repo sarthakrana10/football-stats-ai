@@ -9,8 +9,10 @@ dev = [
     "anthropic",
     "httpx>=0.29.0",
     "pytest",
+    "pytest-xdist",
     "uvicorn",
 ]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+addopts = "-n auto --dist loadfile"

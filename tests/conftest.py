@@ -3,11 +3,54 @@ import os
 import pathlib
 import uuid
 
+import psycopg
 import pytest
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from app import db, espn, names, plain
+from app import ai_db, db, espn, names, plain
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
+
+
+def is_local(url):
+    return conninfo_to_dict(url).get("host") in ("localhost", "127.0.0.1")
+
+
+def pytest_xdist_auto_num_workers(config):
+    """A process for each core, but only one when files are named or the database isn't a local one."""
+    if any(".py" in arg for arg in config.args) or not is_local(os.environ.get("DATABASE_URL", "")):
+        return 0
+    return os.cpu_count()
+
+
+def use_own_database(url, worker):
+    """Counting a question locks the whole database until the test file is done, so each process gets a database of its own."""
+    shared = psycopg.connect(url, autocommit=True)
+
+    def one_at_a_time(change):
+        """Roles belong to the whole server, and Postgres fails when two processes change one at once."""
+        def changed(*args):
+            shared.execute("select pg_advisory_lock(hashtext('test setup'))")
+            try:
+                return change(*args)
+            finally:
+                shared.execute("select pg_advisory_unlock(hashtext('test setup'))")
+        return changed
+
+    def create(name):
+        if not shared.execute("select 1 from pg_database where datname = %s", (name,)).fetchone():
+            shared.execute(psycopg.sql.SQL("create database {}").format(psycopg.sql.Identifier(name)))
+
+    name = f"{shared.info.dbname}_{worker}"
+    one_at_a_time(create)(name)
+    os.environ["DATABASE_URL"] = make_conninfo(url, dbname=name)
+    db.create_login_role = one_at_a_time(db.create_login_role)
+    ai_db.create_role = one_at_a_time(ai_db.create_role)
+
+
+def pytest_configure():
+    if os.environ.get("PYTEST_XDIST_WORKER") and is_local(os.environ.get("DATABASE_URL", "")):
+        use_own_database(os.environ["DATABASE_URL"], os.environ["PYTEST_XDIST_WORKER"])
 
 
 @pytest.fixture(scope="module")
@@ -27,6 +70,7 @@ def conn():
 
 
 names_index = names.names_index
+built = {}  # The names read so far, by the data they were read from, as most tests start from the same data.
 
 
 @pytest.fixture(autouse=True)
@@ -36,11 +80,16 @@ def fresh_names(monkeypatch):
 
     def fresh_index(conn):
         now = conn.execute("""select (select md5(string_agg(a::text, '' order by match_id, player_id)) from appearances a) as a,
-                              (select md5(string_agg(x::text, '' order by id)) from (select id, name from players union all select id, name from teams) x) as b""").fetchone()
-        if seen != [now]:
-            seen[:] = [now]
-            names.index = None
-        return names_index(conn)
+                              (select md5(string_agg(x::text, '' order by id)) from (select id, name from players union all select id, name from teams) x) as b,
+                              (select md5(string_agg(m::text, '' order by id)) from matches m) as c, current_user as reader""").fetchone()
+        data = tuple(now.values())
+        if seen != [data]:
+            seen[:] = [data]
+            names.index = built.get(data) if db.names is fresh_names else None  # A test may time or replace the reading.
+        index = names_index(conn)
+        if db.names is fresh_names:
+            built[data] = index
+        return index
 
     class Unrefreshed:
         """Reads what the season table would hold. Refreshing it here would lock out the other connections a test uses."""
