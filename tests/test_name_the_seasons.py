@@ -53,7 +53,7 @@ def press(ask):  # noqa: F811
 
 @pytest.mark.parametrize("first, question, button, full, season, say", [
     (GOALS, "Ann Bee goals", ALL_FIVE, "Ann Bee goals in all five seasons", "every", "Ann Bee has 11 goals in the last five seasons."),
-    ({**GOALS, "team": "PSV"}, "Ann Bee goals for PSV", ALL_FIVE, "Ann Bee goals for PSV in all five seasons", "every", "Ann Bee has 7 goals for PSV in the last five seasons."),
+    ({**GOALS, "team": "PSV"}, "Ann Bee goals for PSV", THIS_ONE, "Ann Bee goals for PSV this season", None, "Ann Bee has 4 goals for PSV this season."),
     ({**GOALS, "against": "Ajax"}, "Ann Bee goals against Ajax", THIS_ONE, "Ann Bee goals against Ajax this season", None, "Ann Bee has 3 goals against Ajax this season."),
     ({**GOALS, "competition": "league", "venue": "away"}, "Ann Bee away league goals", ALL_FIVE, "Ann Bee away league goals in all five seasons", "every",
      "Ann Bee has 2 goals away from home in the last five seasons in the league."),

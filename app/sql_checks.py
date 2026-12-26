@@ -542,6 +542,8 @@ def season_problem(sql, seasons, question, meant, named, current, covered):
     read = seasons_read(sql, covered)
     left_out = sorted(wanted - read) if read else []
     if meant == set(covered):
+        if read and min(read) < first and adds_up_uneven(sql):
+            return f"{', '.join(rules.limited_stats(sql))} has values only from season {first} on, and the other totals beside it count earlier seasons too. Filter on season >= {first}."
         return f"The question covers every season, and the query leaves out {', '.join(map(str, left_out))}. Remove the season filter." if left_out else None
     wrong = seasons and (not wanted <= seasons if named else seasons != wanted) or not named and read and lets_in_more(sql, read - wanted, covered)
     missing = not seasons and (not re.search(r"season\b|match_date", sql.replace(SEASONS, ""), re.I) or read and read - wanted and ranks_a_record(sql, covered))
@@ -549,6 +551,17 @@ def season_problem(sql, seasons, question, meant, named, current, covered):
         return (f"The question is about season {' and '.join(map(str, sorted(wanted)))}. Filter on {'those seasons' if len(wanted) > 1 else 'that season'}."
                 + ("" if named else ' If the fan meant every season, set "seasons" to "every" instead.'))
     return None
+
+
+def adds_up_uneven(sql):
+    """Whether a query shows totals of a stat that starts later beside those of a stat or games of every season, as in minutes per goal. With its season shown, a row has only one."""
+    try:
+        shown = Query(sql).shown
+    except SqlglotError:
+        return False
+    columns = set().union(*map(columns_in, shown))
+    others = columns & (set(db.MATCH_STATS) - set(rules.COVERAGE) | GAMES) or any(e.find(exp.Count) for e in shown)
+    return bool(columns & set(rules.COVERAGE) and others and "season" not in columns and any(e.find(exp.AggFunc) for e in shown))
 
 
 def lets_in_more(sql, more, covered):

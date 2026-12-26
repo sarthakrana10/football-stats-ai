@@ -489,9 +489,9 @@ def test_a_total_for_a_club_he_has_left_covers_every_season(ask, question, seaso
     assert "Seasons: 2022/23 to 2026/27" in body["assumptions"] and not computed(ask)
 
 
-def test_a_whole_total_for_his_present_club_covers_every_season_and_a_plain_one_this_season(ask):
+def test_a_whole_total_for_his_present_club_covers_every_season_and_so_does_a_plain_one(ask):
     assert "7 goals for PSV in the last five seasons" in ask({**GOALS, "team": "PSV", "season": "every"}, "How many goals did Ann Bee score altogether for PSV?")["headline"]
-    assert "4 goals for PSV this season" in ask({**GOALS, "team": "PSV"}, "Ann Bee goals for PSV")["headline"]
+    assert "7 goals for PSV in the last five seasons" in ask({**GOALS, "team": "PSV"}, "Ann Bee goals for PSV")["headline"]
 
 
 @pytest.mark.parametrize("season", ["every", "this", None])
@@ -515,10 +515,11 @@ def test_a_computed_whole_total_is_never_this_seasons(ask_sql):
     assert ask_sql(question, ("every", this), ("every", whole))["headline"] == "7 goals"
     assert "leaves out 2022, 2023, 2024, 2025" in ask_sql.problems()[0]
     assert ask_sql(question, ("every", this))["message"] == answer.COULDNT_VERIFY
-    # The AI wrongly says "not said": its query and that don't agree, so it is asked which it is.
-    assert ask_sql(question, (None, whole), ("every", whole))["headline"] == "7 goals"
-    assert 'set "seasons" to "every"' in ask_sql.problems()[0]
+    # The club he plays for is named, so every season counts also if the AI says "not said".
+    assert ask_sql(question, (None, whole))["headline"] == "7 goals" and not ask_sql.problems()
+    # Without a club its query and "not said" don't agree, so it is asked which it is.
     assert ask_sql("Ann Bee goals", (None, whole), (None, this))["headline"] == "4 goals"
+    assert 'set "seasons" to "every"' in ask_sql.problems()[0]
 
 
 @pytest.mark.parametrize("seasons", ["every", None])
