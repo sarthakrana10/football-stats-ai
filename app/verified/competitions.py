@@ -258,7 +258,7 @@ def find_titles(conn, request):
     winners = db.finals(conn, request._seasons) if europe else db.league_winners(conn, request._seasons, leagues)
     # A final without a known winner leaves every count open, except for a club that wasn't in it.
     for r in winners:
-        if not r["team_id"] and (not played or len(request._seasons) == 1 or any((r["competition"], r["season"], r[side]) in played for side in ("home_team_id", "away_team_id"))):
+        if not r["team_id"] and (not (player or team) or len(request._seasons) == 1 or any((r["competition"], r["season"], r[side]) in played for side in ("home_team_id", "away_team_id"))):
             return {"message": f"I don't have the result of the {season_name(r['season'])} Champions League final."}
     winners = [r for r in winners if r["team_id"]]
     if not winners:
