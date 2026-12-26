@@ -1,4 +1,5 @@
 """Who won a League or the Champions League, on the small league of test_blanks. Ann won the Premier League with Ajax in 2024/25, and with PSV in 2025/26, when she also won La Liga."""
+import json
 from datetime import date
 
 import pytest
@@ -325,3 +326,10 @@ def test_no_league_title_is_only_said_of_the_leagues_the_app_covers(ask):  # noq
 
 def test_a_league_without_a_finished_season_is_said_to_have_none(ask):  # noqa: F811
     assert ask({**TITLES, "competition": "fra.1"}, "Who won Ligue 1")["message"] == "I don't have a finished season of Ligue 1."
+
+
+@pytest.mark.parametrize("day, last", [(BEFORE, 2025), (AFTER, 2026)])
+def test_a_computed_answer_is_told_which_season_finished_last(ask, on, day, last):  # noqa: F811
+    on(day)
+    ask(q("none"), "Who came second in the Premier League in the last 3 seasons?")
+    assert next(json.loads(sent) for system, sent in ask.ai.sent if system == answer.COMPUTE)["last_finished_season"] == last
