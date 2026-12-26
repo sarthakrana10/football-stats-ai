@@ -12,7 +12,7 @@ import psycopg
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from app import db, names, rules, runware, sql_checks, ties
-from app.card import ALL_FIVE, THIS_SEASON, add_competitions, add_to_line, computed_card, names_list, seasons_line, the, with_switch
+from app.card import ALL_FIVE, THIS_SEASON, UNIT, add_competitions, add_to_line, computed_card, names_list, seasons_line, the, with_switch
 from app.rules import season_name, season_names
 from app.verified import library
 from app.verified.shared import ACROSS_LEAGUES, COMPETITION_BLANK, COMPETITIONS, LEAGUES, number, player_label, plural
@@ -185,10 +185,12 @@ HAS_A_NUMBER = r"(?:scor(?:ed|es|ing)|has|have|had|with|got|netted|hit|played|ma
 WHOSE = r"^(?:yes\b,? )?(?:(?!\b(?:in|at|on|against|for|from|since|before|after|when|while|by|to|as|but|during|over)\b)[^\d.:;!?])*"
 ALL_OF_IT = r"(?: (?:in|of|for|during|across|over|the|so far|_when|_season|league{}))*[.!]?$"
 PLACEHOLDER = re.compile(r"\{(\d+)\.(\w+)\}")
-# "one" that means "a", as in "by one player". After a verb, "only" or "leads by" it may be a count, as in "won one match".
-ONE = re.compile(r"(?<!\bonly )(?<!\bjust )\b(?:(?:by|for|from|against|at|with) one (?:player|scorer|goalkeeper|man|club|team|side|opponent)|in one (?:match|game|season))\b(?!-| (?:ago|more|fewer|less|or)\b)", re.I)
+# "one" that means "a", as in "by one player". After a verb, "only", "all" or "leads by" it may be a count, as in "won one match".
+ONE = re.compile(r"(?<!\bonly )(?<!\bjust )(?<!\ball )\b(?:(?:by|for|from|against|at|with) one (?:player|scorer|goalkeeper|man|club|team|side|opponent)|in one (?:match|game|season))\b(?!-| (?:ago|more|fewer|less|or)\b)", re.I)
 AN_AMOUNT = re.compile(r"\b(?:most|fewest|highest|lowest|best|biggest|longest|record)\b", re.I)
-FIVE_LEAGUES = re.compile(r"\b(?:(?:in|of|from) the|across (?:the |all |all the )?)five leagues\b", re.I)
+FIVE_LEAGUES = re.compile(r"\b(?:across (?:the |all |all the )?|(in|of|from) the )five leagues\b", re.I)
+# "Above the bottom three" is where someone didn't finish.
+NOT_IN = re.compile(r"\b(?:outside|above|below|into|clear)\b", re.I)
 REPEATABLE = re.compile(rf"\b{GROUP} \d+\b(?! (?:times|seasons|years|points)\b)|" r"\b(?:top|last|first|at least|more than|minimum) \w+\b|\b\w+ or more\b|\bsince (?:\d+ )?[a-z]+ 20\d\d\b(?!/)|\b(?:20)?\d\d/\d\d\b|\b20\d\d\b|\b\d-\d\b", re.I)
 
 
@@ -246,8 +248,10 @@ def without_a_game(conn, players, current, competitions=None):
 def without_a_match(conn, teams, current, competitions=None):
     """The names of these teams if none of them has a match this season, and a sentence that says so.
     Then the button for the last season they were all in, in these competitions if the question is about some."""
-    played = db.clubs_played_in(conn, [row["id"] for row in teams], current - 4) if teams else set()
-    if not teams or any(season == current for _, season, _ in played):
+    if not teams:
+        return [], "", []
+    played = db.clubs_played_in(conn, [row["id"] for row in teams], current - 4)
+    if any(season == current for _, season, _ in played):
         return [], "", []
     found = [row["name"] for row in teams]
     seasons = set.intersection(*({season for team, season, competition in played if team == row["id"] and (not competitions or competition in competitions)} for row in teams))
@@ -280,7 +284,10 @@ def computed_answer(conn, question, client, run_sql, probe, read, rejected, refu
     there = without_a_game(conn, players, current, only) if only else anywhere
     subjects, button = players, [ALL_FIVE]
     if not players:
-        subjects = list(read.named["teams"].values())
+        if refused:
+            return {"message": OUTSIDE_DATA}
+        # "Former West Ham players" have games for other clubs.
+        subjects = [] if rules.NO_LONGER_THERE.search(question) else list(read.named["teams"].values())
         gone, text, button = without_a_match(conn, subjects, current, only)
         anywhere = there = gone, text, None
     if there[0]:
@@ -518,16 +525,24 @@ def without_tied(text, tie):
 
 def without_other_uses(text, rows):
     """The text without the number words that aren't results: one player, the five leagues, and the top or bottom as many as there are rows."""
+    def introduces(m):
+        """Whether a phrase comes before the first value of its sentence, so it says what is listed and not what someone did."""
+        before, after = re.split(r"[.!?] ", m.string[:m.start()])[-1], re.split(r"[.!?] ", m.string[m.end():])[0]
+        return not PLACEHOLDER.search(before) and bool(PLACEHOLDER.search(after)) and not NOT_IN.search(before)
+
     def an(m):
         before = text[:m.start()]
-        amount = AN_AMOUNT.search(before) or any(isinstance(rows[0].get(column), (int, float, Decimal)) for _, column in PLACEHOLDER.findall(before))
-        return re.sub(r"\bone\b", "a", m[0], flags=re.I) if amount else m[0]
+        # "9 goals in one match", but not "9 goals and has played in one match".
+        counted = any(re.fullmatch(rf"{UNIT.pattern} ", before[value.end():]) for value in PLACEHOLDER.finditer(before))
+        return re.sub(r"\bone\b", "a", m[0], flags=re.I) if counted or AN_AMOUNT.search(before) else m[0]
 
     def group(m):
-        return "" if numbers_in(m[1]) == {str(len(rows))} else m[0]
-    # "in the bottom three" may be where one team finished, and "bottom three times" how often.
-    ranked = rf"(?:^|(?<!\bin )(?<!\binto )(?<!\boutside )\bthe |'s )(?:top|bottom)[- ]({NUMBER})\b(?!-| (?:times|seasons|years|points)\b)"
-    return re.sub(ranked, group, FIVE_LEAGUES.sub("", ONE.sub(an, text)), flags=re.I)
+        listed = introduces(m) or re.search(r"\b(?:are|were) the $", m.string[:m.start()], re.I)
+        return "" if listed and numbers_in(m[1]) == {str(len(rows))} else m[0]
+    # "Bottom three times" is how often.
+    ranked = rf"\b(?:top|bottom)[- ]({NUMBER})\b(?!-| (?:times|seasons|years|points)\b)"
+    text = FIVE_LEAGUES.sub(lambda m: m[0] if m[1] and not introduces(m) else "", ONE.sub(an, text))
+    return re.sub(ranked, group, text, flags=re.I)
 
 
 def numbers_asked_for(headline, question, sql, rows, usable, named, only):
@@ -947,7 +962,7 @@ def build_answer(conn, request, question="", read=None):
     if never:
         return not_played_reply(never, [])
     subjects, button = players, [ALL_FIVE]
-    if not library.takes_a_player(request.query):
+    if not players:
         subjects = list(request._named.values())
         not_played, not_played_text, button = without_a_match(conn, subjects, current, request.only()["competitions"])
     note = None
@@ -955,6 +970,11 @@ def build_answer(conn, request, question="", read=None):
         note = fill_seasons(conn, request, question, current, not_played)
     # The last 5 games have no season blank, and would come from earlier seasons.
     asked_now = request._seasons == [current] or not request._seasons and (rules.asked_seasons(question, current) == {current} or request.season == "this")
+    if asked_now and players and request.team:
+        gone, text, _ = without_a_match(conn, [request._named["team"]], current)
+        if gone:
+            there = db.appearances(conn, players[0]["id"], {**request.only(), "seasons": list(range(current - 4, current))}, 1, request._named["team"]["id"])
+            return not_played_reply(text, [f"What about {season_name(there[0]['season'])}?"] if there and has_earlier_seasons(request, current) else [])
     if asked_now and not_played and len(not_played) == len(subjects):
         return not_played_reply(not_played_text, button if has_earlier_seasons(request, current) else [])
     request._scope = scope(request, current)
@@ -973,8 +993,9 @@ def build_answer(conn, request, question="", read=None):
         # A query without a season, such as the last 5 games, has it only in its rows. "Only 3 in the last five seasons" already says which.
         if not request._seasons and "last five seasons" not in (result["card"].get("line") or ""):
             add_to_line(result["card"], seasons_line("", set(found["seasons"]), range(current - 4, current + 1)))
-        # A club's last matches have no seasons here, and "last" would read as saying when.
-        if not_played and (len(request._seasons or ()) > 1 and not rules.says_when(question, current) or not players and not request._seasons):
+        # A club's last matches have no seasons here, and "last" would read as saying when, as "season by season" would.
+        if not_played and (len(request._seasons or ()) > 1 and not rules.says_when(question, current)
+                           or not players and (not request._seasons or library.DEFINITIONS[request.query].every_season)):
             add_to_line(result["card"], not_played_text)
         if not request.competition and request.games != 1 and not (read and read.names_competitions()):
             add_competitions(result["card"])

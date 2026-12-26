@@ -205,6 +205,10 @@ def test_a_default_is_not_a_missing_detail(ask, question, request_, assumption):
     assert assumption in ask(question)["assumptions"]
 
 
+def test_after_goals_and_assists_a_button_asks_for_goals_alone(ask):
+    assert "Just goals?" in ask("Erling Haaland stats this season")["card"]["chips"]
+
+
 @pytest.mark.parametrize("question", ["How many has Erling Haaland got this season?", "Erling Haaland tally"])
 def test_goals_alone_are_not_the_default_for_a_player(ask, question):
     assert not [a for a in ask(question)["assumptions"] if a.startswith("Stat")]

@@ -203,7 +203,7 @@ One player's stats over his last N Appearances, for example "Salah's goals in hi
 One team's Results over its last N matches in Tracked competitions, or in one of them, home and away or only one of the two.
 
 **Team season record**:
-One team's Results, goals, clean sheets or Club points over a season, split by Tracked competition, or for one of them if the question names it. It can count home or away matches only. Over every Covered season it is split by season instead.
+One team's Results, goals, clean sheets or Club points over a season, split by Tracked competition, or for one of them if the question names it. It can count home or away matches only. Over every Covered season it is split by season instead. A club without a match in a Tracked competition this season gets every Covered season when the question names none.
 
 **Competition table**:
 A Tracked competition's standings exactly as the Source publishes them, including deductions and tie-breaks.

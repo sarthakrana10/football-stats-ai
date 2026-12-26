@@ -11,6 +11,8 @@ from app.verified.shared import (
 
 # What the source calls each stat that it doesn't have for every game.
 DETAILED_KEYS = {stat: db.MATCH_STATS[stat][1] for stat in ("xg", "xa", "minutes", "chances_created", "shots", "shots_on_target")}
+# The button that asks for the other of goals and assists, or for goals alone after both. After any other stat it is "And goals?".
+JUST_ONE = {"goals": "And assists?", "goals_and_assists": "Just goals?"}
 PLAYER_STATS = (*STAT_KEYS, "goals_and_assists", *DETAILED_KEYS)
 
 
@@ -105,7 +107,7 @@ def player_card(request, facts, games, line, last=""):
         "tab": f"{surname(name)} {stat_name(stat)}{last}",
         "line": line,
         "chips": [
-            "And assists?" if stat == "goals" else "And goals?",
+            JUST_ONE.get(stat, "And goals?"),
             "And in his last 5 games?" if "this season" in request._scope else "What about this season?",
             f"Compare him with {'Erling Haaland' if name == 'Kylian Mbappé' else 'Kylian Mbappé'}",
         ],
@@ -300,7 +302,7 @@ def comparison_card(request, found, question):
     return {
         "tab": f"{surname(one)} v {surname(two)}", "say": natural(f"{say}{request._scope}"), **made,
         "line": " ".join(natural(f"{facts['player']}: {totals_text(facts['totals'])}{season_games(facts)}") for facts in known) if spelled_out else "",
-        "chips": [{"goals": "And assists?", "goals_and_assists": "Just goals?"}.get(request.stat, "And goals?"), f"{one} last 5 games", f"{two} last 5 games"],
+        "chips": [JUST_ONE.get(request.stat, "And goals?"), f"{one} last 5 games", f"{two} last 5 games"],
     }
 
 

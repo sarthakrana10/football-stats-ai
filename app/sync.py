@@ -1,6 +1,7 @@
 import gzip
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -160,7 +161,7 @@ def export(conn, directory):
 def job(conn, args, today):
     if args == PRINT_SHOOTOUTS:
         return shootouts(conn, today, only_print=True)
-    kind = args[0] if args[:1] in (["load"], ["correct"], ["export"], ["shootouts"]) else "sync"
+    kind = args[0] if args else "sync"
     started = datetime.now(timezone.utc)
     try:
         if kind == "correct":
@@ -180,6 +181,9 @@ def job(conn, args, today):
 
 
 def main():
+    asked = " ".join(sys.argv[1:])
+    if not re.fullmatch(r"|correct|load( \d+)?|export .+|shootouts( print)?", asked):
+        sys.exit(f"No such job: {asked}")
     with db.connect() as conn:
         conn.autocommit = True
         if sys.argv[1:] != PRINT_SHOOTOUTS:

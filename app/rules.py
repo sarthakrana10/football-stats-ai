@@ -68,6 +68,8 @@ HOME = re.compile(r"\bhome\b(?![- ](?:town|country|nation|grown)s?\b)", re.I)
 # Words by which a question leaves something out. Code can't always tell what, so it fills no blank from such a question.
 OUTSIDE = "except|excluding|exclude|without|outside|other than|apart from|besides|ignoring|minus|not (?:counting|including)"
 LEAVES_OUT = re.compile(rf"\b(?:{OUTSIDE}|not|non|away from(?! home))\b|n['’]t\b", re.I)
+# "Which former West Ham player" and "players who left West Ham" are about games for other clubs.
+NO_LONGER_THERE = re.compile(r"\b(?:former(?:ly)?|ex|left|used to|once|previously|no longer|departed|sold)\b", re.I)
 # The text before a competition that is left out, with the ones named before it as commas: "outside the ,,, and ".
 JUST_OUTSIDE = re.compile(rf"\b(?:{OUTSIDE})(?: (?:for|in|the))* (?:,+ (?:and|or) (?:the )?)*$", re.I)
 # A player's goals never count own goals, so "goals excluding own goals" asks for nothing else.
