@@ -269,6 +269,9 @@ def test_the_year_of_a_final_changes_no_other_query(penalties):
 @pytest.mark.parametrize("question, sent", [
     ("Who scored for PSV in the 2026 Champions League final?", "Who scored for PSV in the 2025/26 Champions League final?"),
     ("ucl final 2024 scorers", "ucl final 2023/24 scorers"),
+    ("cl final 2024 scorers", "cl final 2023/24 scorers"),
+    ("champs league semi final 2024 scorers", "champs league semi final 2023/24 scorers"),
+    ("Who scored in the 2026 Champions League finals", "Who scored in the 2025/26 Champions League finals"),
     ("Top scorers in the Champions League in 2024", "Top scorers in the Champions League in 2024"),
     ("Goals since the 2024 Champions League final", "Goals since the 2024 Champions League final"),
 ])
@@ -358,7 +361,7 @@ def test_a_question_about_any_season_isnt_told(ask, question):  # noqa: F811
 
 
 @pytest.mark.parametrize("text, shown", [
-    ("{1.n} goals", "1 goal"), ("{1.n} matches and {1.n} losses", "1 match and 1 loss"), ("{1.n} own goals", "1 own goal"), ("{2.n} goals", "11 goals"), ("won 2-{1.n} wins", "won 2-1 wins"),
+    ("{1.n} goals", "1 goal"), ("{1.n} matches and {1.n} losses", "1 match and 1 loss"), ("{1.n} own goals", "1 own goal"), ("{2.n} goals", "11 goals"), ("won 2-{1.n} wins", "won 2-1 wins"), ("{2.n} Ligue 1 goals", "11 Ligue 1 goals"),
 ])
 def test_one_of_something_is_singular(text, shown):
     assert answer.filled(text, [{"n": 1}, {"n": 11}]) == shown

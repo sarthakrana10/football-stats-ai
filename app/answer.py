@@ -539,8 +539,8 @@ def seasons_in(reply, rows):
     return {int(s) for s in found if s.isdigit()}
 
 
-# "1 goals", as the AI writes the word before it knows the number.
-ONE_OF_MANY = re.compile(r"(?<![\d.,/-])\b1 ((?:own |league |yellow |red )?(?:goal|assist|win|draw|game|club|title|point|card|season|defeat|match(?=es)|loss(?=es)))e?s\b")
+# "1 goals", as the AI writes the word before it knows the number. "Ligue 1 goals" stays.
+ONE_OF_MANY = re.compile(r"(?<![\d.,/–-])(?<!Ligue )\b1 ((?:own |league |yellow |red )?(?:goal|assist|win|draw|game|club|title|point|card|season|defeat|match(?=es)|loss(?=es)))e?s\b")
 
 
 def filled(headline, rows):

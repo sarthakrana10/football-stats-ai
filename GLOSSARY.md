@@ -69,7 +69,7 @@ An Answer produced by a Verified query with only its blanks filled in.
 _Avoid_: Official answer, certified answer
 
 **Computed Answer**:
-An Answer produced by a query the AI wrote for this question, because no Verified query fits. Its query must use every player, team, competition, season and home or away the question names. If it doesn't, the AI tries once more, and after that the app says it couldn't verify an answer. Its query is kept for the owner; the page does not label it or show the query to visitors.
+An Answer produced by a query the AI wrote for this question, because no Verified query fits. In a question about a Champions League final, a year is the year of the final, as in Titles, so 2025 is 2024/25. Its query must use every player, team, competition, season and home or away the question names. If it doesn't, the AI tries once more, and after that the app says it couldn't verify an answer. Its query is kept for the owner; the page does not label it or show the query to visitors.
 _Avoid_: Best effort, fallback, guess
 
 **Follow-up**:

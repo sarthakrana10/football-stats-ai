@@ -251,7 +251,7 @@ def test_a_computed_answer_for_one_who_played_there_stays_this_seasons(ask_sql):
 def test_a_competition_left_out_is_not_the_one_asked_about(ask_sql):  # noqa: F811
     sql = "select sum(goals) as goals from player_matches_ai where player = 'Cy Dee' and competition <> 'uefa.champions' and season = 2026"
     body = ask_sql("Cy Dee goals in games he started outside the Champions League", (None, f"{sql} and started"))
-    assert body["card"]["say"] == "1 goals." and "played" not in body["card"]["line"]
+    assert body["card"]["say"] == "1 goal." and "played" not in body["card"]["line"]
 
 
 HERS = "select sum(goals) as goals from player_matches_ai where player = 'Ann Bee' and season = 2026"
