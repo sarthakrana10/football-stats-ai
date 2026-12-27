@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 
-from app import answer, db
+from app import answer, card, db
 from tests.test_blanks import AJAX, PSV, UTD, ask, computed, play, q  # noqa: F401
 from tests.test_where_the_data_starts import NO_EARLIER
 
@@ -266,6 +266,25 @@ def test_the_year_of_a_final_changes_no_other_query(penalties):
     assert computed(penalties)
 
 
+@pytest.mark.parametrize("question, sent", [
+    ("Who scored for PSV in the 2026 Champions League final?", "Who scored for PSV in the 2025/26 Champions League final?"),
+    ("ucl final 2024 scorers", "ucl final 2023/24 scorers"),
+    ("cl final 2024 scorers", "cl final 2023/24 scorers"),
+    ("champs league semi final 2024 scorers", "champs league semi final 2023/24 scorers"),
+    ("Who scored in the 2026 Champions League finals", "Who scored in the 2025/26 Champions League finals"),
+    ("Top scorers in the Champions League in 2024", "Top scorers in the Champions League in 2024"),
+    ("Goals since the 2024 Champions League final", "Goals since the 2024 Champions League final"),
+])
+def test_a_computed_answer_gets_the_season_of_a_final(penalties, question, sent):
+    penalties(q("none"), question)
+    assert next(json.loads(text) for system, text in penalties.ai.sent if system == answer.COMPUTE)["question"] == sent
+
+
+def test_scorers_in_a_final_before_the_data_need_no_query(penalties):
+    assert penalties(q("none"), "Who scored in the 2005 Champions League final")["message"] == "I don't have 2004/05. My data covers 2022/23 to 2026/27."
+    assert not computed(penalties)
+
+
 def test_each_season_still_needs_a_computed_answer_for_other_queries(ask):  # noqa: F811
     ask(q("biggest_results", team="PSV", stat="wins"), "PSV biggest win each season")
     assert computed(ask)
@@ -339,3 +358,15 @@ def test_a_computed_answer_is_told_which_season_finished_last(ask, on, day, last
 def test_a_question_about_any_season_isnt_told(ask, question):  # noqa: F811
     ask(q("none"), question)
     assert "last_finished_season" not in next(json.loads(sent) for system, sent in ask.ai.sent if system == answer.COMPUTE)
+
+
+@pytest.mark.parametrize("text, shown", [
+    ("{1.n} goals", "1 goal"), ("{1.n} matches and {1.n} losses", "1 match and 1 loss"), ("{1.n} own goals", "1 own goal"), ("{2.n} goals", "11 goals"), ("won 2-{1.n} wins", "won 2-1 wins"), ("{2.n} Ligue 1 goals", "11 Ligue 1 goals"),
+])
+def test_one_of_something_is_singular(text, shown):
+    assert answer.filled(text, [{"n": 1}, {"n": 11}]) == shown
+
+
+@pytest.mark.parametrize("n, unit", [(1, "goal"), (2, "goals")])
+def test_the_big_number_is_singular_too(n, unit):
+    assert card.computed_card("{1.n} goals in the final", f"{n} {unit} in the final", [{"n": n}])["unit"] == unit

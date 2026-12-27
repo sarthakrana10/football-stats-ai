@@ -25,6 +25,7 @@ MANY_SEASONS = re.compile(r"\b(?:seasons|(?:by|each|every|per) season|career|eve
 # "His last 10/11 games" counts games.
 WRITTEN_SEASON = re.compile(r"(?<![\d/-])(?!\d\d/\d\d (?:games?|match(?:es)?)\b)(?:((?:19|20)\d\d)[/-](?:19|20)?|(\d\d)/)(\d\d)\b(?![/-]\d)")
 LONE_YEAR = re.compile(r"(?<![\d/-])\b20\d\d\b(?![/-]\d)")
+EUROPEAN_FINAL = re.compile(r"^(?=.*\b(?:u?cl|champ(?:s|ion['’]?s?) league)\b).*\bfinals?\b", re.I)
 # What only a finished season has. "Won the most games" is about any season.
 SEASON_RESULT = re.compile(r"^(?!.*\b(?:games?|match(?:es)?|points?)\b).*\b(?:won|win|winners?|lifted)\b|\bchampions?(?! league)\b|\btitles?\b|\bcrowned\b|\brelegat|\brunners?[- ]?up\b|\bfinals?\b", re.I)
 MONTHS = "january|february|april|june|july|august|september|october|november|december"

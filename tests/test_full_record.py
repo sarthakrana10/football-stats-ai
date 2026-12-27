@@ -65,7 +65,7 @@ def test_five_seasons_are_not_five_meetings(ask, eight, games):  # noqa: F811
 
 def test_two_clubs_that_never_met_have_no_record(ask, conn):  # noqa: F811
     play(conn, 30, 2026, 2, ("804", "Genk"), AJAX, (0, 0), [("x9", "Gil Roe", ("804", "Genk"), 0, 0)])
-    assert ask({**RECORD, "opponent": "Genk"}, "PSV record against Genk")["message"] == "PSV and Genk have not met in the last five seasons."
+    assert ask({**RECORD, "opponent": "Genk"}, "PSV record against Genk")["message"] == "PSV and Genk have not met in the covered competitions over the last five seasons."
 
 
 # With the batch's other tickets

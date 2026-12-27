@@ -580,7 +580,7 @@ def test_this_season_from_the_ai_is_this_season_also_for_a_club_he_has_left(ask)
 @pytest.mark.parametrize("question, sql, headline", [
     ("Ann Bee goals against Ajax this campaign", HERS.format(" and opponent = 'Ajax' and season = 2026"), "3 goals"),
     ("Who scored in the last match between PSV and Ajax?",
-     "select player, goals from player_matches_ai where team = 'PSV' and opponent = 'Ajax' and season = 2026 and goals > 0 order by match_date desc fetch first 1 rows only", "1 goals"),
+     "select player, goals from player_matches_ai where team = 'PSV' and opponent = 'Ajax' and season = 2026 and goals > 0 order by match_date desc fetch first 1 rows only", "1 goal"),
 ])
 def test_this_season_from_the_ai_is_a_season_named_in_a_computed_answer(ask_sql, question, sql, headline):
     assert (ask_sql(question, ([2026], sql)).get("headline"), ask_sql.problems()) == (headline, [])

@@ -229,7 +229,7 @@ def find_meetings(conn, request):
         plain, place = {"home": (" at home", "at home"), "away": (" away from home", "away")}[request.venue]
         request._scope = f" with {first['name']} {place}{request._scope.removeprefix(plain)}"
     rows = db.head_to_head(conn, first["id"], second["id"], request.games, request.only())
-    if not rows and request._scope:
+    if not rows and request._scope not in ("", " in the last five seasons"):
         return nothing(request, db.current_season(conn), f"{first['name']} and {second['name']} have not met")
     if not rows:
         return {"message": f"{first['name']} and {second['name']} have not met in the covered competitions over the last five seasons."}

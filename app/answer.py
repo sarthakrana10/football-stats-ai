@@ -12,7 +12,7 @@ import psycopg
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from app import db, names, rules, runware, sql_checks, ties
-from app.card import ALL_FIVE, FIVE_SEASONS, THIS_SEASON, UNIT, add_competitions, add_to_line, computed_card, names_list, seasons_line, since, the, with_switch, without_seasons
+from app.card import ALL_FIVE, FIVE_SEASONS, THIS_SEASON, UNIT, add_competitions, add_to_line, computed_card, names_list, seasons_line, since, singular, the, with_switch, without_seasons
 from app.rules import season_name, season_names
 from app.verified import library
 from app.verified.shared import ACROSS_LEAGUES, COMPETITION_BLANK, COMPETITIONS, LEAGUES, number, player_label, plural
@@ -540,7 +540,7 @@ def seasons_in(reply, rows):
 
 
 def filled(headline, rows):
-    return PLACEHOLDER.sub(lambda m: str(rows[int(m[1]) - 1][m[2]]), headline)
+    return singular(PLACEHOLDER.sub(lambda m: str(rows[int(m[1]) - 1][m[2]]), headline))
 
 
 def one_season(sql, seasons):
@@ -904,8 +904,11 @@ def read_since(conn, request, question):
 
 
 def in_title_seasons(conn, request, question):
-    """The question with a year in it as the season Titles reads it as. For any other query it stays as it is."""
-    return rules.with_title_season(question, request.competition == "uefa.champions", db.current_season(conn), today()) if request.query == "titles" else question
+    """The question with a year in it as the season Titles reads it as, and the year of a Champions League final too if it gets a Computed Answer. Any other question stays as it is."""
+    final = request.query == "none" and rules.EUROPEAN_FINAL.search(question)
+    if request.query != "titles" and not final:
+        return question
+    return rules.with_title_season(question, final or request.competition == "uefa.champions", db.current_season(conn), today())
 
 
 def as_table(conn, request, question):
