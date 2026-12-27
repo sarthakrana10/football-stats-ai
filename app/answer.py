@@ -12,7 +12,7 @@ import psycopg
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from app import db, names, rules, runware, sql_checks, ties
-from app.card import ALL_FIVE, FIVE_SEASONS, THIS_SEASON, UNIT, add_competitions, add_to_line, computed_card, names_list, seasons_line, since, the, with_switch, without_seasons
+from app.card import ALL_FIVE, FIVE_SEASONS, THIS_SEASON, UNIT, add_competitions, add_to_line, computed_card, names_list, seasons_line, since, singular, the, with_switch, without_seasons
 from app.rules import season_name, season_names
 from app.verified import library
 from app.verified.shared import ACROSS_LEAGUES, COMPETITION_BLANK, COMPETITIONS, LEAGUES, number, player_label, plural
@@ -539,12 +539,8 @@ def seasons_in(reply, rows):
     return {int(s) for s in found if s.isdigit()}
 
 
-# "1 goals", as the AI writes the word before it knows the number. "Ligue 1 goals" stays.
-ONE_OF_MANY = re.compile(r"(?<![\d.,/–-])(?<!Ligue )\b1 ((?:own |league |yellow |red )?(?:goal|assist|win|draw|game|club|title|point|card|season|defeat|match(?=es)|loss(?=es)))e?s\b")
-
-
 def filled(headline, rows):
-    return ONE_OF_MANY.sub(r"1 \1", PLACEHOLDER.sub(lambda m: str(rows[int(m[1]) - 1][m[2]]), headline))
+    return singular(PLACEHOLDER.sub(lambda m: str(rows[int(m[1]) - 1][m[2]]), headline))
 
 
 def one_season(sql, seasons):

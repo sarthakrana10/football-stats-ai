@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 
-from app import answer, db
+from app import answer, card, db
 from tests.test_blanks import AJAX, PSV, UTD, ask, computed, play, q  # noqa: F401
 from tests.test_where_the_data_starts import NO_EARLIER
 
@@ -365,3 +365,8 @@ def test_a_question_about_any_season_isnt_told(ask, question):  # noqa: F811
 ])
 def test_one_of_something_is_singular(text, shown):
     assert answer.filled(text, [{"n": 1}, {"n": 11}]) == shown
+
+
+@pytest.mark.parametrize("n, unit", [(1, "goal"), (2, "goals")])
+def test_the_big_number_is_singular_too(n, unit):
+    assert card.computed_card("{1.n} goals in the final", f"{n} {unit} in the final", [{"n": n}])["unit"] == unit

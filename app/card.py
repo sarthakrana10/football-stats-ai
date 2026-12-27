@@ -13,6 +13,8 @@ UNIT = re.compile(
     r"(?:goal(?: involvement| contribution)?s?|assists?|xG|xA|shots?|chances?|touch(?:es)?|pass(?:es)?|tackles?|interceptions?|fouls?|cards?|minutes?"
     r"|games?|match(?:es)?|appearances?|starts?|wins?|draws?|loss(?:es)?|defeats?|points?|clean sheets?)"
     r"(?: on target| created| won| committed| suffered| conceded| and assists)?(?: per (?:90|game|match|shot on target|shot|goal))?)(?![\w-])")
+# "1 goals", as the AI writes the word before it knows the number. "Ligue 1 goals" stays.
+ONE_OF_MANY = re.compile(r"(?<![\d.,/–-])(?<!Ligue )\b1 ((?:own |league |yellow |red )?(?:goal|assist|win|draw|game|club|title|point|card|season|defeat|match(?=es)|loss(?=es)))e?s\b")
 
 # First words that lose their capital when something is put before them. Any other may be a name.
 OPENS = re.compile(r"(?:The|An?(?= [a-z])|In|On|At|By|For|From|Of|With|Without|Across|Over|Among|Both|All|Only|No|None|Nobody|Neither|Each|Every|There|He|She|They|It|His|Her|Their|Its|"
@@ -122,6 +124,10 @@ def with_switch(chips, switch):
     return [switch, *([c for c in chips if c != switch] if switch in chips else chips[1:])] if chips else chips
 
 
+def singular(text):
+    return ONE_OF_MANY.sub(r"1 \1", text)
+
+
 def computed_card(template, headline, rows):
     """A big number only when the sentence is about one number and says what it counts."""
     say = headline.replace("n/a", "unavailable")
@@ -132,5 +138,5 @@ def computed_card(template, headline, rows):
         m, value = numbers[0]
         unit = UNIT.match(template[m.end():])
         if unit and len(unit[1]) <= 24:
-            made.update(number=value, unit=unit[1])
+            made.update(number=value, unit=singular(f"{value} {unit[1]}").split(" ", 1)[1])
     return made
