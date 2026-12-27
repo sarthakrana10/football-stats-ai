@@ -539,8 +539,12 @@ def seasons_in(reply, rows):
     return {int(s) for s in found if s.isdigit()}
 
 
+# "1 goals", as the AI writes the word before it knows the number.
+ONE_OF_MANY = re.compile(r"(?<![\d.,/-])\b1 ((?:own |league |yellow |red )?(?:goal|assist|win|draw|game|club|title|point|card|season|defeat|match(?=es)|loss(?=es)))e?s\b")
+
+
 def filled(headline, rows):
-    return PLACEHOLDER.sub(lambda m: str(rows[int(m[1]) - 1][m[2]]), headline)
+    return ONE_OF_MANY.sub(r"1 \1", PLACEHOLDER.sub(lambda m: str(rows[int(m[1]) - 1][m[2]]), headline))
 
 
 def one_season(sql, seasons):
@@ -904,8 +908,11 @@ def read_since(conn, request, question):
 
 
 def in_title_seasons(conn, request, question):
-    """The question with a year in it as the season Titles reads it as. For any other query it stays as it is."""
-    return rules.with_title_season(question, request.competition == "uefa.champions", db.current_season(conn), today()) if request.query == "titles" else question
+    """The question with a year in it as the season Titles reads it as, and the year of a Champions League final too if it gets a Computed Answer. Any other question stays as it is."""
+    final = request.query == "none" and rules.EUROPEAN_FINAL.search(question)
+    if request.query != "titles" and not final:
+        return question
+    return rules.with_title_season(question, final or request.competition == "uefa.champions", db.current_season(conn), today())
 
 
 def as_table(conn, request, question):
