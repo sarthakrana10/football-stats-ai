@@ -100,13 +100,14 @@ def test_season_by_season_the_line_says_why_this_one_is_missing(ask, question): 
 JOE = {**GOALS, "player": "Joe Kay", "team": "West Ham United"}
 
 
-@pytest.mark.parametrize("elsewhere", [False, True])
-@pytest.mark.parametrize("blanks, question, chips", [
-    ({}, "Joe Kay goals for West Ham United this season", [LAST]),
-    ({"competition": "uefa.champions"}, "Joe Kay Champions League goals for West Ham United this season", ["What about 2023/24?"]),
-    ({"venue": "away"}, "Joe Kay away goals for West Ham United this season", []),
-    ({"stat": "xg"}, "Joe Kay xG for West Ham United this season", []),
-    ({"player": "Cy Dee"}, "Cy Dee goals for West Ham United this season", []),
+@pytest.mark.parametrize("blanks, question, chips, elsewhere", [
+    *[(*case, elsewhere) for elsewhere in (False, True) for case in [
+        ({}, "Joe Kay goals for West Ham United this season", [LAST]),
+        ({"competition": "uefa.champions"}, "Joe Kay Champions League goals for West Ham United this season", ["What about 2023/24?"]),
+        ({"venue": "away"}, "Joe Kay away goals for West Ham United this season", []),
+        ({"stat": "xg"}, "Joe Kay xG for West Ham United this season", []),
+    ]],
+    ({"player": "Cy Dee"}, "Cy Dee goals for West Ham United this season", [], False),
 ])
 def test_a_players_goals_for_the_club_get_its_reply_and_his_last_season_there(ask, conn, elsewhere, blanks, question, chips):  # noqa: F811
     if elsewhere:

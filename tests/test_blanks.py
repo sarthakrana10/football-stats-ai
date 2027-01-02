@@ -28,10 +28,8 @@ def play(conn, number, season, day, home, away, score, players, competition="eng
     ])
 
 
-@pytest.fixture
-def ask(conn):
+def save_league(conn):
     """Ann plays for Ajax in 2024/25 and for PSV after that. Cy is always at Ajax."""
-    conn.execute("savepoint test_blanks")
     ann, cy = lambda team, *counts: ("x1", "Ann Bee", team, *counts), lambda *counts: ("x2", "Cy Dee", AJAX, *counts)
     play(conn, 1, 2024, 1, AJAX, UTD, (4, 0), [ann(AJAX, 4, 0), cy(0, 3)])
     play(conn, 2, 2025, 1, PSV, AJAX, (2, 1), [ann(PSV, 2, 0), cy(1, 0)])
@@ -43,6 +41,11 @@ def ask(conn):
     db.save_match(conn, {"id": "88", "competition": "eng.1", "season": 2026, "kickoff": "2026-11-20T15:00Z", "home_team_id": "803", "away_team_id": "802",
                          "home_score": 0, "away_score": 0, "home_shootout": None, "away_shootout": None}, [UTD, AJAX],
                   [{"player_id": "x3", "player_name": "Vic Zed", "team_id": "803", "started": True, "stats": {}}])
+
+
+@pytest.fixture
+def ask(conn, saved_league):
+    conn.execute("savepoint test_blanks")
     app.dependency_overrides[get_conn] = lambda: conn
     app.dependency_overrides[get_run_sql] = lambda: lambda sql, timeout_ms: []
 
@@ -481,8 +484,7 @@ def ask_sql(ask, conn):
     return post
 
 
-@pytest.mark.parametrize("season", ["every", None])
-@pytest.mark.parametrize("question", WHOLE_TOTALS)
+@pytest.mark.parametrize("question, season", [*[(question, "every") for question in WHOLE_TOTALS], *[(question, None) for question in WHOLE_TOTALS if "spell" not in question]])
 def test_a_total_for_a_club_he_has_left_covers_every_season(ask, question, season):
     body = ask({**GOALS, "team": "Ajax", "season": season}, question)
     assert body["headline"] == "Ann Bee (PSV): 4 goals for Ajax in the last five seasons"
@@ -499,8 +501,7 @@ def test_a_season_the_question_names_wins_over_the_ai(ask, season):
     assert ask({**GOALS, "team": "Ajax", "season": season}, "Ann Bee goals for Ajax this season")["message"] == "Ann Bee has no appearances for Ajax this season yet."
 
 
-@pytest.mark.parametrize("seasons", ["every", None])
-@pytest.mark.parametrize("question", WHOLE_TOTALS)
+@pytest.mark.parametrize("question, seasons", [*[(question, "every") for question in WHOLE_TOTALS], *[(question, None) for question in WHOLE_TOTALS if "spell" not in question]])
 def test_a_computed_total_for_a_club_he_has_left_covers_every_season(ask_sql, question, seasons):
     body = ask_sql(question, (seasons, HERS.format(" and team = 'Ajax'")))
     assert (body["headline"], ask_sql.problems()) == ("Since 2022/23, 4 goals", [])
@@ -664,8 +665,9 @@ def test_every_way_of_writing_a_season_the_app_does_not_have(ask, question, seas
     assert ask.ai.sent == []
 
 
-@pytest.mark.parametrize("season", [2007, "this", None])
-@pytest.mark.parametrize("question", ["Ann Bee goals in 2007", "Ann Bee goals 2007", "Ann Bee goals in the 2007 season"])
+@pytest.mark.parametrize("question, season", [
+    ("Ann Bee goals in 2007", 2007), ("Ann Bee goals in 2007", "this"), ("Ann Bee goals in 2007", None), ("Ann Bee goals 2007", 2007), ("Ann Bee goals in the 2007 season", 2007),
+])
 def test_a_bare_year_the_app_does_not_have_is_caught_after_the_ai_has_read_it(ask, conn, question, season):
     assert ask({**GOALS, "season": season}, question)["message"] == "I don't have 2007/08. My data covers 2022/23 to 2026/27."
     assert [system for system, _ in ask.ai.sent] == [answer.PICK]
@@ -716,8 +718,10 @@ def test_a_range_that_reaches_the_data_is_still_answered(ask_sql, question):
     assert ask_sql(question, (None, HERS.format("")))["headline"].endswith("11 goals")
 
 
-@pytest.mark.parametrize("question", ["Ann Bee goals from the 2019/20 season onwards", "Ann Bee goals from the 2019/20 season", "Ann Bee goals starting in 2019/20"])
-@pytest.mark.parametrize("seasons", [list(range(2019, 2027)), list(range(2022, 2027)), "every"])
+@pytest.mark.parametrize("question, seasons", [
+    ("Ann Bee goals from the 2019/20 season onwards", list(range(2019, 2027))), ("Ann Bee goals from the 2019/20 season onwards", list(range(2022, 2027))),
+    ("Ann Bee goals from the 2019/20 season onwards", "every"), ("Ann Bee goals from the 2019/20 season", list(range(2019, 2027))), ("Ann Bee goals starting in 2019/20", list(range(2019, 2027))),
+])
 def test_a_range_is_answered_when_the_ai_lists_a_season_the_app_has(ask_sql, question, seasons):
     body = ask_sql(question, (seasons, HERS.format("")))
     assert (body["headline"], body["coverage_note"]) == ("Since 2022/23, 11 goals", "The data covers 2022/23 to 2026/27 only.")

@@ -131,9 +131,8 @@ def expected_request(question):
     return next(e for q, e in CASES if q == question)
 
 
-@pytest.fixture
-def ask(conn, monkeypatch):
-    conn.execute("savepoint test_question_set")
+@pytest.fixture(scope="module")
+def loaded(conn):
     db.save_match(conn, *espn.parse_match(copy.deepcopy(CHAMPIONS)))
     for match_id in DETAILED_MATCHES:
         source = "no-xg.json" if match_id == "401878753" else f"{match_id}-253989.json"
@@ -142,6 +141,11 @@ def ask(conn, monkeypatch):
     for competition in ("eng.1", "uefa.champions"):
         raw = json.loads((FIXTURES / "standings" / f"{competition}.json").read_text())
         db.save_standings(conn, competition, espn.parse_standings(raw))
+
+
+@pytest.fixture
+def ask(conn, loaded, monkeypatch):
+    conn.execute("savepoint test_question_set")
     today = {"value": date(2026, 12, 12)}
     monkeypatch.setattr(answer, "today", lambda: today["value"])
     app.dependency_overrides[get_conn] = lambda: conn
@@ -248,6 +252,6 @@ def test_the_season_switches_over_with_the_first_match_of_the_new_season(ask, co
     assert ask("Erling Haaland's goals in his last 5 games", on=on)["season"] == "2026/27 to 2027/28"
 
 
-def test_the_live_check_sends_each_question_the_way_the_page_does(conn):
+def test_the_live_check_sends_each_question_the_way_the_page_does(conn, loaded):
     for question, expected in CASES:
         assert answer.interpret(conn, question, StandInAI(expected_request)).model_dump() == expected

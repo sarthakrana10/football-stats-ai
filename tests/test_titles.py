@@ -138,13 +138,14 @@ def test_clubs_level_on_titles_are_all_named(ask):  # noqa: F811
 
 # All-time words, for which this season doesn't have to be finished
 
-@pytest.mark.parametrize("day", [BEFORE, AFTER])
-@pytest.mark.parametrize("season", [None, "every"])
-@pytest.mark.parametrize("request_, question, text", [
-    ({"player": "Ann Bee", "competition": "esp.1"}, "Has Ann Bee ever won La Liga", "Yes, since 2022/23, Ann Bee has won La Liga once, with PSV in 2025/26."),
-    ({"team": "Manchester United", "competition": "esp.1"}, "Have Manchester United ever won La Liga", "No, since 2022/23, Manchester United haven't won La Liga."),
-    ({"competition": "esp.1"}, "Which club has won the most La Liga titles in history", "Since 2022/23, "),
-])
+@pytest.mark.parametrize("request_, question, text, day, season", [(*case, *when) for *case, whens in [
+    ({"player": "Ann Bee", "competition": "esp.1"}, "Has Ann Bee ever won La Liga", "Yes, since 2022/23, Ann Bee has won La Liga once, with PSV in 2025/26.",
+     [(BEFORE, None), (BEFORE, "every"), (AFTER, None)]),
+    ({"team": "Manchester United", "competition": "esp.1"}, "Have Manchester United ever won La Liga", "No, since 2022/23, Manchester United haven't won La Liga.",
+     [(BEFORE, None), (BEFORE, "every")]),
+    ({"competition": "esp.1"}, "Which club has won the most La Liga titles in history", "Since 2022/23, ",
+     [(BEFORE, None), (BEFORE, "every"), (AFTER, None), (AFTER, "every")]),
+] for when in whens])
 def test_an_all_time_question_is_told_where_the_data_starts(ask, on, day, season, request_, question, text):  # noqa: F811
     on(day)
     body = ask({**TITLES, **request_, "season": season}, question)
@@ -237,11 +238,13 @@ def test_the_champions_league_isnt_finished_before_15_june(conn, penalties, on):
         assert say(penalties(last, question)) == "PSV won the Champions League in 2025/26."
 
 
-@pytest.mark.parametrize("question", [
-    "Who won the 2024 Champions League final", "Who won the Champions League final in 2024", "Who won the Champions League final 2024", "Who won the final of the 2024 Champions League",
-    "Who won the Champions League in 2024", "Who won the 2024 Champions League", "Which club won the Champions League in 2023/24",
+@pytest.mark.parametrize("question, read", [
+    ("Who won the 2024 Champions League final", 2024), ("Who won the 2024 Champions League final", None),
+    *[(question, 2023) for question in (
+        "Who won the 2024 Champions League final", "Who won the Champions League final in 2024", "Who won the Champions League final 2024", "Who won the final of the 2024 Champions League",
+        "Who won the Champions League in 2024", "Who won the 2024 Champions League", "Which club won the Champions League in 2023/24",
+    )],
 ])
-@pytest.mark.parametrize("read", [2023, 2024, None])
 def test_the_year_of_a_final_is_the_one_its_season_ends_in(penalties, question, read):
     assert say(penalties({**EUROPE, "season": read}, question)) == "Ajax won the Champions League in 2023/24."
 

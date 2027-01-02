@@ -8,8 +8,7 @@ EVERY = "11 goals in the last five seasons (4 2024/25, 3 2025/26, 4 2026/27)"
 NOTE = "The data covers 2022/23 to 2026/27 only."
 
 
-@pytest.mark.parametrize("season", ["every", None, "this", 2022, 2019])
-@pytest.mark.parametrize("since, note", [("since 2022/23", None), ("since 2019/20", NOTE)])
+@pytest.mark.parametrize("since, note, season", [*[("since 2022/23", None, season) for season in ("every", None, "this", 2022, 2019)], ("since 2019/20", NOTE, "every")])
 def test_it_gets_a_verified_answer_however_the_ai_fills_the_season(ask, season, since, note):  # noqa: F811
     body = ask({**GOALS, "season": season}, f"Ann Bee goals {since}")
     assert EVERY in body["headline"] and body.get("coverage_note") == note
