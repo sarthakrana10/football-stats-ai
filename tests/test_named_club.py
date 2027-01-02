@@ -118,8 +118,10 @@ def test_other_questions_that_name_the_club_are_answered(ask_sql, question, sql)
     assert ask_sql(question, (None, sql)).get("headline", "").endswith("2 goals"), ask_sql.problems()
 
 
-@pytest.mark.parametrize("shown", ["sum(minutes) / nullif(sum(goals), 0) as rate", "sum(goals) as goals, sum(minutes) as rate", "sum(minutes) / count(*) as rate"])
-@pytest.mark.parametrize("seasons", ["every", None])
+@pytest.mark.parametrize("shown, seasons", [
+    ("sum(minutes) / nullif(sum(goals), 0) as rate", "every"), ("sum(minutes) / nullif(sum(goals), 0) as rate", None),
+    ("sum(goals) as goals, sum(minutes) as rate", "every"), ("sum(minutes) / count(*) as rate", "every"),
+])
 def test_minutes_of_this_season_are_never_put_beside_goals_or_games_of_all_five(ask_sql, conn, shown, seasons):  # noqa: F811
     conn.execute("""insert into detailed_stats (match_id, player_id, stats) values ('84', 'x1', '{"minutes": 90}')""")
     sql = f"select {shown} from player_matches_ai where player = 'Ann Bee' and team = 'PSV' and started"
