@@ -28,10 +28,8 @@ def play(conn, number, season, day, home, away, score, players, competition="eng
     ])
 
 
-@pytest.fixture
-def ask(conn):
+def save_league(conn):
     """Ann plays for Ajax in 2024/25 and for PSV after that. Cy is always at Ajax."""
-    conn.execute("savepoint test_blanks")
     ann, cy = lambda team, *counts: ("x1", "Ann Bee", team, *counts), lambda *counts: ("x2", "Cy Dee", AJAX, *counts)
     play(conn, 1, 2024, 1, AJAX, UTD, (4, 0), [ann(AJAX, 4, 0), cy(0, 3)])
     play(conn, 2, 2025, 1, PSV, AJAX, (2, 1), [ann(PSV, 2, 0), cy(1, 0)])
@@ -43,6 +41,11 @@ def ask(conn):
     db.save_match(conn, {"id": "88", "competition": "eng.1", "season": 2026, "kickoff": "2026-11-20T15:00Z", "home_team_id": "803", "away_team_id": "802",
                          "home_score": 0, "away_score": 0, "home_shootout": None, "away_shootout": None}, [UTD, AJAX],
                   [{"player_id": "x3", "player_name": "Vic Zed", "team_id": "803", "started": True, "stats": {}}])
+
+
+@pytest.fixture
+def ask(conn, saved_league):
+    conn.execute("savepoint test_blanks")
     app.dependency_overrides[get_conn] = lambda: conn
     app.dependency_overrides[get_run_sql] = lambda: lambda sql, timeout_ms: []
 

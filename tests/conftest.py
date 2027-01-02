@@ -69,6 +69,13 @@ def conn():
     conn.close()
 
 
+@pytest.fixture(scope="module")
+def saved_league(conn):
+    """The league of test_blanks, saved once for each file."""
+    from tests.test_blanks import save_league
+    save_league(conn)
+
+
 names_index = names.names_index
 built = {}  # The names read so far, by the data they were read from, as most tests start from the same data.
 
@@ -76,9 +83,15 @@ built = {}  # The names read so far, by the data they were read from, as most te
 @pytest.fixture(autouse=True)
 def fresh_names(monkeypatch):
     """Tests add players as they go, so names are read again as soon as the data changes."""
-    read, seen = db.names, []
+    read, seen, last = db.names, [], []
 
     def fresh_index(conn):
+        # Comparing all the data is slow, so it waits until this transaction has written more rows. Undoing a write within a test is not noticed.
+        at = (db.names, *conn.execute("""select pg_current_xact_id_if_assigned()::text as transaction, current_user as reader, sum(n_tup_ins + n_tup_upd + n_tup_del) as writes
+                                         from pg_stat_xact_user_tables where relname in ('appearances', 'players', 'teams', 'matches')""").fetchone().values())
+        if at[1] and last == [at] and names.index is not None:
+            return names_index(conn)
+        last[:] = [at]
         now = conn.execute("""select (select md5(string_agg(a::text, '' order by match_id, player_id)) from appearances a) as a,
                               (select md5(string_agg(x::text, '' order by id)) from (select id, name from players union all select id, name from teams) x) as b,
                               (select md5(string_agg(m::text, '' order by id)) from matches m) as c, current_user as reader""").fetchone()
